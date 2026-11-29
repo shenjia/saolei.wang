@@ -12,7 +12,7 @@ import { liveStreamers, viewerCount, getState } from "@/lib/live-rep";
 import { followingSet } from "@/lib/follow";
 import { resolveTitleDisplay, parseTitleSystem } from "@/lib/title-system";
 import { resolveAvatarUrl, DEFAULT_AVATAR } from "@/lib/avatar";
-import { TITLE_COLORS } from "@/lib/config";
+import { TITLE_COLORS, type VideoLevel } from "@/lib/config";
 
 /** 上线闸口（2026-11-27 张老师确认上线）：默认全站开启；
  *  紧急关闭只需在服务器 .env 设 LIVE_ENABLED=0（无需重新构建）。
@@ -38,6 +38,9 @@ interface NotifyStreamer {
   /** 比赛模式（2026-11-27 20:30 张老师定）：玩家在比赛时真——气泡文案
    *  「正在练习」换「正在比赛」 */
   comp: boolean;
+  /** 当前局级别（2026-11-29 22:12 张老师定「练习X级中」）：心跳落盘的 state.level
+   *  （恒 beg/int/exp；自定义盘客户端回落 beg，服务端无法区分） */
+  level: VideoLevel;
 }
 
 export async function GET(req: Request) {
@@ -74,6 +77,7 @@ export async function GET(req: Request) {
     const hasWall = u.avatar === "1"
       && existsSync(path.join(process.cwd(), "public", "images", "player", `${uid}.jpg`));
     const avatar = resolveAvatarUrl(u.avatar, hasWall ? `/images/player/${uid}.jpg` : DEFAULT_AVATAR);
+    const stNow = getState(uid); // 一次读取：comp 与 level 同源
     out.push({
       uid,
       name: u.chineseName,
@@ -83,7 +87,9 @@ export async function GET(req: Request) {
       avatar,
       isDefault: avatar === DEFAULT_AVATAR,
       viewers: viewerCount(uid), /* 旁观数（>0 时气泡显示「x人正在旁观」） */
-      comp: !!getState(uid)?.compId, /* 比赛模式（20:30 张老师定）→「正在比赛」 */
+      /* comp 与 level 一次读 state 同源（比赛局文案「正在比赛」不吃级别） */
+      comp: !!stNow?.compId, /* 比赛模式（20:30 张老师定）→「正在比赛」 */
+      level: stNow?.level ?? "beg", /* 练习级别（22:12 张老师定）→「正在练习X级」 */
     });
   }
   return NextResponse.json({ ok: true, streamers: out });

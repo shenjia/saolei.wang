@@ -292,9 +292,16 @@ export default async function UserViewPage({
     && isLiveNow(userId) && (isSelf || viewerFollowing);
   /* 旁观数（2026-11-27 15:04 张老师定）：>0 时徽标文案带「，x人旁观」 */
   const liveViewers = liveVisible ? viewerCount(userId) : 0;
-  /* 比赛模式（2026-11-27 20:30 张老师定）：徽标文案「在线练习中」换「在线比赛中」
+  /* 比赛模式（2026-11-27 20:30 张老师定）：徽标文案「正在练习X级」换「在线比赛中」
      ——state 心跳落盘的 compId（练习页 comp.id 随心跳透传） */
   const liveInComp = liveVisible ? !!getState(userId)?.compId : false;
+  /* 练习级别（2026-11-29 22:12 张老师定展示所练习的级别；22:27 定文案「正在练习X级」
+     ——「练习中级中」读着别扭，四处统一去掉尾部「中」、统一「正在练习X级」）：
+     state 心跳落盘的 level（恒 beg/int/exp；自定义盘客户端回落 beg） */
+  const liveLevel = liveVisible ? LEVEL_NAMES[getState(userId)?.level ?? "beg"] : "";
+  /* 徽标文案：比赛「在线比赛中」/ 练习「正在练习X级」（不再带「在线」前缀——与
+     通知卡片/旁观页标题/在线练习列表三处完全一致），其后可接「，x人旁观」 */
+  const liveText = liveInComp ? "在线比赛中" : `正在练习${liveLevel}`;
 
   // 个人资料无可展示字段时整个版块隐藏（2026-09-23 张老师要求）
   // 2026-10-22「标识」行（user_sig 录像标识文字）也算可展示内容——
@@ -375,11 +382,11 @@ export default async function UserViewPage({
                 defaultSex={photo === DEFAULT_AVATAR ? user.sex : undefined}
               />
               {/* 在线标记（2026-11-27 15:04 张老师定；15:22 定骑线）：头像左上角
-                  骑线徽标（absolute 挂头像容器）；文案「在线练习中」/「，x人旁观」 */}
+                  骑线徽标（absolute 挂头像容器）；文案「正在练习X级」/「，x人旁观」 */}
               {liveVisible && (
                 <Link href={`/watch/${userId}`} className="user_live_badge" prefetch={false}>
                   <span className="user_live_dot" aria-hidden="true" />
-                  {liveInComp ? "在线比赛中" : "在线练习中"}{liveViewers > 0 ? `，${liveViewers}人旁观` : ""}
+                  {liveText}{liveViewers > 0 ? `，${liveViewers}人旁观` : ""}
                 </Link>
               )}
             </span>
@@ -389,7 +396,7 @@ export default async function UserViewPage({
               {liveVisible && (
                 <Link href={`/watch/${userId}`} className="user_live_badge" prefetch={false}>
                   <span className="user_live_dot" aria-hidden="true" />
-                  {liveInComp ? "在线比赛中" : "在线练习中"}{liveViewers > 0 ? `，${liveViewers}人旁观` : ""}
+                  {liveText}{liveViewers > 0 ? `，${liveViewers}人旁观` : ""}
                 </Link>
               )}
               {/* 关注按钮（2026-11-18）：hover 头像浮现正下边缘；自己看自己不渲染 */}
@@ -717,7 +724,9 @@ export default async function UserViewPage({
                   <em>{activity.comments}</em>
                 </StatRow>
                 {/* 2026-11-08 张老师要求：发表评论下新增「活跃指数」——近 7 日活跃值合计
-                    （练习 3BV 计点＋录像级别加权＋评论×1＋登录点；发表文章不计——避免灌水），
+                    （练习计点＋录像级别加权＋评论×1＋登录点；发表文章不计——避免灌水；
+                    2026-11-28 张老师定练习点分口径：排行模式 1/2/10，非排行 初级/自定义不计、
+                    中级 1、高级 5），
                     hover 显示构成明细；读每分钟重算的活跃快照（user_activity_snapshot）。
                     2026-11-10 登录点并入：每日访问雷网记 1 点（user_daily_visit 打卡）。
                     2026-11-11 张老师定：加今日增量（绿括号与其他行统一），数据源与首页/

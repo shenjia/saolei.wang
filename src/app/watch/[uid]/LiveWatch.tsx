@@ -258,7 +258,7 @@ function liveRadarPoints(
   );
 }
 
-export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, following, loggedIn }: {
+export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, initialLevel, following, loggedIn }: {
   uid: number;
   host: LiveHost;
   initiallyLive: boolean;
@@ -267,6 +267,10 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   /** 比赛模式（2026-11-27 20:30 张老师定）：SSR 从 state.json 带出（心跳落盘）
    *  的当前比赛——标题行「正在参加xxx（剩余…）」（详情页新标签链接）；轮询随 feed 刷新 */
   initialComp: { id: number; name: string; end?: number } | null;
+  /** 玩家此刻所练级别（2026-11-29 22:15 张老师定标题旁带级别；22:27 定文案「正在练习X级」）：SSR 从
+   *  state.level 带出（非播放中 rep 的 level——那是已封口的旧局，切级别后会滞后）；
+   *  轮询随 feed.curLevel 刷新；离线 null */
+  initialLevel: VideoLevel | null;
   /** 观看者是否已关注该玩家（2026-11-29：关注不再是旁观前提，停止引导页的关注按钮
    *  要如实显示初始态——此前能进本页的必是已关注，写死 following 不再成立） */
   following: boolean;
@@ -295,6 +299,11 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
      「正在练习」换「正在参加{全名}（剩余…）」（新标签详情页链接）；
      离线/非比赛 null */
   const [comp, setComp] = useState<{ id: number; name: string; end?: number } | null>(initialComp);
+  /* 玩家此刻所练级别（2026-11-29 22:15 张老师定标题旁带级别；22:27 定文案「正在练习X级」）：标题行
+     显示「正在练习X级」——数据源是 state.level（玩家当前局），与正在播放的 rep 的 level
+     解耦（玩家切级别后新局未封口时，播放中的仍是旧级别 rep，但标题应立刻反映
+     新级别）。SSR 初帧取 initialLevel，轮询随 feed.curLevel 刷新 */
+  const [hostLevel, setHostLevel] = useState<VideoLevel | null>(initialLevel);
   /* 比赛剩余时间显示时钟（21:25 张老师定）：30s tick——客户端组件内取
      Date.now() 合法（RSC 渲染期禁 Date.now 的铁律只限服务端组件）；
      null＝SSR 初帧不显示括号，水合后 30s 内出现 */
@@ -480,11 +489,14 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           curGameId?: string | null;
           comp?: { id: number; name: string; end?: number } | null;
           rep?: FeedRep | null; skipped?: string[]; lastLevel?: VideoLevel | null;
+          curLevel?: VideoLevel | null;
         };
         if (!alive) return;
         setErr(null);
         setDenied(null); /* 拒绝态已解除（拉黑撤销）→ 回观看流 */
         setLive(j.live);
+        /* 玩家此刻所练级别（22:15 张老师定）：标题行「正在练习X级」；离线 null */
+        setHostLevel(j.live && j.curLevel ? j.curLevel : null);
         /* 服务端选局结果：单条候选 + 同批跳过的局（空＝没有该看的） */
         nextRepRef.current = j.rep ?? null;
         setNextRep(j.rep ?? null);
@@ -1244,8 +1256,8 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   return (
     <div className="op_root live_watch" ref={rootRef}>
       <FlopSprites />
-      {/* 标题行：「旁观」（黄 h1）+ 副标题「YYY正在练习」（头像/中文名/性别/
-          军衔徽章+称号）+ 状态点紧靠「正在练习」右侧；右上 gicon 永远右对齐 */}
+      {/* 标题行：「旁观」（黄 h1）+ 副标题「YYY正在练习X级」（头像/中文名/性别/
+          军衔徽章+称号）+ 状态点紧靠「正在练习X级」右侧；右上 gicon 永远右对齐 */}
       <div className="news_head live_head">
         <h1>旁观</h1>
         <div className="live_host">
@@ -1272,7 +1284,9 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
                   {compTail}
                 </span>
               : <span className="live_host_playing">正在比赛</span>)
-            : <span className="live_host_playing">正在练习</span>}
+            /* 练习级别（22:15 张老师定带级别；22:27 定文案「正在练习X级」）：hostLevel 离线 null——
+               此分支只在观看态渲染，但保险起见 null 退回不带级别的「正在练习」 */
+            : <span className="live_host_playing">{hostLevel ? `正在练习${LEVEL_NAMES[hostLevel]}` : "正在练习"}</span>}
           {/* 「x人正在旁观」徽标（2026-11-27 23:38 张老师定：从主板块右下角挪回
               标题行——旁观页的结算面板浮在主板块右下，徽标放那里会被面板盖住；
               标题行在版面流内、面板盖不到）。紧跟「正在练习 / 正在参加 XXX」之后，

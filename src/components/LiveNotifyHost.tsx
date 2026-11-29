@@ -2,7 +2,7 @@
 
 // 粉丝端「正在练习」通知气泡（2026-11-27 张老师需求；23:48 改版多条堆叠）：
 // 关注的玩家开「允许旁观」并玩完一盘（含踩雷局）后，在线粉丝页面右下角弹出
-// 悬浮小气泡「XXX正在练习」（姓名/性别/军衔正确渲染）；下沿深灰小字
+// 悬浮小气泡「XXX正在练习X级」（姓名/性别/军衔正确渲染；22:12 张老师定带级别）；下沿深灰小字
 // 「点击去旁观」，点击在新标签页打开旁观界面。
 //
 // 去重（页面级·按旁观场次，2026-11-27 13:50 张老师定）：
@@ -29,6 +29,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { DefaultAvatar } from "@/components/DefaultAvatar";
 import { RankBadge } from "@/components/RankBadge";
 import { sfxPlay, sfxPrefetch } from "@/lib/sfx";
+import { LEVEL_NAMES, type VideoLevel } from "@/lib/config";
 
 /* 弹出提示音（2026-11-27 20:20 张老师定）：气泡显示时播放 Steam 成就提示音。
    复用站内 sfx 播放器（Web Audio 优先、HTMLAudio 兜底；用户无手势的会话
@@ -52,8 +53,10 @@ interface NotifyStreamer {
   isDefault: boolean;
   /** 当前旁观人数（>0 时 hint 行显示「x人正在旁观」，否则「点击去旁观」） */
   viewers: number;
-  /** 比赛模式（2026-11-27 20:30 张老师定）：真＝「正在练习」换「正在比赛」 */
+  /** 比赛模式（2026-11-27 20:30 张老师定）：真＝「正在练习X级」换「正在比赛」 */
   comp: boolean;
+  /** 当前局级别（2026-11-29 22:12 张老师定带级别；22:27 定文案「正在练习X级」）：state.level（恒 beg/int/exp） */
+  level: VideoLevel;
 }
 
 interface NotifyCard {
@@ -165,7 +168,7 @@ function LiveNotifyCard({
           <RankBadge title={s.title} />
           <span className="live_notify_rank_name" style={{ color: s.titleColor }}>{s.title}</span>
         </span>
-        <span className="live_notify_playing">{s.comp ? "正在比赛" : "正在练习"}</span>
+        <span className="live_notify_playing">{s.comp ? "正在比赛" : `正在练习${LEVEL_NAMES[s.level] ?? ""}`}</span>
         <span className="live_notify_dot" aria-hidden="true" />
       </div>
       <p className="live_notify_hint">

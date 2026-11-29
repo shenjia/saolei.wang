@@ -116,7 +116,11 @@ export async function GET(req: Request) {
   const comp = live && stNow?.compId
     ? { id: stNow.compId, name: stNow.compName ?? "", end: stNow.compEnd ?? 0 }
     : null;
+  /* 玩家此刻所练级别（2026-11-29 22:15 张老师定「标题旁练习X级中」）：取 state.level
+     而非 lastLevel——后者是最新**已封口** rep 的级别，玩家刚切级别、新局还没封口时
+     会滞后一局。离线不带（观众端不显示标题文案） */
+  const curLevel = live && stNow ? stNow.level : null;
   /* 旁观数（2026-11-27 14:18 张老师需求：观看页标题行「x人正在旁观」）——
      观众拉 feed 的同时返回当前旁观人数（含自己） */
-  return NextResponse.json({ ok: true, uid, live, viewers: viewerCount(uid), progress, curGameId, comp, rep, skipped, lastLevel });
+  return NextResponse.json({ ok: true, uid, live, viewers: viewerCount(uid), progress, curGameId, comp, rep, skipped, lastLevel, curLevel });
 }

@@ -134,12 +134,15 @@ export default async function LivePage({
      传给 LiveWatch 做 SSR 初始显示（标题行「正在参加xxx」），轮询随 feed 刷新 */
   const st = getState(uid);
   const comp = live && st?.compId ? { id: st.compId, name: st.compName ?? "", end: st.compEnd } : null;
+  /* 玩家此刻所练级别（2026-11-29 22:15 张老师定「标题旁练习X级中」）：SSR 初帧
+     即显示正确级别，轮询随 feed.curLevel 刷新 */
+  const initialLevel = live && st ? st.level : null;
   return (
     /* 练习页同款容器：#page.main > .box 深底圆角卡片（.op_root 结构由
        LiveWatch 根节点承担） */
     <main id="page" className="main">
       <div className="box" id="online_play">
-        <LiveWatch uid={uid} host={host} initiallyLive={live} metricDists={metricDists} initialComp={comp} following={following} loggedIn={!!session} />
+        <LiveWatch uid={uid} host={host} initiallyLive={live} metricDists={metricDists} initialComp={comp} initialLevel={initialLevel} following={following} loggedIn={!!session} />
       </div>
       {/* 旁观页底部同款在线练习列表（2026-11-29 21:41 张老师定，默认折叠）：排除正在被旁观
           的玩家（「还有 n 人」），文案「还有 N 人正在练习」 */}

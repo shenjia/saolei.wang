@@ -19316,8 +19316,9 @@ body #header .nav li a.vs_new_hint,
 }
 /* 「画面同步中」状态行已撤（2026-11-27 15:15 张老师定：底部「画面同步中…」文案位置去掉） */
 /* ---- 四版（2026-11-27 张老师定）：标题行「旁观」+ 副标题 ---- */
-/* 副标题行：YYY正在练习（头像/中文名/拼音/性别/军衔徽章+称号），筛选器字号 15px。
-   军衔徽章与称号文字同色无边框；状态点紧靠「正在练习」右侧 */
+/* 副标题行：YYY正在练习X级（头像/中文名/拼音/性别/军衔徽章+称号），筛选器字号 15px。
+   军衔徽章与称号文字同色无边框；状态点紧靠「正在练习X级」右侧（22:15 张老师定带级别；
+   22:27 定文案「正在练习X级」，「练习中级中」读着别扭） */
 .live_watch .live_host {
   display: flex;
   align-items: center;
@@ -19531,8 +19532,9 @@ body #header .nav li a.vs_new_hint,
 /* 用户主页在线标记（2026-11-27 dev 预览；15:04 张老师定改版；15:22 定骑线）：
    骑在头像左上角边线上——徽标高 20px（padding 2×2 + 行高 16），上面一半
    高度（10px）露在头像顶边外，左侧同样 10px 在头像左边外。锚点是头像
-   容器（fol_wrap / avatar_anchor，均 relative），文案「在线练习中」/
-   「在线练习中，x人正在旁观」 */
+   容器（fol_wrap / avatar_anchor，均 relative），文案「正在练习X级」/
+   「正在练习X级，x人旁观」（22:12 张老师定带级别；22:27 定去掉「在线」前缀与尾部「中」，
+   与通知卡片/旁观页标题/在线练习列表三处统一；比赛「在线比赛中」） */
 #user_view .info .user_live_badge {
   position: absolute;
   top: -10px;
@@ -20147,7 +20149,7 @@ html.op-fakefs .owb {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 6px; /* 绿点↔「练习X级中」的间距；文字↔右侧提示由 space-between 撑开 */
+  gap: 6px; /* 绿点↔「正在练习X级」的间距；文字↔右侧提示由 space-between 撑开 */
   margin-top: 3px;
   white-space: nowrap;
 }
