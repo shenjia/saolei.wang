@@ -469,8 +469,12 @@ export function runReplay(opts: {
    *  解析器输出的 data.board（后者是纯雷位形态，无 F/X 旗编码——详情页封面
    *  已升级为玩家旗位版，退出回放必须恢复同款）；缺省回退 data.board（老行为） */
   coverBoard?: string;
+  /** 起播位置（百分秒，2026-11-29 旁观观看页「刷新续播」）：>0 时引擎起播前
+   *  静默快进到该时刻——事件瞬时重放（noDraw＋静音，无 seek 滑行动画），光标
+   *  直接落在目标时刻位置后开播。只影响起播瞬间，其余行为零变化 */
+  startAt?: number;
 }): Engine {
-  const { wrap, tbody, rows, cols, data, onEnd, onStats, onFace, onButtons, getHostZoom, coverBoard } = opts;
+  const { wrap, tbody, rows, cols, data, onEnd, onStats, onFace, onButtons, getHostZoom, coverBoard, startAt } = opts;
   const N = rows * cols;
   const mines = new Uint8Array(N);
   const nums = new Uint8Array(N);
@@ -1231,6 +1235,26 @@ export function runReplay(opts: {
   }
   resetReplay();
   onFace?.("smile"); // 起播复位笑脸
+  /* 起播快进（2026-11-29 旁观观看页「刷新续播」）：resetReplay 之后、setPlaying
+   * 之前一次性把 ≤startAt 的事件全部瞬时应用。与 seek 前进分支同口径（盘面态
+   * 由 applyEv 增量重建、counters 随之正确），但**不走滑行动画、不静音态残留**：
+   * noDraw 期间 moveCursor 只记逻辑坐标，结束后一次 interpCursor 落光标；
+   * sndMute 拦掉快进期间的 pop/flag/chord（定位动作不该 machine-gun 连响） */
+  if (startAt && startAt > 0) {
+    const target = Math.max(0, Math.min(data.totalCsec, Math.round(startAt)));
+    const saveMute = sndMute;
+    sndMute = true;
+    noDraw = true;
+    for (let k = 0; k < evs.length; k++) {
+      if (evs[k].csec > target) break;
+      applyEv(k);
+      evIdx = k + 1;
+    }
+    curCsec = target;
+    noDraw = false;
+    sndMute = saveMute;
+    interpCursor(target);
+  }
   setPlaying(true);
   /* 前后台驱动切换（2026-11-27 张老师卡顿案）：隐藏→interval 兜底，
      可见→回 rAF（lastFrame 两域同源时间戳直接沿用，dt 无缝） */

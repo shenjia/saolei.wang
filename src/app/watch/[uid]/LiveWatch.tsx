@@ -91,6 +91,29 @@ interface LiveSettings {
 const PLAY_LS_KEY = "online_play_settings";
 const PLAY_ZOOM_KEY = (lv: VideoLevel) => `online_play_zoom_${lv}`;
 
+/* 刷新续播（2026-11-29 张老师需求「旁观页看到一半原地刷新，feed 还是同一局，
+ * 应该续上之前的进度」）。根因：刷新后 played 集清空 → feed 按「played 为空＝
+ * 新进观众」口径直接给最新一局——正是刷新前在看的那局 → 引擎从 0 秒重播。
+ * 修法：播放进度按被旁观玩家 uid 落 **sessionStorage**（标签页级，关标签即清；
+ * 不用 localStorage——隔天再看同一局不该续到旧进度）。键值 {g: gameId, c: 百分秒}。
+ * 仅当刷新后 feed 首个候选恰是**同一局**才续播；候选已换局＝存档过期直接作废 */
+const RESUME_KEY = (uid: number) => `live_watch_resume_${uid}`;
+function readResume(uid: number): { g: string; c: number } | null {
+  try {
+    const v = JSON.parse(sessionStorage.getItem(RESUME_KEY(uid)) ?? "") as { g?: unknown; c?: unknown } | null;
+    if (v && typeof v.g === "string" && v.g && typeof v.c === "number" && v.c > 0 && Number.isFinite(v.c)) {
+      return { g: v.g, c: v.c };
+    }
+  } catch { /* 隐私模式/脏数据 */ }
+  return null;
+}
+function writeResume(uid: number, gameId: string, csec: number) {
+  try { sessionStorage.setItem(RESUME_KEY(uid), JSON.stringify({ g: gameId, c: Math.round(csec) })); } catch { /* 隐私模式 */ }
+}
+function clearResume(uid: number) {
+  try { sessionStorage.removeItem(RESUME_KEY(uid)); } catch { /* 隐私模式 */ }
+}
+
 function readSettings(): LiveSettings {
   const def: LiveSettings = { stats: true, sndFb: true, pixelStyle: false, webFullscreen: false, wheelZoom: true };
   try {
@@ -330,6 +353,11 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
      播放中该局未标已播，服务端「时长最长」选局仍会推它当 best，新局只在
      skipped 里出现；playNext 起播时记录，onEnd/中断后失效） */
   const playingGameIdRef = useRef<string | null>(null);
+  /* 刷新续播闸（2026-11-29）：本次页面生命周期内尚未起播过任何局（＝刚刷新/
+   * 新进）时为 true——只有这时才允许消费 sessionStorage 存档；一旦起播过就
+   * 永久 false，后续轮询再把同一局推回来（played 已含它，正常不会）也不会
+   * 误续播。存档只在「首候选 gameId 与存档一致」时生效，换局即作废 */
+  const resumeArmedRef = useRef(true);
   /* nextRep/skipped 的 ref 镜像：playNext/onEnd 等回调闭包里读最新值 */
   const nextRepRef = useRef<FeedRep | null>(null);
   const skippedRef = useRef<string[]>([]);
@@ -370,6 +398,11 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
        已标旗+炸雷 bmb 标记、胜局保留自动补旗，与练习页终局一致（旧 stop
        恢复静态封面＝「重置」观感）。下一局起播由引擎 resetReplay 全清。
        keepFinal=false（玩家停止切引导页时）：完整重置——返回后空白地图 */
+    /* 续播存档随引擎一起清：引擎不在＝没有「看到一半」的局可续（终局定格/
+       AFK 切局/停止引导页都是这一局的终点，刷新后不该再回到中途）。
+       ⚠️ 只在引擎**真的在**时清：dev StrictMode 首挂载的假卸载也会调到这里
+       （engineRef 为 null），无条件清会把刷新带来的存档清掉（见下方注释） */
+    if (engineRef.current) clearResume(uid);
     engineRef.current?.stop(keepFinal);
     engineRef.current = null;
     cursorRef.current?.remove();
@@ -529,6 +562,13 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     return () => { alive = false; window.clearInterval(timer); };
   }, [uid, applyWebFs, stopEngine, teardownPlayback]);
   const liveOnceRef = useRef(initiallyLive);
+  /* ⚠️ 续播存档**不能**在卸载时清（2026-11-29 无头实证踩到）：dev StrictMode 下
+   * 首次挂载即 mount→unmount→mount 一轮，卸载清理会在 playNext 跑之前把刚刷新
+   * 带过来的存档清掉（removeItem 在 t≈168ms 命中两次）——续播永远失效。生产
+   * 无 StrictMode 不受影响，但代码不该依赖构建模式。存档的收口改为三处**业务
+   * 终点**：①自然播完 onEnd→stopEngine 清；②AFK 切局/玩家停止 stopEngine(false)
+   * 清；③下次进页首候选≠存档局即作废（playNext armed 分支）。软导航离开留下的
+   * 存档因此无害：sessionStorage 标签页级，且只对同一局生效 */
 
   /* 起播：消费服务端选局结果（nextRepRef）——选中局 + 同批跳过局全部标
      已播（跳播语义）；级别随录像切换。重入闸防 loading 阶段二次起播 */
@@ -543,6 +583,19 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     }
     playBusyRef.current = true;
     const seq = ++fetchSeq.current;
+    /* 刷新续播（2026-11-29）：本次页面生命周期首次起播、且 feed 首候选恰是
+     * 存档那一局 → 从存档进度起播（引擎 startAt 静默快进）。存档只在 armed
+     * 时消费一次：命中与否都解除武装，换局/不命中直接作废存档 */
+    let startAt: number | undefined;
+    if (resumeArmedRef.current) {
+      resumeArmedRef.current = false;
+      const saved = readResume(uid);
+      if (saved && saved.g === next.gameId) {
+        startAt = saved.c;
+      } else {
+        clearResume(uid);
+      }
+    }
     /* 当前局登记（玩家 AFK 切局判定用，见 playingGameIdRef 注释） */
     playingGameIdRef.current = next.gameId;
     /* 选中局与跳过的中间局直接入 played（张老师口径：不再播放） */
@@ -583,6 +636,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         rows,
         cols,
         data,
+        startAt,
         onEnd: () => {
           stopEngine();
           endedAtRef.current = Date.now(); /* 22:29 张老师定：倒计时 3 秒窗口起点 */
@@ -594,6 +648,11 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         },
         onStats: (st) => {
           lastStatsRef.current = st;
+          /* 续播存档（2026-11-29）：随引擎 ~100ms 节流的统计回调落进度——不另起
+           * 定时器。只在播放中写（stopEngine 已清档，终局后引擎不在不会再触发） */
+          if (playingGameIdRef.current === next.gameId && st.csec > 0 && st.csec < st.totalCsec) {
+            writeResume(uid, next.gameId, st.csec);
+          }
           /* LED 雷数：胜局清零（stats.won 引擎终态——flags 推算对自动补旗恒误判） */
           ledRender(ledMinesRef.current, st.won ? 0 : st.totalMines - st.flags);
           ledRender(ledTimeRef.current, Math.floor(st.csec / 100));
