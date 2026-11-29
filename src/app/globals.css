@@ -19914,13 +19914,18 @@ html.op-fakefs #online_play .op_root .live_viewers_badge:not(.live_watchers_badg
 }
 
 /* ---- 练习页「有N人正在和你一起练习」（2026-11-29 张老师需求）----
-   主板块**外部上方**一行深灰小字（#page 直子层、.box 之前，OnlineWatchBar 组件）：
+   主板块**外部下方居中**一行深灰小字（#page 直子层、.box 之后，OnlineWatchBar 组件；
+   20:22 张老师截图改位，原在板块上方左对齐）：
    「有 N 人正在和你一起练习」+ 深灰下箭头；N 亮灰、左右各留一空格。hover 整体字
    变亮灰、箭头变黄（站内黄 #fdc61d）。点击在小字下面展开名单（流内，把板块往下推，
-   不遮标题行）——最多 5 人、按军衔高→低从左到右横排；每项格式同右下角通知卡片
-   .live_notify（头像/姓名/性别/军衔/正在练习/绿点 + 第二行「点击去旁观｜x人正在旁观」），
-   无「今日不再提醒」。
+   不遮标题行）——最多 8 人、按军衔高→低先行后列；**每行 4 个**（grid 4 等分，20:27
+   张老师定）；卡片两行：首行 头像/姓名/性别/军衔徽章+称号/绿点，次行 左「正在练习X级」
+   + 右对齐「点击去旁观｜x人正在旁观」，无「今日不再提醒」。
    色阶：深灰 #636359（站内深灰，与 .live_notify_hint 同）/ 亮灰 #b1b1a4。
+   **无修饰**（20:32 张老师定「不应有阴影，有容器也应该是无修饰的」）：legacy `button`
+   自带 box-shadow 2px 2px 5px / border-radius 5px / margin 0 8px / 渐变底 / text-shadow，
+   .owb_line 必须**逐项显式清零**——只写 border:0/background:none 会漏掉投影（张老师看到的
+   「阴影」就是它）和右外距（8px 让 flex 居中偏左 4px）。
    全屏三形态不可见：原生全屏（requestFullscreen）浏览器只渲染全屏元素子树（本组件
    在 .box 外，天然不可见）；网页全屏（html.op-webfs，.op_root fixed 铺满视口）与 iOS
    伪全屏（html.op-fakefs）是整页级——.op_root 层虽 z-index:100 盖住它，但靠遮挡
@@ -19930,19 +19935,33 @@ html.op-fakefs .owb {
   display: none;
 }
 .owb {
-  /* 与主板块同宽左对齐：legacy .box 左右 margin 8px；上留白与站头拉开 */
-  margin: 10px 8px 0;
+  /* 主板块下方、整行居中（20:22 张老师定）。legacy .box 左右 margin 8px、下 margin 16px：
+     上留白收到 4px（板块自带 16px 下外距已够分隔），下不另加；与板块同宽区 */
+  margin: 0 8px;
+  /* 小字行居中：用 flex 而非 text-align——inline-flex 按钮后跟 JSX 换行空格节点，
+     text-align:center 会把它算进行内布局使按钮偏左半个空格（实测 Δ4px） */
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transition: opacity 0.45s ease-out; /* tips 让位淡出/淡回，见 .owb.tipson */
   font: 13px/18px Arial, Helvetica, sans-serif;
   letter-spacing: normal;
   text-shadow: none;
 }
 .owb_line {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 0;
-  padding: 0;
+  /* 左侧补与右侧箭头等宽的留白（12px 箭头 + 4px 间距），文字主体精确居中 */
+  padding: 0 0 0 16px;
+  /* 清零 legacy button 全部修饰（见块头注释）：外距/边框/圆角/底色/投影/文字阴影/轮廓 */
+  margin: 0;
   border: 0;
+  border-radius: 0;
   background: none;
+  box-shadow: none;
+  text-shadow: none;
+  outline: 0;
   color: #636359;
   font: inherit;
   letter-spacing: inherit;
@@ -19966,9 +19985,13 @@ html.op-fakefs .owb {
   color: #636359;
   transition: color 0.15s ease, transform 0.2s ease;
 }
-/* hover：整体字变亮灰、箭头变黄 */
+/* hover：整体字变亮灰、箭头变黄——**不加底色**（20:22 张老师定「hover 不应该加底色，
+   而是只给文字变色」）。legacy 全局 `button:hover`（0,1,1）带 background-color +
+   background-image 渐变 + 绿字，本规则 (0,2,0) 此前只覆盖 color，底色就漏了进来；
+   hover 态必须把 background 显式清回 none（基础态的 background:none 不覆盖 :hover） */
 .owb_line:hover {
   color: #b1b1a4;
+  background: none;
 }
 .owb_line:hover .owb_n {
   color: #b1b1a4;
@@ -19976,23 +19999,34 @@ html.op-fakefs .owb {
 .owb_line:hover .owb_arrow {
   color: #fdc61d;
 }
+/* 给开局 tips 气泡让位（组件监听 #op_tips.show 加 .tipson）：气泡与本行同在板块下方
+   居中位，显示期间整块淡出（含展开的名单），气泡渐隐后淡回。只动 opacity——不卸载、
+   不改高度，占位与棋盘 fit 联动都不受影响；过渡与 tips 的 0.45s 渐隐同节拍 */
+.owb.tipson {
+  opacity: 0;
+  pointer-events: none;
+}
 /* 展开态：箭头翻转朝上 */
 .owb.open .owb_arrow {
   transform: rotate(180deg);
 }
-/* 名单：小字下面、板块之上，横向从左到右；放不下自动换行 */
+/* 名单：小字下面，4 列等分 grid（20:27 张老师定「每行可以显示 4 个」），先行后列＝
+   军衔顺序；最多 8 人＝两行，超出由组件 slice 掉不渲染 */
 .owb_list {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
   margin-top: 8px;
+  width: 100%; /* 容器是 flex 列 + align-items:center，名单要撑满整行 */
+  box-sizing: border-box;
 }
 .owb_item {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch; /* 次行左右两端对齐需要拉伸 */
   box-sizing: border-box;
-  padding: 8px 12px 6px;
+  min-width: 0; /* grid 子项允许收缩，长名字/称号在卡内省略而不是撑破列 */
+  padding: 7px 10px 6px;
   background: #272822;
   border: 1px solid #656355;
   border-radius: 6px;
@@ -20006,10 +20040,18 @@ html.op-fakefs .owb {
 .owb_item_main {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  min-width: 0;
   font-size: 13px;
   color: #f2f2ea;
   white-space: nowrap;
+}
+/* 首行内容超列宽：姓名先省略（称号保完整，军衔是识别主体） */
+.owb_item .owb_name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .owb_item .owb_avatar {
   width: 20px;
@@ -20020,9 +20062,12 @@ html.op-fakefs .owb {
 }
 .owb_item .owb_name {
   font-weight: bold;
+  flex: 0 1 auto;
 }
-.owb_item .owb_item_main .gender {
-  margin: 0;
+/* 性别缩小一档（20:22 张老师定「性别标记太大了，要缩小」）：复用 legacy .gender.small
+   8px 雪碧图（与旁观者名单 .live_viewer_row 同款），与姓名之间留 4px */
+.owb_item .owb_item_main .gender.small {
+  margin: 0 0 0 4px;
   flex: 0 0 auto;
 }
 .owb_item .owb_rank {
@@ -20038,9 +20083,21 @@ html.op-fakefs .owb {
   font-size: 13px;
   font-weight: bold;
 }
+/* 次行（20:27 张老师定）：左「正在练习X级」/「正在比赛」，右对齐「点击去旁观｜x人正在旁观」
+   ——两端对齐，中间自然留白 */
+.owb_item .owb_sub {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 3px;
+  white-space: nowrap;
+}
 .owb_item .owb_playing {
   color: #b1b1a4;
-  margin-left: 2px;
+  font-size: 12px;
+  line-height: 14px;
+  flex: 0 0 auto;
 }
 .owb_item .owb_dot {
   width: 7px;
@@ -20052,13 +20109,15 @@ html.op-fakefs .owb {
   flex: 0 0 auto;
   margin-left: 2px;
 }
-/* 第二行：同 .live_notify_hint——深灰小字；hover 卡片变绿（与通知卡片同口径） */
+/* 次行右侧：同 .live_notify_hint——深灰小字、右对齐（margin-left:auto 兜底 space-between
+   之外的收缩场景）；hover 卡片变绿（与通知卡片同口径） */
 .owb_item .owb_hint {
-  margin: 2px 0 0;
+  margin: 0 0 0 auto;
   color: #636359;
   font-size: 12px;
   line-height: 14px;
   white-space: nowrap;
+  flex: 0 0 auto;
 }
 .owb_item:hover .owb_hint {
   color: #a6e22e;

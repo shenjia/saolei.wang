@@ -5,14 +5,15 @@
 // （心跳新鲜 + allow + 已玩完至少一盘）、同一套军衔/旁观数/比赛态字段；**区别只在
 // 关注过滤**（2026-11-29 张老师定：「旁观不应该要求关注，关注只决定是否推送通知」）
 // ——通知只推我关注的人，本接口给全站可旁观者，任何人点进去都能看（黑名单除外）。
+// 20:27 张老师定名单第二行「正在练习X级」：每行带 level（state.level），客户端按 LEVEL_NAMES 取名。
 // 上线开关与其他 /api/watch/* 一致：服务器 .env 设 LIVE_ENABLED=0 即关闭。
 
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { liveStreamers, viewerCount, getState } from "@/lib/live-rep";
+import { TITLE_COLORS, TITLES, type VideoLevel } from "@/lib/config";
 import { resolveTitleDisplay, parseTitleSystem } from "@/lib/title-system";
-import { TITLE_COLORS, TITLES } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,10 @@ interface OnlineStreamerRow {
   viewers: number;
   /** 比赛模式：真＝「正在练习」换「正在比赛」（与通知气泡同口径） */
   comp: boolean;
+  /** 当前局级别（20:27 张老师定名单第二行「正在练习X级」）：心跳落盘的 state.level。
+   *  ⚠️ VideoLevel 只有 beg/int/exp——心跳路由对非标准值（含自定义盘）一律回落 beg，
+   *  服务端无法区分自定义盘，客户端按 LEVEL_NAMES 取名即可 */
+  level: VideoLevel;
   /** 排序用：高级成绩秒（越小越高），不下发到客户端 */
   expTime: number;
 }
@@ -65,6 +70,7 @@ export async function GET() {
   for (const u of users) {
     const uid = Number(u.id);
     const expTime = scoreMap.get(uid) ?? 0;
+    const stNow = getState(uid); // 一次读取：comp 与 level 同源
     const t = await resolveTitleDisplay(
       titleSys,
       expTime,
@@ -79,7 +85,8 @@ export async function GET() {
       titleColor: t.color ?? TITLE_COLORS[t.name] ?? "#939387",
       sex: u.sex,
       viewers: viewerCount(uid),
-      comp: !!getState(uid)?.compId,
+      comp: !!stNow?.compId,
+      level: stNow?.level ?? "beg",
       expTime,
     });
   }
