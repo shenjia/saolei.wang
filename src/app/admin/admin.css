@@ -1875,9 +1875,13 @@ a.cheat_uid:hover .pt_bubble {
   flex: none;
 }
 .finisher_list {
-  column-width: auto;
-  column-count: 1;
-  max-width: 240px;
+  /* 人名列只留 4-5 个字宽（2026-11-29 张老师：64 人两三个字的名却占满整列）——
+     13px 字号 × 5 字 ≈ 65px，给 72px；长名超出省略号。列窄后 368px 内容宽自动排成
+     4 列并排，人多时不再一列拉到底；globals 原规则 max-height:300px 滚动保护仍生效 */
+  column-width: 72px;
+  column-count: auto;
+  max-width: none;
+  column-gap: 14px;
   line-height: 1.9;
 }
 .finisher_bcast {
