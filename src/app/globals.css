@@ -19917,7 +19917,7 @@ html.op-fakefs #online_play .op_root .live_viewers_badge:not(.live_watchers_badg
    主板块**外部下方居中**一行深灰小字（#page 直子层、.box 之后，OnlineWatchBar 组件；
    20:22 张老师截图改位，原在板块上方左对齐）：
    「有 N 人正在和你一起练习」+ 深灰下箭头；N 亮灰、左右各留一空格。hover 整体字
-   变亮灰、箭头变黄（站内黄 #fdc61d）。点击在小字下面展开名单（流内，把板块往下推，
+   变亮灰、**人数 N 与箭头变金**（站内黄 #fdc61d，20:54 张老师定）。点击在小字下面展开名单（流内，把板块往下推，
    不遮标题行）——最多 8 人、按军衔高→低先行后列；**每行 4 个**（grid 4 等分，20:27
    张老师定）；卡片两行：首行 头像/姓名/性别/军衔徽章+称号/绿点，次行 左「正在练习X级」
    + 右对齐「点击去旁观｜x人正在旁观」，无「今日不再提醒」。
@@ -19994,7 +19994,7 @@ html.op-fakefs .owb {
   background: none;
 }
 .owb_line:hover .owb_n {
-  color: #b1b1a4;
+  color: #fdc61d; /* 人数金色（20:54 张老师定「hover时，练习人数应以金色显示」）；站内金，与箭头同色 */
 }
 .owb_line:hover .owb_arrow {
   color: #fdc61d;
@@ -20010,12 +20010,18 @@ html.op-fakefs .owb {
 .owb.open .owb_arrow {
   transform: rotate(180deg);
 }
-/* 名单：小字下面，4 列等分 grid（20:27 张老师定「每行可以显示 4 个」），先行后列＝
-   军衔顺序；最多 8 人＝两行，超出由组件 slice 掉不渲染 */
+/* 名单：小字下面，**每行 5 个**（20:53 张老师定，原 4 个），先行后列＝军衔顺序；最多 10 人
+   ＝两行，超出由组件 slice 掉不渲染。
+   用 flex-wrap 而非 grid：张老师定「不足一行时所有卡片应居中排列」——每张固定为
+   (100% − 4×gap)/5 宽，满行时 5 张恰好填满（与 grid 等宽等价），不足 5 张时
+   justify-content:center 让整行居中；grid 无法只对末行做居中 */
 .owb_list {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
+  --owb-gap: 8px;
+  --owb-per-row: 5;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--owb-gap);
   margin-top: 8px;
   width: 100%; /* 容器是 flex 列 + align-items:center，名单要撑满整行 */
   box-sizing: border-box;
@@ -20025,7 +20031,9 @@ html.op-fakefs .owb {
   flex-direction: column;
   align-items: stretch; /* 次行左右两端对齐需要拉伸 */
   box-sizing: border-box;
-  min-width: 0; /* grid 子项允许收缩，长名字/称号在卡内省略而不是撑破列 */
+  /* 每行 N 个：固定宽 = (100% − (N−1)×gap)/N，不伸不缩；min-width:0 让长名字在卡内省略 */
+  flex: 0 0 calc((100% - (var(--owb-per-row) - 1) * var(--owb-gap)) / var(--owb-per-row));
+  min-width: 0;
   padding: 7px 10px 6px;
   background: #272822;
   border: 1px solid #656355;
