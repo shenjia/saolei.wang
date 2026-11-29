@@ -2565,7 +2565,8 @@ del[data-tip]:hover::after {
 #page .vs_radar .radar_tip .tip_first,
 #page #video_view .vr_tip .tip_first,
 #page #online_play .vr_tip .tip_first,
-#gr_modal .vr_tip .tip_first {
+#gr_modal .vr_tip .tip_first,
+.vprfs_side .vr_tip .tip_first {
   font-weight: bold;
   color: #E6DB74;
 }
@@ -2632,10 +2633,14 @@ del[data-tip]:hover::after {
 }
 /* ⚠️ 录像详情页与在线玩结算面板**共用同一个组件**（VideoAnalysisRadar，
    OnlinePlay 用 createRoot 挂载 size=160 的紧凑版），所以气泡/数值规则三处都要给
-   （第三处是移动端结算浮层 #gr_modal，挂在 body 直下、不在 #page 里） */
+   （第三处是移动端结算浮层 #gr_modal，挂在 body 直下、不在 #page 里）
+   2026-11-30 张老师报「全屏观看录像时气泡出现在雷达图下面」：第四处宿主＝全屏浮层
+   右栏评级卡 .vprfs_side（portal 挂 body 直下），此前三条选择器都匹配不上 →
+   气泡丢 position:absolute 退化成块级元素排在雷达下方（数值也没金色） */
 #page #video_view .vr_tip,
 #page #online_play .vr_tip,
-#gr_modal .vr_tip {
+#gr_modal .vr_tip,
+.vprfs_side .vr_tip {
   position: absolute;
   z-index: 20;
   /* left 存的是「气泡中心」（effect 里按标签中心钳位），由 translateX 收回半宽 */
@@ -2659,7 +2664,8 @@ del[data-tip]:hover::after {
 }
 #page #video_view .vr_tip em,
 #page #online_play .vr_tip em,
-#gr_modal .vr_tip em {
+#gr_modal .vr_tip em,
+.vprfs_side .vr_tip em {
   padding: 0 1px;
   font-style: normal;
   font-weight: bold;
@@ -2669,7 +2675,8 @@ del[data-tip]:hover::after {
    百分比 em 与「超过/的玩家」等文字维持原色不变 */
 #page #video_view .vr_tip_val,
 #page #online_play .vr_tip_val,
-#gr_modal .vr_tip_val {
+#gr_modal .vr_tip_val,
+.vprfs_side .vr_tip_val {
   color: #E6DB74;
 }
 /* 紧凑版（练习结算面板，八期起顶满面板宽）：SVG 撑满 .vr_wrap（JS 侧 width:100%），

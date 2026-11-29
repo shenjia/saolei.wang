@@ -79,7 +79,9 @@ export const BASE_METRICS: MetricDef<BaseMetricKey>[] = [
   // ces：有效点击速度 = Ce ÷ 用时秒（CES）——「有效点击」轴；
   // cps：移动速度 = crossings ÷ 用时秒——「移动速度」轴（crossings 对回报率免疫，
   //      不用 path：同回报率偏置会虚高，张老师点名 crossings/Rtime）。
-  { key: "time", name: "竞技水准", desc: "用时（秒）", prefix: "", unit: "秒", digits: 2, highIsBetter: false },
+  // 2026-11-30 张老师定：竞技水准取到 time 时气泡数值行要带指标名——「Time 149.067 秒」
+  //（与「STNB 87.0」「3BV/s 4.065」同款前置；此前只出「149.067 秒」，用户看不出是哪项最强）
+  { key: "time", name: "竞技水准", desc: "用时（秒）", prefix: "Time", unit: "秒", digits: 2, highIsBetter: false },
   { key: "ces", name: "有效点击", desc: "每秒有效点击数", prefix: "CES", unit: "", digits: 2, highIsBetter: true },
   { key: "cps", name: "移动速度", desc: "每秒跨格次数", prefix: "", unit: "次跨格/秒", digits: 2, highIsBetter: true },
 ];
