@@ -19484,6 +19484,27 @@ body #header .nav li a.vs_new_hint,
   color: #939387;
   font-size: 14px;
 }
+/* ---- 旁观页关注引导弹窗（2026-11-29 张老师需求）：确认窗 content 区的
+   军衔徽章 + 彩色称号行 + 提示文案。面板底 rgba(39,40,34,.92) 暗玻璃，
+   称号色 inline 传入（TITLE_COLORS 军衔制配色）。徽章 28px 对齐 24px 称号 */
+.confirm_dialog .live_follow_rank {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.confirm_dialog .live_follow_rank .gender {
+  margin: 0 2px 0 0;
+  flex: 0 0 auto;
+}
+.confirm_dialog .live_follow_rank .rank-badge {
+  vertical-align: middle;
+}
+.confirm_dialog .live_follow_rank_name {
+  font-size: 24px;
+  font-weight: bold;
+  line-height: 30px;
+}
 /* 网页全屏：直接复用练习页 op-webfs 全套基建（#online_play > div.op-webfs
    fixed 铺满 + html.op-webfs 隐藏站头页脚，见 10546 起规则段，此处零新增）。 */
 

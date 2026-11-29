@@ -52,6 +52,7 @@ import { sfxPrefetch } from "@/lib/sfx";
 import { toastLoading, toastLoadingDone } from "@/components/Toast";
 import { LEVEL_NAMES, MIN_3BV_FOR_3BVS, type VideoLevel } from "@/lib/config";
 import { LiveGateAction } from "./LiveGateAction";
+import { LiveFollowPrompt } from "./LiveFollowPrompt";
 
 interface FeedRep {
   gameId: string;
@@ -264,6 +265,9 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   /* 录像放完时刻（22:29 张老师定倒计时规则）：ended 后 ≤3s 内候选到达
      才出倒计时，>3s 直接连播不出倒计时 */
   const endedAtRef = useRef<number | null>(null);
+  /* 旁观者已看完局数（2026-11-29 张老师需求：看完三局且未关注 → 下一局起播时
+     弹关注引导）。只在引擎 onEnd（真正放完）计数——AFK 切局/跳播不算看完 */
+  const [endedCount, setEndedCount] = useState(0);
   /* 比赛模式（2026-11-27 20:30 张老师定）：练习中玩家在比赛——标题行
      「正在练习」换「正在参加{全名}（剩余…）」（新标签详情页链接）；
      离线/非比赛 null */
@@ -583,6 +587,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           stopEngine();
           endedAtRef.current = Date.now(); /* 22:29 张老师定：倒计时 3 秒窗口起点 */
           setPhase("ended");
+          setEndedCount((n) => n + 1); /* 旁观者看完一局（关注引导计数） */
           if (settingsRef.current?.stats && lastStatsRef.current) setStats(lastStatsRef.current);
           /* 倒计时与自动连播由下方 pending/level 效果接管（候选可能要等
              下一个轮询才到——19:31 服务端选局后 onEnd 不再同步可判） */
@@ -1366,6 +1371,19 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         {/* 底部状态行（「画面同步中…」等）已撤（2026-11-27 15:15 张老师定：
             该文案位置去掉——观看页底部不再显示状态字；连接异常静默重试） */}
       </div>
+      {/* 关注引导（2026-11-29 张老师需求）：看完三局且未关注 → 下一局起播时弹
+          「是否关注XXX？」；「以后再说」24h 内不再弹。nextGameStarted＝playing
+          （第 3 局看完后的下一次起播即满足；前 3 局 endedCount<3 闸住不弹） */}
+      <LiveFollowPrompt
+        uid={uid}
+        name={host.name}
+        title={host.title}
+        titleColor={host.titleColor}
+        sex={host.sex}
+        following={following}
+        endedCount={endedCount}
+        nextGameStarted={phase === "playing"}
+      />
     </div>
   );
 }
