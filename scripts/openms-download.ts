@@ -22,9 +22,18 @@
 //   窗口内条目（upload_time ≥ max(now−7d, WEEKLY_QUOTA_EPOCH)，与 countWeeklyUploads
 //   的 create_time 口径一致——导入行 create_time = 对方原始上传时间）导入前查用户
 //   剩余每周额度（sumDonateCents→weeklyUploadLimit，与上传路由同源）；≤0 则 defer：
-//   留在 state=0、attempts 不动、不进失败冷却，下轮 cron 自动重试，窗口滑出旧盘后
+//   留在 state=0、attempts不动、不进失败冷却，下轮 cron 自动重试，窗口滑出旧盘后
 //   自然恢复导入。窗口外历史存量不占额、永不受闸。defer 绝不进 retry 通道
 //   （retry 4 次即永久放弃，配额等待是天级，会错杀）。
+//
+// 【配额闸前置＝逐用户预判】（2026-11-30 张老师定「遍历前先检查该用户有没有上传额度，
+//   没有的话直接跳过，就不会浪费时间了」）
+//   11-22 的逐条闸 + DEFER_GUARD 护栏在生产被实证失效：窗口内超额条目一旦多于护栏值
+//   （11-27~29 实录：两人 549 条 vs 护栏 200），下载器每轮都在队头把护栏撞满后 0 下载收口，
+//   游标永远推不到窗口外的 5.69 万历史盘——护栏本身成了新的饿死点，每 6 小时 180 轮
+//   只导入 0~102 盘。治法：**每批取数前先算「本轮额度已满的用户集」**，查询直接 NOT IN
+//   掉这些用户的窗口内条目——根本不取出来，也就不占游标、不占护栏；逐条闸保留作兜底
+//   （用户集在一轮内变化、或新扫进的条目归属已满用户时仍拦住）。
 //
 // 【用法】（项目根目录，默认 dry-run，必须 --apply 才写库）
 //   env -u NODE_OPTIONS node --experimental-transform-types \
@@ -69,24 +78,60 @@ const ORDER_BY = ORDER === "newest"
  *  队头被单个超额用户的窗口内条目整段霸住（deferred=60 / handled=0 实录）——
  *  历史存量积压 9.4 万盘会被堵死饿死。改为游标分页：defer 的条目只推游标、
  *  不占本轮下载位，一直向队列深处找可下载项；游标走索引序（uploadTime, videoId）
- *  与 ORDER_BY 同构，绝不做 filesort。 */
+ *  与 ORDER_BY 同构，绝不做 filesort。
+ *  2026-11-30 再修：取数前先剔除「额度已满用户的窗口内条目」（见文件头「配额闸前置」）。 */
 type QueueRow = {
   videoId: bigint; saoleiId: bigint; profile: number; uploadTime: bigint; attempts: number;
 };
 
 /** 单批扫描深度：每批尽量小，批内过滤 defer 后继续翻页，直到凑满可下载项或扫完队列 */
 const SCAN_BATCH = 60;
-/** defer 累计护栏：整轮 defer 超过此值说明队列被超额用户大面积霸占，提前收口防扫描失控 */
+/** defer 累计护栏：整轮 defer 超过此值说明队列被超额用户大面积霸占，提前收口防扫描失控。
+ *  逐用户预判上线后，正常情况下逐条 defer 只会是零星兜底；触顶说明预判漏了，按异常收口。 */
 const DEFER_GUARD = 200;
 
-async function takeQueueBatch(after: QueueRow | null, limit: number): Promise<QueueRow[]> {
+/** 配额闸前置：本轮开始时算出「额度已满的用户集」。
+ *  只看「窗口内有待下载条目」的用户（GROUP BY saolei_id 走单列索引，实测 2 人），
+ *  逐人查剩余额度；≤0 的整段剔除——查询层面 NOT IN，不取出来、不占游标、不占护栏。
+ *  窗口外条目不受影响（历史存量不占额）。返回 null 表示无需过滤（没人满额）。 */
+async function loadExhaustedUsers(quotaSince: bigint): Promise<Set<number> | null> {
+  const candidates = await prisma.$queryRaw<{ saolei_id: bigint }[]>`
+    SELECT DISTINCT saolei_id FROM openms_video_map
+    WHERE state = ${MAP_PENDING} AND upload_time >= ${quotaSince}`;
+  const exhausted = new Set<number>();
+  for (const c of candidates) {
+    const uid = Number(c.saolei_id);
+    const [limit, used] = await Promise.all([sumDonateCents(uid).then(weeklyUploadLimit), countWeeklyUploads(uid)]);
+    if (limit - used <= 0) exhausted.add(uid);
+  }
+  const n = exhausted.size;
+  if (n > 0) log(`  ⏸ 预判：${n} 位用户本周额度已满，本轮跳过其窗口内条目：${[...exhausted].join(",")}`);
+  return n > 0 ? exhausted : null;
+}
+
+async function takeQueueBatch(
+  after: QueueRow | null,
+  limit: number,
+  exhausted: Set<number> | null,
+  quotaSince: bigint,
+): Promise<QueueRow[]> {
   const cutoff = BigInt(Math.floor(Date.now() / 1000) - COOLDOWN_SEC);
   const newest = ORDER === "newest";
   const op = newest ? "lt" : "gt";
+  // 禁入条件只打「窗口内」条目：exhausted 用户的历史存量不占额、照常下载
+  const banInWindow = exhausted?.size
+    ? {
+        NOT: {
+          saoleiId: { in: [...exhausted].map((u) => BigInt(u)) },
+          uploadTime: { gte: quotaSince },
+        },
+      }
+    : {};
   return prisma.openmsVideoMap.findMany({
     where: {
       state: MAP_PENDING,
       OR: [{ attempts: 0 }, { updateTime: { lt: cutoff } }],
+      ...banInWindow,
       ...(after
         ? {
             OR: [
@@ -156,7 +201,7 @@ async function main() {
 
   const beat = async (force = false) => {
     await writeRun({
-      handled, ok: stats.ok, skip: stats.skip + stats.deferred, retry: stats.retry, gaveUp: stats.gaveUp,
+      handled, ok: stats.ok, skip: stats.skip, retry: stats.retry, gaveUp: stats.gaveUp,
       users: currentUser > 0 ? 1 : 0,
       currentUser: BigInt(currentUser), currentProfile,
       currentVideoId: BigInt(currentVideoId),
@@ -232,30 +277,33 @@ async function main() {
       await processQueue(await takeByIds(DRY_IDS));
     } else {
       // 游标分批扫描：defer 只推游标不占下载位，向队列深处找可下载项（防超额用户霸队头饿死积压）
+      // 取数前先剔除额度已满用户的窗口内条目（逐用户预判，2026-11-30）——这些人
+      // 一轮内额度不会变，整段跳过；窗口外历史盘与未满额用户的盘照常进入游标
+      const exhausted = await loadExhaustedUsers(BigInt(quotaSince));
       let cursor: QueueRow | null = null;
       let scannedAll = false;
       while (handled < MAX_DOWNLOADS && stats.deferred < DEFER_GUARD && !scannedAll) {
-        const batch = await takeQueueBatch(cursor, SCAN_BATCH);
+        const batch = await takeQueueBatch(cursor, SCAN_BATCH, exhausted, BigInt(quotaSince));
         if (!batch.length) { scannedAll = true; break; }
         cursor = batch[batch.length - 1];
         await processQueue(batch);
       }
     }
     if (handled === 0 && stats.deferred === 0) {
-      log("  队列空（或待处理项全在失败冷却期内），本轮不下载");
+      log("  队列空（或待处理项全在失败冷却期内 / 全属额度已满用户），本轮不下载");
       await endRun(RUN_DONE, { handled: 0, ok: 0, skip: 0, retry: 0, gaveUp: 0 }, null);
       closed = true;
       return;
     }
     if (stats.deferred >= DEFER_GUARD) {
-      log(`  ⚠ 本轮 defer 累计 ${stats.deferred} 条达护栏，提前收口（队列被超额用户大面积霸占）`);
+      log(`  ⚠ 本轮 defer 累计 ${stats.deferred} 条达护栏，提前收口（逐用户预判漏判，请排查）`);
     }
 
     log(`[openms-download] done in ${((Date.now() - t0) / 1000).toFixed(1)}s ` +
         `handled=${handled} ok=${stats.ok} skip=${stats.skip} retry=${stats.retry} gaveUp=${stats.gaveUp} deferred=${stats.deferred}` +
         (APPLY ? "" : "（dry-run：未下载、未落库、未写 run 表）"));
     await endRun(lastError ? RUN_PARTIAL : RUN_DONE, {
-      handled, ok: stats.ok, skip: stats.skip + stats.deferred, retry: stats.retry, gaveUp: stats.gaveUp,
+      handled, ok: stats.ok, skip: stats.skip, retry: stats.retry, gaveUp: stats.gaveUp,
     }, lastError);
     closed = true;
   } finally {
