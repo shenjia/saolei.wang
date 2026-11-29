@@ -19332,7 +19332,7 @@ body #header .nav li a.vs_new_hint,
   height: 26px;
 }
 .live_watch .live_host_name {
-  color: #b1b1a4; /* 亮灰（2026-11-27 20:54 张老师定：近白太亮，降灰） */
+  color: #f2f2ea; /* 近白（2026-11-29 21:57 张老师定 #F2F2EA；此前 11-27 20:54 曾定亮灰 #b1b1a4） */
   font-weight: bold;
   text-decoration: none;
   /* 玩家名字号 24px（2026-11-28 01:06 张老师定）：原继承 .live_host 的 15px。
