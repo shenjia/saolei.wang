@@ -121,12 +121,17 @@ function daysAgo(ts: number): number {
   return Math.max(0, Math.floor((Date.now() / 1000 - ts) / 86400));
 }
 
-/** 保持时长：下一点 - 本点；末点=至今 */
+/** 保持时长：下一点 - 本点；末点=至今。
+ *  单位自适应（2026-11-30 张老师定）：不足 1 小时显示分钟、不足 1 天显示小时、
+ *  不足 30 天显示天、不足 365 天显示个月、其余显示年——用户主页与 /records 纪录页共用。 */
 function holdText(fromTs: number, toTs: number): string {
-  const d = Math.round((toTs - fromTs) / 86400);
+  const s = toTs - fromTs;
+  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} 分钟`;
+  if (s < 86400) return `${(s / 3600).toFixed(1).replace(/\.0$/, "")} 小时`;
+  const d = s / 86400;
   if (d >= 365) return `${(d / 365).toFixed(1).replace(/\.0$/, "")} 年`;
   if (d >= 30) return `${(d / 30).toFixed(1).replace(/\.0$/, "")} 个月`;
-  return `${d} 天`;
+  return `${Math.round(d)} 天`;
 }
 
 /** 单图卡（纪录页 MetricSection 与用户主页「纪录」板块共用；2026-11-06 导出） */
