@@ -1309,7 +1309,7 @@ model CheatReport {
   id           BigInt @id @default(autoincrement()) @db.BigInt
   user         BigInt @db.BigInt
   reason       String @db.VarChar(32)
-  evidence     String @db.VarChar(500)
+  evidence     String @db.VarChar(2000) /// 2026-11-30：500→2000——命中瞬间采集元素内容+计算样式+父链入证据（瞬态覆盖层截图时已消失，文字是唯一物证）
   /// 权威进程交叉核验结果（2026-10-27 拆列）：0=未核验（无 gameId/seq 或权威不可达）
   /// 1=核验通过 2=核验不符。拆列前以 `[verified=true] ` 前缀写在 evidence 里，
   /// 16 字符白占 500 证据预算、后台展示还要靠正则剥——状态本就该是独立字段
