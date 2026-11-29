@@ -15,7 +15,8 @@ import { createPortal } from "react-dom";
 export type ConfirmOptions = {
   /** 浮窗标题（如「清空消息」「删除录像」） */
   title: string;
-  /** 正文；传字符串时按 pre-line 折行，可传 JSX（<em> 关键字标红） */
+  /** 正文；传字符串时按 pre-line 折行，可传 JSX（<em> 关键字标红）。
+   *  传空字符串 "" 时不渲染正文槽（正文整体走 content 自定义区块时用，2026-11-29） */
   message: React.ReactNode;
   /** 正文下方的自定义区块（不套 <p>，可放图片/并排对比等块级内容，2026-10-27） */
   content?: React.ReactNode;
@@ -183,7 +184,9 @@ export function ConfirmHost() {
           ×
         </a>
         <h1>{o.title}</h1>
-        <p className="confirm_desc">{o.message}</p>
+        {/* message 传空串＝不渲染正文槽（2026-11-29 旁观页关注引导：文案并入 content
+            自定义区块排在姓名行下面，空 <p> 会白占 margin-top + 行高） */}
+        {o.message !== "" && <p className="confirm_desc">{o.message}</p>}
         {o.content && <div className="confirm_content">{o.content}</div>}
         {boxes.map((c) => (
           <label key={c.key} className="ban_check confirm_check">

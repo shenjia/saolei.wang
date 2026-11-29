@@ -1,10 +1,12 @@
 "use client";
 
 // 旁观页关注引导（2026-11-29 张老师需求）：旁观者**看完三局**后若未关注该玩家，
-// 弹确认窗「是否关注 XXX？关注后，他进行练习时系统会通知你。」
-//   · XXX＝姓名 + 军衔徽章图 + 彩色称号（confirm content 自定义区块）
+// 弹确认窗「是否关注该玩家？」（22:2x 张老师定：标题不再带姓名）
+//   · 姓名行（confirm content 自定义区块）＝玩家名 + 性别标记 + 军衔徽章图 + 军衔文字；
+//     玩家名 #F2F2EA、字号与军衔相同，排在性别标记前面
+//   · 「关注后……」提示文案放在姓名行下面
 //   · 「关注他/她」→ POST /api/follow → 按结果气泡「关注成功 / 关注失败」
-//   · 「以后再说」→ 24 小时内旁观此人不弹（localStorage 按玩家 uid 记）
+//   · 「今天不再提示」→ 24 小时内旁观此人不弹（localStorage 按玩家 uid 记）
 //
 // 时机口径（张老师 2026-11-29 定）：**等玩家开始下一局时弹**——第三局刚放完正是
 // 结算面板（评级+雷达+下一局倒计时）显示时，确认框压上去会挡面板；延到下一局
@@ -19,7 +21,7 @@ import { toast } from "@/components/Toast";
 
 /** 看完多少局后弹（张老师定：三局） */
 export const LIVE_FOLLOW_PROMPT_AFTER = 3;
-/** 「以后再说」静默时长（张老师定：24 小时） */
+/** 「今天不再提示」静默时长（张老师定：24 小时） */
 const SNOOZE_MS = 24 * 60 * 60 * 1000;
 /** localStorage 键：按玩家 uid 分条 */
 const SNOOZE_KEY = (uid: number) => `live_follow_snooze_${uid}`;
@@ -99,22 +101,25 @@ export function LiveFollowPrompt({
     firedRef.current = true;
     const he = sex ? "他" : "她";
     const ok = await confirmDialog({
-      title: `是否关注${name}？`,
-      /* 提示文案走标准 .confirm_desc（pre-line 灰字） */
-      message: `关注后，${he}进行练习时系统会通知你。`,
-      /* 性别标记 + 徽章 + 彩色称号：content 自定义区块（张老师定 xxx＝姓名+性别+
-         军衔——姓名在标题；性别图标 + 军衔徽章图 + 称号在此行，排布与旁观页
-         标题行「姓名 ♂ 徽章 称号」一致。title 是 string 类型（兼作 aria-label），
-         性别图标放不进标题，故落此处） */
+      /* 标题固定文案（22:2x 张老师定）：姓名移入下方姓名行 */
+      title: "是否关注该玩家？",
+      /* title 是 string 类型（兼作 aria-label）放不了 JSX——姓名行 + 提示文案
+         整体落 content 自定义区块（22:2x 张老师定：文案在姓名下面，故不走标准
+         message 槽位）。姓名行排布与旁观页标题行「姓名 ♂ 徽章 军衔」一致 */
+      message: "",
       content: (
-        <div className="live_follow_rank">
-          <span className={`gender ${sex ? "male" : "female"}`} title={sex ? "男" : "女"} />
-          <RankBadge title={title} size={28} />
-          <span className="live_follow_rank_name" style={{ color: titleColor }}>{title}</span>
+        <div className="live_follow_body">
+          <div className="live_follow_rank">
+            <span className="live_follow_player">{name}</span>
+            <span className={`gender ${sex ? "male" : "female"}`} title={sex ? "男" : "女"} />
+            <RankBadge title={title} size={28} />
+            <span className="live_follow_rank_name" style={{ color: titleColor }}>{title}</span>
+          </div>
+          <p className="live_follow_tip">关注后，{he}进行练习时系统会通知你。</p>
         </div>
       ),
       confirmText: sex ? "关注他" : "关注她",
-      cancelText: "以后再说",
+      cancelText: "今天不再提示",
       centerActions: true,
     });
     if (ok) {
