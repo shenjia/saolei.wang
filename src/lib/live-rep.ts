@@ -153,6 +153,13 @@ export interface LiveRepMeta {
   /** 所属旁观会话（2026-11-28 张老师定）：封口时从 state 抄来。feed 只下发
    *  与当前 state.sessionId 相符的 rep；旧 index 条目无此字段＝永不匹配 */
   sessionId?: string;
+  /** 玩家放弃的局（2026-11-29 22:50 张老师报「玩家开局后又重新开始，旁观页会
+   *  一直卡在之前的进度里」）：换局封口（重开/切级别，**未发 final**）＝true；
+   *  final 心跳封口（正常打完，含踩雷局）/ 超时兜底封口（断线）＝false/缺省。
+   *  观众端据此决定：被放弃的残局观众**不必看完**——玩家一开新局立即跳过，
+   *  弹「玩家已重新开始，对局中（xx%）」；正常打完的局照常播完（连播语义不变）。
+   *  旧 index 条目无此字段＝按 false（向后兼容） */
+  abandoned?: boolean;
 }
 
 export interface LiveRepIndex {
@@ -322,7 +329,8 @@ export async function heartbeat(uid: number, gameId: string, level: VideoLevel, 
   const sealed: string[] = [];
   const prev = getState(uid);
   if (prev && prev.gameId !== gameId) {
-    const done = seal(uid, prev.gameId);
+    /* 换局封口＝玩家放弃（重开/切级别，未发 final）→ abandoned=true */
+    const done = seal(uid, prev.gameId, true);
     if (done) sealed.push(prev.gameId);
   }
   /* 旁观会话（2026-11-28 张老师定「停止后 feed 不应再下发录像，开新一场只下
@@ -415,8 +423,9 @@ export async function heartbeat(uid: number, gameId: string, level: VideoLevel, 
   return { ok: true, sealed };
 }
 
-/** 封口：pending → reps，加入 index（去重、限量、过期间缀清理）。返回是否新封口。 */
-function seal(uid: number, gameId: string): boolean {
+/** 封口：pending → reps，加入 index（去重、限量、过期间缀清理）。返回是否新封口。
+ *  @param abandoned 玩家放弃的局（换局封口，未发 final）——见 LiveRepMeta.abandoned */
+function seal(uid: number, gameId: string, abandoned = false): boolean {
   const pending = pendingFile(uid, gameId);
   if (!existsSync(pending)) return false;
   const idx = getIndex(uid);
@@ -461,6 +470,7 @@ function seal(uid: number, gameId: string): boolean {
       won,
       at: Date.now(),
       ...(sessionId ? { sessionId } : {}),
+      ...(abandoned ? { abandoned: true } : {}),
     });
   } catch {
     return false;

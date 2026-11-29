@@ -8,9 +8,12 @@
 // （margin-left:auto）。页面标题（浏览器标签页）＝「旁观XXX的练习」。
 //
 // 播放语义：每局只播一次（playedSet）。一局播完进 ended：
-// · 数据统计开关（默认开）开 → 左侧统计面板 + 右侧结算面板（完全复用练习页
-//   样式：#online_play .greport/.gresult 悬浮在 #game_area，不挤占游戏区）；
-//   结算面板含评级 + 雷达图（radarPointsFrom/radarOverall/VideoAnalysisRadar 共享件）。
+// · 右侧结算面板**恒显示**（完全复用练习页样式：#online_play .greport/.gresult
+//   悬浮在 #game_area，不挤占游戏区）；含评级 + 雷达图（radarPointsFrom/
+//   radarOverall/VideoAnalysisRadar 共享件）+「下一局」按钮。
+//   左侧数据统计面板受「数据统计」开关控制（练习页同口径：showStats 只管
+//   paintStatPanel，gresult 从不看它——2026-11-30 00:17 张老师定，此前两面板
+//   绑在同一开关上是首版理解偏差）。
 // · 结算面板唯一按钮「下一局」：队列有未看录像＝金色可点（亮起时开始
 //   倒计时）；倒计时内嵌按钮文本「下一局(3)」——统一 N=3 秒（21:44 张老师定，
 //   原「短踩雷局<15% 3 秒、其余 5 秒」两档收并）；hover 后倒计时停止并从文本
@@ -61,6 +64,9 @@ interface FeedRep {
   h: number;
   /** 玩家该局是否完成（2026-11-27 18:54 张老师定：选局优先已完成，失败尝试跳过） */
   won?: boolean;
+  /** 玩家放弃的残局（2026-11-29 22:50 张老师报）：换局封口（重开/切级别未发
+   *  final）＝true。观众不必看完——起播前发现玩家已在别的局 → 直接标已播跳过 */
+  abandoned?: boolean;
   url: string;
   at: number;
 }
@@ -289,6 +295,17 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
      不显示旧局进度残留）；不同＝玩家已开新局还在局中（「对局中」+进度） */
   const [curGameId, setCurGameId] = useState<string | null>(null);
   const [lastPlayedId, setLastPlayedId] = useState<string | null>(null);
+  /* 刚跳过了玩家放弃的残局（2026-11-29 22:50）：waiting 态气泡文案切「玩家已
+   * 重新开始，对局中（xx%）」（playNext 跳过闸 / 轮询切断闸置 true；真起播录像
+   * 时清）。不从 curGameId/lastPlayedId 推导——那对「观众空白等待、玩家开新局」
+   * 同样成立，但那是「正在对局中」不是「重新开始」。气泡 effect 直接依赖本 state */
+  const [skippedAbandoned, setSkippedAbandoned] = useState(false);
+  /* 两者的 ref 镜像上移到这里（playNext 起播闸 + 轮询切局 + 气泡 tip 闭包都要读
+     最新值；声明在 state 旁避免「回调引用了下方才声明的 const」的阅读障碍） */
+  const curGameIdRef = useRef<string | null>(null);
+  useEffect(() => { curGameIdRef.current = curGameId; }, [curGameId]);
+  const lastPlayedIdRef = useRef<string | null>(null);
+  useEffect(() => { lastPlayedIdRef.current = lastPlayedId; }, [lastPlayedId]);
   /* 录像放完时刻（22:29 张老师定倒计时规则）：ended 后 ≤3s 内候选到达
      才出倒计时，>3s 直接连播不出倒计时 */
   const endedAtRef = useRef<number | null>(null);
@@ -362,6 +379,9 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
      播放中该局未标已播，服务端「时长最长」选局仍会推它当 best，新局只在
      skipped 里出现；playNext 起播时记录，onEnd/中断后失效） */
   const playingGameIdRef = useRef<string | null>(null);
+  /* 正在播的局是否玩家放弃的残局（2026-11-29 22:50）：feed 的 rep.abandoned。
+   * true 且玩家已换局（curGameId≠该局）→ 轮询立即切断不等 AFK 5 秒阈值 */
+  const playingAbandonedRef = useRef(false);
   /* 刷新续播闸（2026-11-29）：本次页面生命周期内尚未起播过任何局（＝刚刷新/
    * 新进）时为 true——只有这时才允许消费 sessionStorage 存档；一旦起播过就
    * 永久 false，后续轮询再把同一局推回来（played 已含它，正常不会）也不会
@@ -459,6 +479,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     lastStatsRef.current = null;
     setStats(null);
     setCountdown(null);
+    setSkippedAbandoned(false); /* 「已重新开始」文案态随观看收尾清 */
     setStopped(true);
   }, [applyWebFs, stopEngine]);
 
@@ -511,17 +532,41 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         setCurGameId(typeof j.curGameId === "string" ? j.curGameId : null);
         /* 比赛模式（20:30 张老师定）：练习中随心跳 state 刷新（进出比赛即时切换） */
         setComp(j.comp && j.comp.name ? j.comp : null);
-        /* 玩家 AFK 切局（2026-11-27 21:03 张老师定）：正在播的局鼠标累计
-           5 秒不动（玩家开局后中途离开做其他事——录像又长又无操作），而
-           feed 出现了新局 → 中断当前局直接等下一局（下轮 poll ≤3s 送达，
-           waiting+候选自动起播）。新局识别：播放中该局未标已播，服务端
-           「时长最长」选局仍会把它当 best 推回——新局要么顶替 best
-           （rep.gameId 不同，won 优先时），要么落在 skipped 里。
-           检测口径：录像时间轴上距最近已应用事件 ≥500 百分秒（5 秒无任何
-           鼠标事件）；中断动作＝当前局标已播（不回看）+清候选+停引擎回
-           waiting——AFK 局不算终局画面，盘面硬重置 */
+        /* 播放中切局两路（都中断当前录像、标已播、清候选、停引擎回 waiting）：
+           ① 玩家放弃的残局 + 已换局 → **立即**切（2026-11-29 22:50，硬事实）；
+           ② 玩家 AFK 切局 → 录像 5 秒无事件且有新封口局才切（2026-11-27 21:03，
+              软规则）。①优先于②判定 */
         if (engineRef.current && playingGameIdRef.current) {
           const curGame = playingGameIdRef.current;
+          /* ① 玩家放弃的残局 + 已换局 → 立即切断（2026-11-29 22:50 张老师报「玩家
+             开局后又重新开始，旁观页会一直卡在之前的进度里，直到玩家下一局
+             扫完」根修）。正在播的是 abandoned（重开/切级别丢下的局），而 feed
+             curGameId 已是别的局——观众在看玩家自己都不要的残局，不等 AFK
+             5 秒阈值。另置 skippedAbandoned 让气泡文案「玩家已重新开始，
+             对局中（xx%）」。正常打完的局（abandoned=false）不受影响：玩家
+             打完 A 立刻开 B 时 A 照常播完（连播语义不变） */
+          const curGid = typeof j.curGameId === "string" ? j.curGameId : null;
+          if (playingAbandonedRef.current && curGid && curGid !== curGame) {
+            playedRef.current.add(curGame);
+            nextRepRef.current = null;
+            setNextRep(null);
+            skippedRef.current = [];
+            setSkipped([]);
+            setCountdown(null);
+            stopEngine(false);
+            setPhase("waiting");
+            playingGameIdRef.current = null;
+            setSkippedAbandoned(true);
+          } else {
+          /* ② 玩家 AFK 切局（2026-11-27 21:03 张老师定）：正在播的局鼠标累计
+             5 秒不动（玩家开局后中途离开做其他事——录像又长又无操作），而
+             feed 出现了新局 → 中断当前局直接等下一局（下轮 poll ≤3s 送达，
+             waiting+候选自动起播）。新局识别：播放中该局未标已播，服务端
+             「时长最长」选局仍会把它当 best 推回——新局要么顶替 best
+             （rep.gameId 不同，won 优先时），要么落在 skipped 里。
+             检测口径：录像时间轴上距最近已应用事件 ≥500 百分秒（5 秒无任何
+             鼠标事件）；中断动作＝当前局标已播（不回看）+清候选+停引擎回
+             waiting——AFK 局不算终局画面，盘面硬重置 */
           const newGame = j.rep && j.rep.gameId !== curGame
             ? j.rep.gameId
             : (j.skipped ?? []).find((g) => g !== curGame);
@@ -535,6 +580,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
             stopEngine(false);
             setPhase("waiting");
             playingGameIdRef.current = null;
+          }
           }
         }
         /* 玩家停止练习（2026-11-27 张老师定）：开过旁观（曾 live）后转为不 live
@@ -594,6 +640,25 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
       return;
     }
     playBusyRef.current = true;
+    /* 被放弃的残局跳过（2026-11-29 22:50 张老师报「玩家开局后又重新开始，旁观页
+     * 会一直卡在之前的进度里」）：这局是玩家重开/切级别丢下的（服务端换局封口
+     * abandoned=true），且玩家此刻已不在这一局（curGameId 已是别的局）→ 没有看
+     * 完的意义，直接标已播、清候选、留 waiting 让绿色气泡「玩家已重新开始，
+     * 对局中（xx%）」接管。lastPlayedId 对齐到它，使 newGameOn 判「玩家已开新局」。
+     * 玩家仍在这一局（curGameId==该局，如观众刷新时 feed 给的最新封口局恰是
+     * 玩家正在打的——不会发生：封口即换局；保守起见仍判）→ 照常播 */
+    if (next.abandoned && curGameIdRef.current && curGameIdRef.current !== next.gameId) {
+      playedRef.current.add(next.gameId);
+      for (const id of skippedRef.current) playedRef.current.add(id);
+      nextRepRef.current = null;
+      setNextRep(null);
+      skippedRef.current = [];
+      setSkipped([]);
+      setLastPlayedId(next.gameId);
+      setSkippedAbandoned(true); /* 气泡文案切「玩家已重新开始」 */
+      playBusyRef.current = false;
+      return;
+    }
     const seq = ++fetchSeq.current;
     /* 刷新续播（2026-11-29）：本次页面生命周期首次起播、且 feed 首候选恰是
      * 存档那一局 → 从存档进度起播（引擎 startAt 静默快进）。存档只在 armed
@@ -610,6 +675,8 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     }
     /* 当前局登记（玩家 AFK 切局判定用，见 playingGameIdRef 注释） */
     playingGameIdRef.current = next.gameId;
+    playingAbandonedRef.current = next.abandoned === true; /* 轮询「玩家已换局即切」判据 */
+    setSkippedAbandoned(false); /* 真起播＝不再是「刚跳过残局」的等待态 */
     /* 选中局与跳过的中间局直接入 played（张老师口径：不再播放） */
     playedRef.current.add(next.gameId);
     for (const id of skippedRef.current) playedRef.current.add(id);
@@ -654,7 +721,12 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           endedAtRef.current = Date.now(); /* 22:29 张老师定：倒计时 3 秒窗口起点 */
           setPhase("ended");
           setEndedCount((n) => n + 1); /* 旁观者看完一局（关注引导计数） */
-          if (settingsRef.current?.stats && lastStatsRef.current) setStats(lastStatsRef.current);
+          /* 结算面板恒显示（2026-11-30 00:17 张老师定「结算面板应一直显示，不受
+             「数据统计」开关影响」）：stats 是结算面板（评级/雷达/预计/下一局按钮）
+             的数据源，与左侧数据统计面板解耦——「数据统计」只控制左面板的行
+             （练习页同口径：showStats 只管 paintStatPanel，gresult 从不看它）。
+             此前绑在开关上，关了开关整块结算面板连「对局中/下一局」按钮一起消失 */
+          if (lastStatsRef.current) setStats(lastStatsRef.current);
           /* 倒计时与自动连播由下方 pending/level 效果接管（候选可能要等
              下一个轮询才到——19:31 服务端选局后 onEnd 不再同步可判） */
         },
@@ -877,6 +949,12 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
       };
       const baseRep = measure(rep);
       const baseRes = measure(res);
+      /* 「数据统计」关＝左面板不显示（2026-11-30 00:17 张老师定结算面板不受开关
+         影响）：练习页 syncReportZoom 口径——只对**要显示的**面板做 fit 与阈值
+         判定（wantStats ? sideFit(...) : null），数据面板不在则结算面板高度
+         不封顶。此前两面板无条件参与：左面板 display:none 量出 0 → 渲染宽 0
+         <120 → 恒判「侧位放不下」进遮罩，结算面板明明侧位够宽也被居中 */
+      const wantStats = settings?.stats !== false;
       /* sideFit（练习页逐字口径）：naturalZ＝游戏倍率（面板与游戏同步缩放），
          大倍率高盘时以「面板高＝棋盘渲染高」封顶；侧空按**视口**量（视口缘
          12 + 面板间隙 14）、视口高再线性收缩。maxRenderedH＝渲染高上限 */
@@ -892,13 +970,14 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
       /* 侧空按视口量（练习页 sideFit 逐字）——面板浮动到主板块之外 */
       const availLeft = gw.left - 12 - 14;
       const availRight = window.innerWidth - gw.right - 12 - 14;
-      const statsFit = sideFit(baseRep, availLeft);
-      /* 结算面板渲染高封顶＝数据面板渲染高（练习页 2026-10-19 口径） */
-      const resultMaxH = baseRep.h > 1 ? statsFit.z * baseRep.h * pz : undefined;
+      const statsFit = wantStats ? sideFit(baseRep, availLeft) : null;
+      /* 结算面板渲染高封顶＝数据面板渲染高（练习页 2026-10-19 口径）；数据面板
+         没显示（统计开关关）则不设限 */
+      const resultMaxH = statsFit && baseRep.h > 1 ? statsFit.z * baseRep.h * pz : undefined;
       const resultFit = sideFit(baseRes, availRight, resultMaxH);
-      /* 阈值判定（练习页 PANEL_MIN_W 同值）：任一面板按侧位公式摆出来都不到
-         120px 渲染宽 → 侧位没有意义，转遮罩 */
-      if (statsFit.renderedW < 120 || resultFit.renderedW < 120) {
+      /* 阈值判定（练习页 PANEL_MIN_W 同值）：任一**要显示的**面板按侧位公式摆出来
+         都不到 120px 渲染宽 → 侧位没有意义，转遮罩 */
+      if ((statsFit && statsFit.renderedW < 120) || resultFit.renderedW < 120) {
         enterMask();
         return;
       }
@@ -925,10 +1004,12 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         return zFinal;
       };
       /* 数据面板先摆，拿实际生效 zoom 给结算封顶（数据面板被底部兜底压过时
-         封顶偏松，结算仍可能高过数据——练习页 9566 行口径） */
-      const statsZFinal = placeSide(rep, "left", baseRep.w, statsFit.z);
-      const capH = statsZFinal * baseRep.h * pz;
-      const zCap = baseRes.h > 1 ? capH / (baseRes.h * pz) : 2.5;
+         封顶偏松，结算仍可能高过数据——练习页 9566 行口径）。数据面板不在
+         （统计开关关）则跳过、结算不封顶（练习页 statsZFinal=null 分支） */
+      let statsZFinal: number | null = null;
+      if (statsFit) statsZFinal = placeSide(rep, "left", baseRep.w, statsFit.z);
+      const capH = statsZFinal != null ? statsZFinal * baseRep.h * pz : resultMaxH;
+      const zCap = capH != null && baseRes.h > 1 ? capH / (baseRes.h * pz) : 2.5;
       const zResult = Math.max(0.25, Math.min(resultFit.z, zCap));
       placeSide(res, "right", baseRes.w, zResult);
     };
@@ -960,7 +1041,10 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         modalHostRef.current = null;
       }
     };
-  }, [phase, stats, zoom, level]);
+    /* settings?.stats 入依赖（2026-11-30）：ended 态下切「数据统计」开关要重摆
+       ——开→关：左面板撤下，结算面板高度封顶解除、侧位/遮罩重新判定（练习页
+       关统计后 syncReportZoom 同口径）；关→开：左面板回来重新 fit */
+  }, [phase, stats, zoom, level, settings?.stats]);
 
   /* 滚轮缩放：普通态受限在 .box 内；两种全屏改用全屏宿主做边界（.box
      已退出全屏渲染树，继续拿它量尺寸会把放大恒回滚）。监听挂 document：
@@ -1049,13 +1133,10 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
       writeSettings(next);
       settingsRef.current = next;
       if (patch.sndFb !== undefined) setReplaySndForLive(next.sndFb);
-      if (patch.stats === false) {
-        /* 数据统计关＝面板整体收起（任意 phase——面板现已持续可见） */
-        setStats(null);
-        setCountdown(null);
-        lastStatsRef.current = null;
-        if (phase === "ended") setPhase("waiting");
-      }
+      /* 「数据统计」开关（2026-11-30 00:17 张老师定）：只管左侧数据统计面板
+         （.greport 的行，渲染处看 settings.stats）。结算面板、stats、phase、
+         倒计时一概不动——此前关开关会 setStats(null)+ended→waiting，整块结算
+         面板连同「对局中/下一局」按钮一起消失 */
       return next;
     });
     if (patch.webFullscreen === false && webFs) {
@@ -1063,7 +1144,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
          打开开关**只改按钮行为**，不立即进全屏（2026-11-27 13:39 张老师定） */
       applyWebFs(false);
     }
-  }, [applyWebFs, phase, webFs]);
+  }, [applyWebFs, webFs]);
 
   const onZoomRange = useCallback((v: number) => {
     const nz = Math.max(0.5, Math.min(2.5, v));
@@ -1140,12 +1221,11 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     if (endedAt !== null && Date.now() - endedAt >= 3000) { void playNext(); return; }
     setCountdown(3);
   }, [phase, hasPending, countdown, playNext]);
-  /* 数据统计关＝自动连播（19:31 前由 onEnd 直接触发；候选走轮询后改效果接管） */
-  useEffect(() => {
-    if (phase !== "ended" || !hasPending || settingsRef.current?.stats) return;
-    const t = window.setTimeout(() => void playNext(), 700);
-    return () => window.clearTimeout(t);
-  }, [phase, hasPending, playNext]);
+  /* 「数据统计关＝0.7s 自动连播」已撤（2026-11-30 00:17 张老师定结算面板恒显示
+     后二者必居其一）：面板恒在 → 「下一局」按钮带 3 秒倒计时就在面板上，已覆盖
+     「不看结算直接下一局」的需求；0.7s 抢跑会让面板刚出来就消失、按钮都看不到。
+     连播节奏统一走上方倒计时效果（≤3s 到候选→倒计时 3 / >3s 到→直接连播），
+     与数据统计开关无关 */
   const lvName = (LEVEL_NAMES as Record<string, string>)[level] ?? "";
   /* 比赛剩余时间括号（2026-11-27 21:25 张老师定）：色阶同比赛页——
      ≤10min 玫瑰红 #f92672 / ≤30min 黄 #e6c07b / 其余绿 #a6e22e；
@@ -1167,31 +1247,48 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   const won = stats ? stats.won : false;
 
   /* 「玩家正在对局中」绿色气泡（2026-11-27 18:39 张老师定）：玩家在练但无
-     录像可播（空白地图等待态）时，屏幕正中弹全站通用 toast（loading 型＝
-     绿底 + 文字后转圈）；带当前局完成百分比（19:21 张老师定）。toast 有
-     8s 兜底自动渐隐，7.5s 续期重推保持常驻（重推时读 progressRef 最新值）；
-     起播/停止/玩家离开等待态即收（cleanup toastLoadingDone） */
-  const showInGameTip = !stopped && !denied && live && phase === "waiting";
+     录像可播时，屏幕正中弹全站通用 toast（loading 型＝绿底 + 文字后转圈）；
+     带当前局完成百分比（19:21 张老师定）。toast 有 8s 兜底自动渐隐，7.5s
+     续期重推保持常驻（重推时读 ref 最新值）；起播/停止/玩家离开即收。
+     弹出时机：
+       · waiting 态（空白地图）——原口径不变；
+       · ended 态、玩家已开新局、无待播录像、**且结算面板不可见**（showEnd=false
+         ——stats 为空的防御态：引擎 onStats 从未回调（极端：rep 解析后 0 事件）。
+         2026-11-30 00:17 张老师定结算面板恒显示后，此条件在正常流程不再成立
+         ——面板可见时**不弹**：面板按钮已是「对局中(xx%)」+转圈，再弹会盖住
+         数据统计面板下半段且重复——居中气泡压面板的口径只定过空白等待态）。
+       · 玩家停在上一局结算画面未开新局（curGameId==lastPlayedId）不弹 ended
+         气泡——那是「等待玩家开始」，面板按钮已足够，不重复打扰。
+     文案（2026-11-29 22:50 张老师报「玩家开局后又重新开始，旁观页会一直卡在
+     之前的进度里」）：刚跳过/切断了玩家放弃的残局（skippedAbandoned）或 ended
+     兜底 → 「玩家已重新开始，对局中（xx%）」；普通空白等待 → 「玩家正在对局中
+     （已完成 xx%）」；玩家未开新局 → 「等待玩家开始」 */
+  const newGameOnTip = curGameId !== null && curGameId !== lastPlayedId;
+  const showInGameTip = !stopped && !denied && live
+    && (phase === "waiting" || (phase === "ended" && !hasPending && newGameOnTip && !showEnd));
   const progressRef = useRef<number | null>(null);
   useEffect(() => { progressRef.current = progress; }, [progress]);
-  const curGameIdRef = useRef<string | null>(null);
-  useEffect(() => { curGameIdRef.current = curGameId; }, [curGameId]);
-  const lastPlayedIdRef = useRef<string | null>(null);
-  useEffect(() => { lastPlayedIdRef.current = lastPlayedId; }, [lastPlayedId]);
   useEffect(() => {
     if (!showInGameTip) return;
     const tip = () => {
-      /* 等待玩家开始（22:29 张老师定）：玩家停在上一局结算画面未开新局时，
-         气泡文案换掉且不显示旧局进度；已开新局（局中无录像可播）才报进度 */
+      /* 玩家已开新局（curGameId≠观众最近看完的局）才报进度；progress 是新局的 */
       const waitingNew = curGameIdRef.current !== null && curGameIdRef.current !== lastPlayedIdRef.current;
       if (!waitingNew) return "等待玩家开始";
       const p = progressRef.current;
+      const pct = p !== null ? `（${p}%）` : "";
+      /* 「玩家已重新开始」：刚跳过/切断残局（skippedAbandoned）或 ended 兜底
+         （观众刚看完一局、玩家已在下一局里且面板不在） */
+      if (skippedAbandoned || phase === "ended") return `玩家已重新开始，对局中${pct}`;
       return p !== null ? `玩家正在对局中（已完成 ${p}%）` : "玩家正在对局中";
     };
     toastLoading(tip());
     const t = window.setInterval(() => toastLoading(tip()), 7500);
     return () => { window.clearInterval(t); toastLoadingDone(); };
-  }, [showInGameTip]);
+    /* skippedAbandoned / phase 入依赖（2026-11-30 实测修）：起播闸在**同一轮
+       effect 阶段**同步置 skippedAbandoned=true，本 effect 声明在其后、读 ref
+       镜像拿到的还是本轮渲染的 false，而 showInGameTip（waiting 本就 true）
+       不变 → effect 不重跑 → 文案卡在「玩家正在对局中」直到 7.5s 续期才换 */
+  }, [showInGameTip, skippedAbandoned, phase]);
 
   /* 「下一局」按钮三态（2026-11-27 18:39 定 / 19:06 修）：
      · ended + 有未播录像 → 「下一局」金色可点（亮起倒计时不变）
@@ -1203,8 +1300,8 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   const onDuty = busy || (phase === "ended" && live && !hasPending);
   /* 玩家已开新局（22:29 张老师定）：curGameId≠最近看完的局＝新局在局中；
      相同（或玩家端无 state）＝玩家停在上一局结算画面——按钮「等待玩家开始」、
-     不显示旧局进度残留（progress 是上一局的） */
-  const newGameOn = curGameId !== null && curGameId !== lastPlayedId;
+     不显示旧局进度残留（progress 是上一局的）。与上方气泡的 newGameOnTip 同式 */
+  const newGameOn = newGameOnTip;
   const waitingStart = onDuty && !newGameOn;
   const nextLabel = canNext ? "下一局" : waitingStart ? "等待玩家开始" : onDuty ? "对局中" : "未开始下一局";
 
@@ -1322,7 +1419,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
             <div className="gs_row">
               <span className="gs_name">数据统计</span>
               <label className="gsw"><input type="checkbox" checked={s.stats} onChange={(e) => updateSettings({ stats: e.target.checked })} /><span className="track" /></label>
-              <span className="tip">录像播放结束后显示数据统计与结算面板</span>
+              <span className="tip">录像播放结束后显示左侧数据统计面板（结算面板始终显示）</span>
             </div>
             <div className="gs_row">
               <span className="gs_name">声音反馈</span>
@@ -1384,8 +1481,9 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
             </div>
           </div>
         </div>
-        {/* 左：数据统计面板（练习页 .greport 同款悬浮；仅 ended 态显示） */}
-        <div className={`greport live_report${showEnd && statRows ? " show" : ""}`} ref={reportRef}>
+        {/* 左：数据统计面板（练习页 .greport 同款悬浮；ended 态显示，受「数据统计」
+            开关控制——2026-11-30 00:17 张老师定：开关只管这一块，结算面板不受影响） */}
+        <div className={`greport live_report${showEnd && statRows && settings?.stats !== false ? " show" : ""}`} ref={reportRef}>
           {statRows && (
             <table cellPadding={0} cellSpacing={0}>
               <tbody>
