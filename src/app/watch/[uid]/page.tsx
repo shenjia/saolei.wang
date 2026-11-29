@@ -1,14 +1,14 @@
-// 旁观观看页（2026-11-27 张老师需求）：粉丝进入玩家主页「在线练习中」入口，
+// 旁观观看页（2026-11-27 张老师需求）：观众进玩家主页「在线练习中」入口，
 // 看到玩家的排行局自动连播——无进度条、无「回放/上一局」字样，形态接近实时旁观。
 // 数据源＝服务端按 gameId 落的 EVF（含踩雷/重开的局），局级下发天然杜绝实时报点。
 //
-// 权限闸：本页 SSR 只做「登录 + 未拉黑」的入口判断；关注态分两路（2026-11-27
-// 张老师定）：未关注 → 引导态「XXX没有在练习」+ 关注按钮（真实关注状态）+
-// 关注引导文案；已关注/本人 → LiveWatch 观看态。数据访问仍经 feed 路由二次鉴权。
+// 权限闸（2026-11-29 张老师定「旁观不应该要求关注，关注只决定是否推送通知」）：
+// 本页 SSR 只做「登录 + 未拉黑」的入口判断，通过即进 LiveWatch 观看态；原「未关注 →
+// 引导态 + 关注按钮」分支撤销。关注态仍查出，但只用于停止引导页的关注按钮初始显示
+// （LiveGateAction）。数据访问经 feed/rep 路由二次鉴权，口径同步（登录 + 未拉黑）。
 // 上线开关：默认开启；紧急关闭在服务器 .env 设 LIVE_ENABLED=0（2026-11-27 张老师确认上线）。
 
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { existsSync } from "node:fs";
 import path from "node:path";
@@ -20,11 +20,7 @@ import { resolveAvatarUrl, DEFAULT_AVATAR } from "@/lib/avatar";
 import { TITLE_COLORS } from "@/lib/config";
 import { getOnlineMetricDists } from "@/lib/queries";
 import { isLiveNow, getState } from "@/lib/live-rep";
-import { AvatarFollowBtn } from "@/components/AvatarFollowBtn";
-import { RankBadge } from "@/components/RankBadge";
-import { DefaultAvatar } from "@/components/DefaultAvatar";
 import { LiveWatch } from "./LiveWatch";
-import { LiveGateAction } from "./LiveGateAction";
 
 export const dynamic = "force-dynamic";
 
@@ -126,36 +122,11 @@ export default async function LivePage({
   }
 
   const host = await liveHost(uid);
+  /* 关注态只用于停止引导页的关注按钮初始显示（关注不再是旁观前提，2026-11-29） */
   const [following, metricDists] = await Promise.all([
     uid === session.uid ? Promise.resolve(true) : isFollowing(session.uid, uid),
     getOnlineMetricDists(), // 评级基准分布池（练习页同源）
   ]);
-
-  /* 未关注（且非本人）→ 引导态（2026-11-27 张老师定）：「旁观」黄 h1（左上角）
-     +「XXX没有在练习」（头像/姓名可点进主页/性别/军衔徽章+称号同姓名大字号
-     正确配色）+ 关注按钮（真实状态）+ 关注引导文案（关注后随按钮即时切换）。
-     上下留足空（张老师 12:54：「界面太扁了，上下多留一些空」） */
-  if (!following) {
-    return (
-      <main id="page" className="main">
-        <div className="box live_gate">
-          <div className="live_gate_title">
-            {host.isDefault
-              ? <DefaultAvatar sex={host.sex} size="small" className="live_avatar" alt={host.name} />
-              : <img className="live_avatar" src={host.avatar} alt={host.name} />}
-            <Link href={`/user/${uid}`} className="live_gate_name" prefetch={false}>{host.name}</Link>
-            <span className={`gender ${host.sex ? "male" : "female"}`} aria-label={host.sex ? "男" : "女"} />
-            <span className="live_gate_rank">
-              <RankBadge title={host.title} />
-              <span className="live_gate_rank_name" style={{ color: host.titleColor }}>{host.title}</span>
-            </span>
-            <span className="live_gate_rest">没有在练习</span>
-          </div>
-          <LiveGateAction uid={uid} sex={host.sex} loggedIn={!!session} />
-        </div>
-      </main>
-    );
-  }
 
   const live = isLiveNow(uid);
   /* 比赛模式（2026-11-27 20:30 张老师定）：state 心跳落盘的当前比赛——
@@ -167,7 +138,7 @@ export default async function LivePage({
        LiveWatch 根节点承担） */
     <main id="page" className="main">
       <div className="box" id="online_play">
-        <LiveWatch uid={uid} host={host} initiallyLive={live} metricDists={metricDists} initialComp={comp} />
+        <LiveWatch uid={uid} host={host} initiallyLive={live} metricDists={metricDists} initialComp={comp} following={following} loggedIn={!!session} />
       </div>
     </main>
   );

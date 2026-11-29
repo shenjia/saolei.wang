@@ -31,7 +31,6 @@ import { Board } from "@/components/Board";
 import { FlopSprites } from "@/components/FlopSprites";
 import { DefaultAvatar } from "@/components/DefaultAvatar";
 import { RankBadge } from "@/components/RankBadge";
-import { AvatarFollowBtn } from "@/components/AvatarFollowBtn";
 import { VideoAnalysisRadar } from "@/components/VideoAnalysis";
 import {
   parseReplayData,
@@ -52,6 +51,7 @@ import {
 import { sfxPrefetch } from "@/lib/sfx";
 import { toastLoading, toastLoadingDone } from "@/components/Toast";
 import { LEVEL_NAMES, MIN_3BV_FOR_3BVS, type VideoLevel } from "@/lib/config";
+import { LiveGateAction } from "./LiveGateAction";
 
 interface FeedRep {
   gameId: string;
@@ -234,7 +234,7 @@ function liveRadarPoints(
   );
 }
 
-export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp }: {
+export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, following, loggedIn }: {
   uid: number;
   host: LiveHost;
   initiallyLive: boolean;
@@ -243,6 +243,10 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp }
   /** 比赛模式（2026-11-27 20:30 张老师定）：SSR 从 state.json 带出（心跳落盘）
    *  的当前比赛——标题行「正在参加xxx（剩余…）」（详情页新标签链接）；轮询随 feed 刷新 */
   initialComp: { id: number; name: string; end?: number } | null;
+  /** 观看者是否已关注该玩家（2026-11-29：关注不再是旁观前提，停止引导页的关注按钮
+   *  要如实显示初始态——此前能进本页的必是已关注，写死 following 不再成立） */
+  following: boolean;
+  loggedIn: boolean;
 }) {
   const [phase, setPhase] = useState<Phase>("waiting");
   const [err, setErr] = useState<string | null>(null);
@@ -277,9 +281,10 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp }
   /* 玩家离开（2026-11-27 张老师 13:01 定）：不再用红气泡——直接切换到
      「XXX没有在练习」引导页形态（与未关注引导页同版式） */
   const [stopped, setStopped] = useState(false);
-  /* 中途被拒（2026-11-27 20:23 张老师定）：观看中玩家把我拉黑/取关 → feed 403
+  /* 中途被拒（2026-11-27 20:23 张老师定）：观看中被玩家拉黑 → feed 403
      ＝终态拒绝，整页切「由于该玩家的隐私设置，你无法旁观」（与 SSR 入口面板
-     同文案）；轮询照跑——解除拉黑/重新关注后 200 自动恢复观看 */
+     同文案）；轮询照跑——解除拉黑后 200 自动恢复观看。
+     （2026-11-29 起取关不再导致 403：关注不是旁观前提，只是通知开关） */
   const [denied, setDenied] = useState<string | null>(null);
   /* stopped 的 ref 镜像：轮询回调里判「已停止」（避免依赖数组加 stopped
      导致轮询 effect 重建）；玩家恢复旁观时复位（15:11 张老师定） */
@@ -424,7 +429,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp }
         if (!r.ok) {
           const j = await r.json().catch(() => null) as { error?: string } | null;
           if (r.status === 403) {
-            /* 中途被拉黑/取消关注（2026-11-27 20:23 张老师定）：终态拒绝
+            /* 中途被拉黑（2026-11-27 20:23 张老师定）：终态拒绝
                整页提示，收尾同 stopped（面板搬回/退全屏/停引擎） */
             teardownPlayback();
             setDenied(j?.error || "由于该玩家的隐私设置，你无法旁观");
@@ -441,7 +446,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp }
         };
         if (!alive) return;
         setErr(null);
-        setDenied(null); /* 拒绝态已解除（拉黑撤销/重新关注）→ 回观看流 */
+        setDenied(null); /* 拒绝态已解除（拉黑撤销）→ 回观看流 */
         setLive(j.live);
         /* 服务端选局结果：单条候选 + 同批跳过的局（空＝没有该看的） */
         nextRepRef.current = j.rep ?? null;
@@ -1127,7 +1132,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp }
   const waitingStart = onDuty && !newGameOn;
   const nextLabel = canNext ? "下一局" : waitingStart ? "等待玩家开始" : onDuty ? "对局中" : "未开始下一局";
 
-  /* 中途被拉黑/取消关注（2026-11-27 20:23 张老师定）：整页提示——与 SSR
+  /* 中途被拉黑（2026-11-27 20:23 张老师定）：整页提示——与 SSR
      入口面板同文案「由于该玩家的隐私设置，你无法旁观」（feed 403 下发）；
      排在 stopped 引导页前——拒绝态下不显示「没有在练习」引导页 */
   if (stopped && denied) {
@@ -1144,11 +1149,12 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp }
   }
 
   /* 玩家离开（2026-11-27 13:01 张老师定）：曾旁观后转为停止——整页切换到
-     「XXX没有在练习」引导页形态（与未关注引导页同版式：左上角「旁观」黄 h1、
-     姓名可点进主页、军衔徽章+大字号正确配色、关注按钮（已关注态）+ 通知文案）。
-     15:11 张老师定：非终态——轮询照跑，玩家恢复旁观自动撤回观看页 */
+     「XXX没有在练习」引导页形态（左上角「旁观」黄 h1、姓名可点进主页、军衔徽章+
+     大字号正确配色、关注按钮 + 通知文案）。
+     15:11 张老师定：非终态——轮询照跑，玩家恢复旁观自动撤回观看页。
+     2026-11-29：关注不再是旁观前提——关注按钮显示真实态（LiveGateAction 按 SSR
+     following 初始化），文案对未关注者说「关注他，当他练习系统会自动通知你」 */
   if (stopped) {
-    const he = host.sex ? "他" : "她";
     return (
       <div className="op_root live_watch live_watch_stopped">
         <FlopSprites />
@@ -1165,10 +1171,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp }
             </span>
             <span className="live_gate_rest">没有在练习</span>
           </div>
-          <div className="live_gate_action">
-            <AvatarFollowBtn uid={uid} sex={host.sex} loggedIn following />
-            <span className="live_gate_tip">{he}开始练习时，系统会自动通知你</span>
-          </div>
+          <LiveGateAction uid={uid} sex={host.sex} loggedIn={loggedIn} following={following} />
         </div>
       </div>
     );

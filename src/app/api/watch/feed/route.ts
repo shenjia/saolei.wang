@@ -1,10 +1,12 @@
 // 旁观 rep 流（2026-11-27 张老师需求）：观众按 uid 轮询取该玩家已封口的
-// 局队列。粉丝闸：必须登录 + 已关注玩家 + 未被玩家拉黑；玩家本人可看自己的。
+// 局队列。闸门（2026-11-29 张老师定「旁观不应该要求关注，关注只决定是否推送
+// 通知」）：必须登录 + 未被玩家拉黑；**不再要求已关注**（原粉丝闸撤销——通知
+// 气泡仍只推关注的人，但任何人都能直接进旁观页观看）。玩家本人可看自己的。
 // 上线开关：默认开启；紧急关闭在服务器 .env 设 LIVE_ENABLED=0（2026-11-27 张老师确认上线）。
 
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { isBlocked, isFollowing } from "@/lib/follow";
+import { isBlocked } from "@/lib/follow";
 import { recordClick } from "@/lib/star";
 import { currentSessionReps, isLiveNow, repUrl, sealIfStale, feedViewerTouch, viewerCount, getState, type LiveRepMeta } from "@/lib/live-rep";
 
@@ -42,17 +44,13 @@ function recordLiveStarOnce(streamerUid: number, viewerUid: number, ip: string):
 export async function GET(req: Request) {
   if (!liveEnabled()) return NextResponse.json({ error: "Not Found" }, { status: 404 });
   const session = await getSession();
-  if (!session) return NextResponse.json({ error: "请先登录并关注玩家后观看" }, { status: 401 });
+  if (!session) return NextResponse.json({ error: "请先登录后观看" }, { status: 401 });
   const url = new URL(req.url);
   const uid = Number(url.searchParams.get("uid"));
   if (!Number.isInteger(uid) || uid <= 0) return NextResponse.json({ error: "玩家非法" }, { status: 400 });
-  if (uid !== session.uid) {
-    if (await isBlocked(uid, session.uid)) {
-      return NextResponse.json({ error: "由于该玩家的隐私设置，你无法旁观" }, { status: 403 });
-    }
-    if (!(await isFollowing(session.uid, uid))) {
-      return NextResponse.json({ error: "请先关注玩家后观看" }, { status: 403 });
-    }
+  /* 黑名单＝硬拒（玩家的隐私设置）；关注不再是旁观前提（2026-11-29 张老师定） */
+  if (uid !== session.uid && await isBlocked(uid, session.uid)) {
+    return NextResponse.json({ error: "由于该玩家的隐私设置，你无法旁观" }, { status: 403 });
   }
 
   /* 玩家关页/断线未发 final 时兜底封口（超时局），观众下一次轮询即可看到 */

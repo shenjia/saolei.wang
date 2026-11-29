@@ -19892,6 +19892,163 @@ html.op-fakefs #online_play .op_root .live_viewers_badge:not(.live_watchers_badg
   position: fixed;
 }
 
+/* ---- 练习页「有N人正在和你一起练习」（2026-11-29 张老师需求）----
+   主板块**外部上方**一行深灰小字（#page 直子层、.box 之前，OnlineWatchBar 组件）：
+   「有 N 人正在和你一起练习」+ 深灰下箭头；N 亮灰、左右各留一空格。hover 整体字
+   变亮灰、箭头变黄（站内黄 #fdc61d）。点击在小字下面展开名单（流内，把板块往下推，
+   不遮标题行）——最多 5 人、按军衔高→低从左到右横排；每项格式同右下角通知卡片
+   .live_notify（头像/姓名/性别/军衔/正在练习/绿点 + 第二行「点击去旁观｜x人正在旁观」），
+   无「今日不再提醒」。
+   色阶：深灰 #636359（站内深灰，与 .live_notify_hint 同）/ 亮灰 #b1b1a4。
+   全屏三形态不可见：原生全屏（requestFullscreen）浏览器只渲染全屏元素子树（本组件
+   在 .box 外，天然不可见）；网页全屏（html.op-webfs，.op_root fixed 铺满视口）与 iOS
+   伪全屏（html.op-fakefs）是整页级——.op_root 层虽 z-index:100 盖住它，但靠遮挡
+   不可靠（层透明/边界外即露出），这里按 html 类显式隐藏兜底 */
+html.op-webfs .owb,
+html.op-fakefs .owb {
+  display: none;
+}
+.owb {
+  /* 与主板块同宽左对齐：legacy .box 左右 margin 8px；上留白与站头拉开 */
+  margin: 10px 8px 0;
+  font: 13px/18px Arial, Helvetica, sans-serif;
+  letter-spacing: normal;
+  text-shadow: none;
+}
+.owb_line {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #636359;
+  font: inherit;
+  letter-spacing: inherit;
+  text-shadow: none;
+  cursor: pointer;
+  user-select: none;
+  transition: color 0.15s ease;
+}
+/* N：亮灰、左右各一空格（张老师定「用亮灰显示，左右加空格」） */
+.owb_n {
+  color: #b1b1a4;
+  font-weight: normal;
+  margin: 0 0.35em;
+  font-variant-numeric: tabular-nums;
+}
+.owb_arrow {
+  width: 12px;
+  height: 12px;
+  margin-left: 4px;
+  flex: 0 0 auto;
+  color: #636359;
+  transition: color 0.15s ease, transform 0.2s ease;
+}
+/* hover：整体字变亮灰、箭头变黄 */
+.owb_line:hover {
+  color: #b1b1a4;
+}
+.owb_line:hover .owb_n {
+  color: #b1b1a4;
+}
+.owb_line:hover .owb_arrow {
+  color: #fdc61d;
+}
+/* 展开态：箭头翻转朝上 */
+.owb.open .owb_arrow {
+  transform: rotate(180deg);
+}
+/* 名单：小字下面、板块之上，横向从左到右；放不下自动换行 */
+.owb_list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.owb_item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 8px 12px 6px;
+  background: #272822;
+  border: 1px solid #656355;
+  border-radius: 6px;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color 0.15s ease;
+}
+.owb_item:hover {
+  border-color: #939387;
+}
+.owb_item_main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: #f2f2ea;
+  white-space: nowrap;
+}
+.owb_item .owb_avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  object-fit: cover;
+  flex: 0 0 auto;
+}
+.owb_item .owb_name {
+  font-weight: bold;
+}
+.owb_item .owb_item_main .gender {
+  margin: 0;
+  flex: 0 0 auto;
+}
+.owb_item .owb_rank {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.owb_item .owb_rank .rank-badge {
+  width: 14px;
+  height: 14px;
+}
+.owb_item .owb_rank_name {
+  font-size: 13px;
+  font-weight: bold;
+}
+.owb_item .owb_playing {
+  color: #b1b1a4;
+  margin-left: 2px;
+}
+.owb_item .owb_dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #3aa65a;
+  box-shadow: 0 0 0 2px rgba(58, 166, 90, 0.22);
+  animation: live_pulse 1.4s ease-in-out infinite;
+  flex: 0 0 auto;
+  margin-left: 2px;
+}
+/* 第二行：同 .live_notify_hint——深灰小字；hover 卡片变绿（与通知卡片同口径） */
+.owb_item .owb_hint {
+  margin: 2px 0 0;
+  color: #636359;
+  font-size: 12px;
+  line-height: 14px;
+  white-space: nowrap;
+}
+.owb_item:hover .owb_hint {
+  color: #a6e22e;
+}
+/* 低分辨率/窄屏：空间紧张时整行隐藏（与 .op_today ≤880 隐藏同口径） */
+@media (max-width: 880px) {
+  .owb {
+    display: none;
+  }
+}
+
 /* ===== 加载骨架（2026-11-28）：ranking/loading.tsx 与 video/loading.tsx =====
  * 目的：让 <Link> 默认预取拿到「layout + 骨架」，点击后骨架即时上屏、真实内容流式替换。
  * 尺寸按 dev 实测对齐真实首屏（2026-11-28 无头浏览器量化）：
