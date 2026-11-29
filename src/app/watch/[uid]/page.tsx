@@ -21,6 +21,7 @@ import { TITLE_COLORS } from "@/lib/config";
 import { getOnlineMetricDists } from "@/lib/queries";
 import { isLiveNow, getState } from "@/lib/live-rep";
 import { LiveWatch } from "./LiveWatch";
+import { OnlineWatchBar } from "@/core/src/components/OnlineWatchBar";
 
 export const dynamic = "force-dynamic";
 
@@ -140,6 +141,9 @@ export default async function LivePage({
       <div className="box" id="online_play">
         <LiveWatch uid={uid} host={host} initiallyLive={live} metricDists={metricDists} initialComp={comp} following={following} loggedIn={!!session} />
       </div>
+      {/* 旁观页底部同款在线练习列表（2026-11-29 21:41 张老师定，默认折叠）：排除正在被旁观
+          的玩家（「还有 n 人」），文案「还有 N 人正在练习」 */}
+      <OnlineWatchBar excludeUid={uid} prefix="还有" suffix="人正在练习" />
     </main>
   );
 }
