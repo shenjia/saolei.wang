@@ -18009,8 +18009,12 @@ body #header .nav li a.vs_new_hint,
   min-height: 60px; display: flex; align-items: stretch; justify-content: center; overflow: hidden;
 }
 .comp_chart:has(.comp_chart_body) { display: block; }
-/* relative：TOP30 截断提示（.comp_chart_topn）的绝对定位基准（2026-11-27） */
-.comp_chart_body { width: 100%; position: relative; }
+/* relative：TOP30 截断提示（.comp_chart_topn）的绝对定位基准（2026-11-27）。
+   box-sizing 必须显式给（2026-11-29 张老师报「右上角说明文字显示不完整」）：站内无全局
+   border-box，.rec_card 的 padding 12px×2 + border 1px×2 在 content-box 下把 width:100%
+   撑到容器外 26px，而外层 .comp_chart overflow:hidden —— 提示的 right:12px 相对超宽卡片
+   定位，右缘被裁 13px（「查看」二字被切）。改 border-box 后卡片与容器等宽、提示完整可见 */
+.comp_chart_body { width: 100%; position: relative; box-sizing: border-box; }
 .comp_chart_body .rec_chart { cursor: default; }
 /* 无数据占位形态（2026-11-19 早张老师定：与有数据比赛同款 rec_card 卡片，
    左上角不放「最好成绩」标题行——只有居中占位文案，稍大 16px） */

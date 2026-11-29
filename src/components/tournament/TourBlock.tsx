@@ -124,9 +124,10 @@ export function TourBlock({
         {c.status !== "upcoming" && c.chartPoints.length > 0 && c.bestLine ? (
           <div className="rec_card comp_chart_body">
             {/* TOP30 截断提示（2026-11-27 张老师定）：仅列表页（topN 传入时）显示，
-                右上角深灰小字；详情页全量不显示 */}
+                右上角深灰小字；详情页全量不显示。
+                2026-11-29 张老师定：文案「TOP30成绩」改「前30名」 */}
             {!!topN && c.chartPoints.length >= topN && (
-              <span className="comp_chart_topn">只显示TOP{topN}成绩，完整成绩请在详情页查看</span>
+              <span className="comp_chart_topn">只显示前{topN}名，完整成绩请在详情页查看</span>
             )}
             <div className="rec_head">
               <span className="rec_name">最好成绩：</span>
