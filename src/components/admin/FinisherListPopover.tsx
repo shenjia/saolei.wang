@@ -8,7 +8,8 @@
 // 2026-11-29 张老师需求改版：
 //   · 标题行右上角加「复制名单」——一键把全部人名写入剪贴板，一人一行（发赞助/公示直接粘）；
 //   · 名单列收窄为单列（原 column-width:130px 人多时会自动排成双列，核对不便）；
-//   · 名单下加输入框 + 左下角「发送系统广播」——给名单内全部玩家发系统广播。
+//   · 名单下加多行输入框 + 左下角「发送系统广播」——给名单内全部玩家发系统广播
+//     （多行下回车=换行，不设回车发送；Ctrl/Cmd+Enter 发送）。
 //   广播走 ops tournament.broadcastFinishers：只传比赛 ID + 正文，收件人服务端重算。
 
 import { useState } from "react";
@@ -117,17 +118,20 @@ export function FinisherListPopover({
               ))}
             </ul>
             <div className="finisher_bcast">
-              <input
-                className="admin_input finisher_input"
-                type="text"
+              {/* 多行输入（2026-11-29 张老师：输入框改多行）。回车=换行，不再「回车即发送」
+                  ——多行下回车发送会和换行冲突，发送只走下方按钮 */}
+              <textarea
+                className="admin_textarea finisher_input"
+                rows={3}
                 placeholder={`输入广播内容（最多 ${limit} 字），发送给名单内全部 ${count} 人`}
                 maxLength={limit}
                 value={content}
                 disabled={busy}
+                autoFocus
                 onChange={(e) => setContent(e.target.value)}
                 onKeyDown={(e) => {
-                  // 回车即发送（与全站广播表单一致）；中文输入法组字中的回车不触发
-                  if (e.key === "Enter" && !e.nativeEvent.isComposing) void sendBroadcast();
+                  // 多行下回车=换行；Ctrl/Cmd+Enter 快捷发送，中文输入法组字中的回车不触发
+                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) void sendBroadcast();
                 }}
               />
               <div className="ban_ops finisher_ops">

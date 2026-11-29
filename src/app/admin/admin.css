@@ -1886,6 +1886,15 @@ a.cheat_uid:hover .pt_bubble {
 .finisher_input {
   width: 100%;
   box-sizing: border-box;
+  /* 多行输入（2026-11-29 张老师：输入框改多行）：固定 3 行高、不可拖拽，
+     弹层高度可控；默认 resize:vertical 会让弹层被拉出视口 */
+  min-height: 0;
+  height: auto;
+  resize: none;
+  line-height: 1.6;
+}
+.finisher_input::placeholder {
+  color: #6c6c61;
 }
 .finisher_ops {
   margin-top: 10px;
