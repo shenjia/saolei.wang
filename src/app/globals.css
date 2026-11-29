@@ -19713,7 +19713,10 @@ body #header .nav li a.vs_new_hint,
   box-shadow: 0 0 0 3px rgba(58, 166, 90, 0.22);
   animation: live_pulse 1.4s ease-in-out infinite;
   flex: 0 0 auto;
-  margin-left: 2px;
+  /* 绿点挂到次行（2026-11-29 22:43 张老师定：首行末尾 → 「点击去旁观」左边）：
+     与右侧文案留 6px，hint 行是 baseline 对齐，点用 center 贴文字 x-height 视觉居中 */
+  margin-right: 6px;
+  align-self: center;
 }
 .live_notify .live_notify_hint {
   margin: 0;
