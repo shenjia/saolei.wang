@@ -1670,6 +1670,12 @@ a.cheat_uid:hover .pt_bubble {
 /* 练习数据页左右分栏：左侧「今日地区明细」通栏等高（2026-11-01） */
 /* flex:1 让卡片在三栏 flex 包裹列里撑满宽度（否则按 max-content 收缩） */
 .admin_card.h100 { height: 100%; flex: 1 1 auto; }
+/* 右列三卡竖排（2026-11-30 张老师定）：三张 h100 在 column flex 里 flex:1 均分高度，
+   级别占比（环 168 + 图例）放不下被 overflow:hidden 裁掉图例后两行、模式占比下方
+   大片空白——改为前两卡按内容定高（flex:0 0 auto），余量只给行数最多的末卡
+   「开关占比」吃掉，三卡合计仍与左侧大板块等高 */
+.pc_side > .admin_card { height: auto; flex: 0 0 auto; }
+.pc_side > .admin_card:last-child { flex: 1 1 auto; }
 
 /* 大板块内明细表撑满右列高度（2026-11-01 张老师：不要下面全空），放开 360 限高；
    滚动时表头吸顶（th 自带不透明底色）。移动端原本 max-height:none，不受影响 */

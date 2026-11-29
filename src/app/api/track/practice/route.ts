@@ -42,6 +42,7 @@ export async function POST(req: NextRequest) {
 // pixelStyle 像素风格（2026-11-10 第七列 sw_pixel，开关 2026-11-09 上线后才统计）
 // wall BV收集墙（2026-11-16 第八列 sw_wall，开关当天上线当天起记）
 // webFullscreen 网页全屏（2026-11-24 第九列 sw_webfs，开关当天上线当天起记）
+// spectate 允许旁观（2026-11-30 第十列 sw_spectate；开关 11-27 上线，排行模式专属）
   const swQmark = body.qmark === true;
   const swStats = body.showStats === true;
   const swSndfb = body.sndFb === true;
@@ -51,6 +52,7 @@ export async function POST(req: NextRequest) {
   const swPixel = body.pixelStyle === true;
   const swWall = body.wall === true;
   const swWebfs = body.webFullscreen === true;
+  const swSpectate = body.spectate === true;
   if (
     !LEVELS.has(level) ||
     /* csec 允许 0（2026-11-16 去厘秒化）：3BV=1 一击局真实成绩 0ms，胜局埋点
@@ -89,11 +91,11 @@ export async function POST(req: NextRequest) {
     INSERT INTO practice_daily (day, user_id, plays, wins, plays_beg, plays_int, plays_exp,
       wins_beg, wins_int, wins_exp, wins_cus, act_points, pts_beg, pts_int, pts_exp,
       mode_ranked, mode_nf, mode_ng, mode_sq, mode_combo,
-      sw_qmark, sw_stats, sw_sndfb, sw_shot, sw_qretry, sw_wheel, sw_pixel, sw_wall, sw_webfs, create_time, update_time)
+      sw_qmark, sw_stats, sw_sndfb, sw_shot, sw_qretry, sw_wheel, sw_pixel, sw_wall, sw_webfs, sw_spectate, create_time, update_time)
     VALUES (${day}, ${uid}, 1, ${wonInt}, ${begInc}, ${intInc}, ${expInc},
       ${winBegInc}, ${winIntInc}, ${winExpInc}, ${winCusInc}, ${pts}, ${ptsBeg}, ${ptsInt}, ${ptsExp},
       ${ranked ? 1 : 0}, ${nfOn ? 1 : 0}, ${ngOn ? 1 : 0}, ${sqOn ? 1 : 0}, ${comboOn ? 1 : 0},
-      ${swQmark ? 1 : 0}, ${swStats ? 1 : 0}, ${swSndfb ? 1 : 0}, ${swShot ? 1 : 0}, ${swQretry ? 1 : 0}, ${swWheel ? 1 : 0}, ${swPixel ? 1 : 0}, ${swWall ? 1 : 0}, ${swWebfs ? 1 : 0}, ${now}, ${now})
+      ${swQmark ? 1 : 0}, ${swStats ? 1 : 0}, ${swSndfb ? 1 : 0}, ${swShot ? 1 : 0}, ${swQretry ? 1 : 0}, ${swWheel ? 1 : 0}, ${swPixel ? 1 : 0}, ${swWall ? 1 : 0}, ${swWebfs ? 1 : 0}, ${swSpectate ? 1 : 0}, ${now}, ${now})
     ON DUPLICATE KEY UPDATE
       plays = plays + 1,
       wins = wins + ${wonInt},
@@ -122,6 +124,7 @@ export async function POST(req: NextRequest) {
       sw_pixel = sw_pixel + ${swPixel ? 1 : 0},
       sw_wall = sw_wall + ${swWall ? 1 : 0},
       sw_webfs = sw_webfs + ${swWebfs ? 1 : 0},
+      sw_spectate = sw_spectate + ${swSpectate ? 1 : 0},
       update_time = ${now}
   `;
   // 小时分布桶（2026-10-27 /admin/practice 24h 图）：与主计数独立 UPSERT，

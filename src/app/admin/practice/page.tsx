@@ -34,9 +34,10 @@ export default async function AdminPracticePage() {
 
   const d30Total = trend.total.reduce((a, b) => a + b, 0);
   const weekPlays = days.reduce((a, d) => a + d.plays, 0);
-  // 近 30 天级别占比（色值与趋势图序列一致）；分母=四段之和（已记级别的盘数，
-  // 10-27 起记日当天 cus 计 0——差额不可分离，其余三列即真值）
-  const sum = (arr: number[]) => arr.reduce((a, b) => a + b, 0);
+  // 近 7 天级别占比（2026-11-30 张老师定：原近 30 天总量改 7 天，与模式/开关占比
+  // 同窗口）；取 trend 数组末 7 项求和。色值与趋势图序列一致；分母=四段之和
+  // （已记级别的盘数，10-27 起记日当天 cus 计 0——差额不可分离，其余三列即真值）
+  const sum = (arr: number[]) => arr.slice(-7).reduce((a, b) => a + b, 0);
   const lvBeg = sum(trend.beg), lvInt = sum(trend.int), lvExp = sum(trend.exp), lvCus = sum(trend.cus);
   const lvTotal = lvBeg + lvInt + lvExp + lvCus;
   const levelItems = [
@@ -64,8 +65,8 @@ export default async function AdminPracticePage() {
             <PracticeRegionBoard rows={regionToday} />
           </AdminCard>
         </div>
-        <div style={{ flex: "0 0 300px", minWidth: 280, display: "flex", flexDirection: "column", gap: 14 }}>
-          <AdminCard title="级别占比（近 30 天总量）" className="h100">
+        <div className="pc_side" style={{ flex: "0 0 300px", minWidth: 280, display: "flex", flexDirection: "column", gap: 14 }}>
+          <AdminCard title="级别占比（近 7 天）" className="h100">
             <Donut items={levelItems} centerLabel={`已记 ${lvTotal.toLocaleString("zh-CN")} 盘`} mergeSmall={false} />
           </AdminCard>
           <AdminCard title="模式占比（近 7 天）" className="h100">
@@ -86,7 +87,8 @@ export default async function AdminPracticePage() {
               >66% 绿 / >33% 黄 / 其余红）；分母=同期总盘数（老客户端缺省关，
               起记日前旧局稀释占比）；像素风格 2026-11-10 第七列起记；
               BV收集墙 2026-11-16 第八列起记（当天上线）；
-              网页全屏 2026-11-24 第九列起记（当天上线） */}
+              网页全屏 2026-11-24 第九列起记（当天上线）；
+              允许旁观 2026-11-30 第十列起记（开关 11-27 上线，当天起记） */}
           <AdminCard title="开关占比（近 7 天）" className="h100">
             {switches.total > 0 ? (
               <BarList
