@@ -112,9 +112,10 @@ export function ReviewEntry({
     };
   }, []);
 
-  // 任一副本开始处理 → 本副本同步禁用
+  // 任一副本开始处理 → 本副本同步禁用；超时兜底广播 busy:false → 同步解禁
   useEffect(() => {
-    const onBusy = () => setBusy(true);
+    const onBusy = (e: Event) =>
+      setBusy((e as CustomEvent<{ busy?: boolean } | undefined>).detail?.busy ?? true);
     window.addEventListener(BUSY_EVENT, onBusy);
     return () => window.removeEventListener(BUSY_EVENT, onBusy);
   }, []);
@@ -126,11 +127,27 @@ export function ReviewEntry({
     if (busy || counts.exempt <= 0) return;
     setBusy(true);
     window.dispatchEvent(new CustomEvent(BUSY_EVENT));
+    // 超时兜底（2026-11-29）：batchReview 分批 100 条/批、批间 1s，池子大时单请求可达数分钟；
+    // postOp 的 fetch 无超时，请求挂住（网关断连/网络抖动）时 busy 会永久卡死。到期按失败
+    // 复位并提示刷新核实——服务端可能已过审成功，不能让用户误以为没过而重复提交。
+    // 阈值按池子规模估算：每 100 条约 1s 处理 + 1s 间隔，上限 5 分钟（覆盖 5000+ 条）。
+    const timeoutMs = Math.max(30_000, Math.min(300_000, Math.ceil(counts.exempt / 100) * 5_000));
+    const timer = window.setTimeout(() => {
+      // 广播复位：另一副本（桌面/移动）经 BUSY_EVENT 也在转圈，必须一并解掉
+      window.dispatchEvent(new CustomEvent(BUSY_EVENT, { detail: { busy: false } }));
+      setBusy(false);
+      toast("处理超时，服务端可能仍在过审——请稍后刷新页面核实", "error", 4000);
+    }, timeoutMs);
     const res = await postOp("video.batchReview", {
       ids: ["all"],
       pool: "exempt",
       status: VIDEO_STATUS.REVIEWED,
     });
+    window.clearTimeout(timer);
+    // 无论成败都复位 busy（2026-11-29 张老师报「没点却显示处理中」）：成功后组件实例
+    // 仍活着，60s 轮询拉到新免核定录像时按钮会带着残留 busy 重新出现——显示「处理中」
+    // 且禁用，只能刷新页面才能再点。busy 只应表示「请求在途」，不该跨越请求生命周期。
+    setBusy(false);
     if (res.ok) {
       toast(`已通过${res.done ?? counts.exempt}个录像`, "success", 2400);
       // 本地先收敛（免核定清零，剩手审则按钮只剩玫瑰红），router.refresh 用
@@ -139,7 +156,6 @@ export function ReviewEntry({
       router.refresh();
     } else {
       toast(res.error ?? "操作失败", "error");
-      setBusy(false);
     }
   };
 
