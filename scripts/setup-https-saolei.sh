@@ -332,6 +332,22 @@ server {
         proxy_set_header Connection "upgrade";
     }
 
+    # 旧路径兼容（2026-11-28 事故，2026-11-29 14:03 上线）：旁观 API 由 /api/live/*
+    # 改名 /api/watch/*（0b82674）时未配 nginx 兼容，未刷新页面的旧 bundle 仍打旧
+    # 路径 → 新槽 404 → 在线玩家心跳/粉丝通知全断（~16h 累计 1.5 万次 404）。
+    # 内部重写到新路径：客户端无感知、不重定向、带查询串；下轮全站刷新后可移除。
+    # ⚠️ 判例：改 API 路径必须同批配这条，否则每次切槽都断一波未刷新的在线用户。
+    location ^~ /api/live/ {
+        limit_req zone=saolei_general burst=20 nodelay;
+        rewrite ^/api/live/(.*)$ /api/watch/$1 break;
+        proxy_pass http://saolei_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
     location = /api/ping {
         access_log off;
         return 204;
