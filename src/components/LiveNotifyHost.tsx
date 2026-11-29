@@ -17,6 +17,13 @@
 // 轮询：60s /api/watch/notify（登录粉丝视角）。观察流：每次轮询记录在线集合，
 // 离开的玩家清「已弹」标记——再上线就是新一场。
 // 气泡形态：右下 fixed 卡片堆，15s 自动淡出；悬停任一条时整堆暂停计时。
+//
+// 多窗口只在聚焦页显示（2026-11-29 张老师需求「提醒只保在当前被用户聚焦的
+// 标签页来显示」）：每个已登录标签页独立轮询、独立维护「本场已弹」集合（state
+// 在页面内存里，本就不跨页共享）；但**只有页面可见且拥有焦点时才入队弹出**——
+// 后台标签页/被别的窗口盖住时只记录不弹，提示音也只在弹出时响。
+// 后台期间挂起的卡片**不计时**，回到前台（visibilitychange/focus）立即弹出并
+// 从那一刻起重新计 15s；若挂起期间该玩家已离线，则作废不弹。
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DefaultAvatar } from "@/components/DefaultAvatar";
@@ -66,6 +73,17 @@ const EXIT_MS = 300;
 const MAX_VISIBLE = 3;
 const NOTIFY_STEP = 74; /* 卡片 64px + 间距 10px，与 globals.css 保持一致 */
 
+/* 「页面可见且被用户聚焦」——悬浮通知只在活跃页弹出、只在活跃页计时（2026-11-29
+   张老师需求「提醒只保在当前被用户聚焦的标签页来显示」）。
+   visibilityState 管「标签页是否可见」（切标签/最小化），hasFocus 管「窗口是否
+   拿着键盘焦点」。两者缺一都算「用户没在看这一页」：后台标签页是 hidden；两个
+   浏览器窗口并排/被盖住时，被盖住的那页 visible 但 hasFocus()=false（无头实测
+   11-29 证实）。只看可见性会让「可见但没焦点」的窗口照常 15s 过期——张老师
+   「找到时提示已经消失」正是这个场景，所以弹出闸与计时暂停用同一口径。 */
+function isPageActive(): boolean {
+  return document.visibilityState === "visible" && document.hasFocus();
+}
+
 /* 自己正在练习页对局中（2026-11-27 14:12 张老师定：游戏进行中不打扰）：
  * 在 /online（#online_play 存在）且未到结算态（gresult 未显示、gr_modal
  * 遮罩未开）＝局中/开局间歇。通知此时只入队不弹出；游戏结束（结算面板
@@ -109,18 +127,23 @@ interface NotifyCardViewProps {
   onOpen: (streamer: NotifyStreamer) => void;
   onMute: (streamer: NotifyStreamer) => void;
   onHover: (uid: number | null) => void;
+  /** 页面不活跃（后台标签/被别的窗口盖住）——已显示的卡片计时暂停，回前台从 0 重计 */
+  pausedByPage: boolean;
 }
 
-function LiveNotifyCard({ card, paused, onExpire, onOpen, onMute, onHover }: NotifyCardViewProps) {
+function LiveNotifyCard({
+  card, paused, pausedByPage, onExpire, onOpen, onMute, onHover,
+}: NotifyCardViewProps) {
   const s = card.streamer;
 
   /* 每张卡独立计时；slot 变化只驱动位移，不重置 15 秒停留时间。
-     悬停整堆暂停，离开后重计 15 秒（沿用旧单条气泡口径）。 */
+     悬停整堆暂停，离开后重计 15 秒（沿用旧单条气泡口径）；页面不活跃同样
+     暂停（2026-11-29：气泡在后台窗口里悄悄过期＝用户根本没看到）。 */
   useEffect(() => {
-    if (card.leaving || paused) return;
+    if (card.leaving || paused || pausedByPage) return;
     const timer = window.setTimeout(() => onExpire(s.uid), SHOW_MS);
     return () => window.clearTimeout(timer);
-  }, [card.leaving, paused, s.uid, onExpire]);
+  }, [card.leaving, paused, pausedByPage, s.uid, onExpire]);
 
   return (
     <div
@@ -170,12 +193,21 @@ export function LiveNotifyHost() {
   const queueRef = useRef<NotifyStreamer[]>([]);
   const [hoveringUid, setHoveringUid] = useState<number | null>(null);
   const hoveringUidRef = useRef<number | null>(null);
+  /* 页面是否活跃（2026-11-29 多窗口口径）：不活跃（后台标签页 / 被别的窗口盖住）
+     时已显示卡片暂停计时、轮询到的新玩家只挂起不弹，回前台再弹并重新计时 */
+  const [pageActive, setPageActive] = useState(true);
+  const pageActiveRef = useRef(true);
   const nextRotateAtRef = useRef(0);
   /* 局中挂起时的观察器句柄（结算出现即清） */
   const playingWatchRef = useRef<number | null>(null);
   const closeTimersRef = useRef<Map<number, number>>(new Map());
   /* 本页面周期内「这场练习已弹过」的玩家集合；玩家离线即摘除（再上线=新一场） */
   const notifiedRef = useRef<Set<number>>(new Set());
+  /* 最近一次轮询的在线集合（2026-11-29）：挂起的卡片回前台放出前用它判「该玩家
+     是否仍在线」——挂起期间已离线的作废不弹 */
+  const onlineSetRef = useRef<Set<number>>(new Set());
+  /* 供回前台补拍（活跃度 effect 调用；轮询 effect 赋值，清理时置空） */
+  const pollNowRef = useRef<(() => void) | null>(null);
 
   const commitCards = useCallback((next: NotifyCard[]) => {
     cardsRef.current = next;
@@ -186,6 +218,10 @@ export function LiveNotifyHost() {
      避免补位卡与渐隐卡重叠；轮换退场卡例外，立刻让出新底部槽位。 */
   const pump = useCallback(() => {
     if (isSelfPlaying()) return;
+    /* 页面不活跃（后台标签页 / 被别的窗口盖住）不弹：队列留着，回前台再放出来 */
+    if (!pageActiveRef.current) return;
+    /* 挂起期间该玩家可能已离线——只在仍在线时才弹（在线集合由轮询维护） */
+    queueRef.current = queueRef.current.filter((q) => onlineSetRef.current.has(q.uid));
     /* 入场闸（2026-11-28）：正在旁观的玩家不弹——过滤只发生在 60s 轮询拍，
        轮询间隔内入队的残留（或路由刚切换）不能在这一拍被放出来 */
     const watching = watchingUidOf(location.pathname);
@@ -236,7 +272,7 @@ export function LiveNotifyHost() {
   useEffect(() => {
     const timer = window.setInterval(() => {
       const active = cardsRef.current.filter((c) => !c.leaving);
-      if (!queueRef.current.length || hoveringUidRef.current !== null || active.length < MAX_VISIBLE) {
+      if (!queueRef.current.length || hoveringUidRef.current !== null || active.length < MAX_VISIBLE || !pageActiveRef.current) {
         nextRotateAtRef.current = 0;
         return;
       }
@@ -276,6 +312,7 @@ export function LiveNotifyHost() {
       } catch { return false; }
     };
     const watchingUidNow = (): number => watchingUidOf(location.pathname);
+    /* 回前台时由活跃度 effect 调用（pollNowRef）——effect 清理时置空 */
     const poll = async () => {
       const watchingUid = watchingUidNow();
       try {
@@ -285,8 +322,16 @@ export function LiveNotifyHost() {
         if (!alive || !j.ok) return;
         const online = (j.streamers ?? []).filter((s) => !muted(s.uid) && s.uid !== watchingUid);
         const onlineSet = new Set(online.map((s) => s.uid));
+        onlineSetRef.current = onlineSet;
         for (const uid of Array.from(notifiedRef.current)) {
-          if (!onlineSet.has(uid)) notifiedRef.current.delete(uid);
+          if (!onlineSet.has(uid)) {
+            notifiedRef.current.delete(uid);
+            /* 挂起中（在队列里还没弹出）就已离线：作废，回前台不再弹 */
+            if (queueRef.current.some((q) => q.uid === uid)) {
+              queueRef.current = queueRef.current.filter((q) => q.uid !== uid);
+              setQueueLen(queueRef.current.length);
+            }
+          }
         }
         let queued = false;
         for (const s of online) {
@@ -304,8 +349,50 @@ export function LiveNotifyHost() {
       } catch { /* 静默：通知是增强链路 */ }
     };
     void poll();
+    pollNowRef.current = poll;
     const timer = window.setInterval(poll, POLL_MS);
-    return () => { alive = false; window.clearInterval(timer); };
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      pollNowRef.current = null;
+    };
+  }, [pump]);
+
+  /* 页面活跃度跟踪（2026-11-29）：visibilitychange 管「标签页可见」，window 的
+     focus/blur 管「窗口是否有键盘焦点」。回前台/得焦时：①同步 ref；②把仍在线的
+     挂起卡片放出来（pump）；③补一拍轮询。离开时只挂起，不动已显示的卡片（它们
+     的计时由 pausedByPage 暂停；重新活跃后 effect 依赖变化 → 计时从 0 重计 15s）。 */
+  useEffect(() => {
+    const sync = () => {
+      const active = isPageActive();
+      const wasActive = pageActiveRef.current;
+      pageActiveRef.current = active;
+      setPageActive(active);
+      if (active && !wasActive) {
+        nextRotateAtRef.current = 0;
+        pump();
+      }
+    };
+    const onVisible = () => {
+      sync();
+      /* 长时间在后台后回到前台：立即补一拍轮询（不等到下个 60s 拍），期间
+         新开播的玩家能及时弹出 */
+      if (isPageActive()) void pollNowRef.current?.();
+    };
+    /* blur 的陷阱：鼠标点进页内 iframe 时 window 也会派发 blur，但窗口本身仍是
+       用户聚焦的那个——所以 blur 不直接置 false，而是延迟一拍读 hasFocus() 真值
+       （焦点进了 iframe 时 hasFocus() 仍为 true）。 */
+    const onBlur = () => {
+      window.setTimeout(sync, 0);
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", sync);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", sync);
+      window.removeEventListener("blur", onBlur);
+    };
   }, [pump]);
 
   /* 站内切到旁观页（同标签软导航进 /watch/<uid>）时立即收掉被旁观玩家的卡片与
@@ -328,7 +415,9 @@ export function LiveNotifyHost() {
     return () => { window.removeEventListener("popstate", sweep); window.clearInterval(t); };
   }, [dismiss]);
 
-  /* 提示音预取；同一批多张只响一次，后续从队列补入的新玩家再响。 */
+  /* 提示音预取；同一批多张只响一次，后续从队列补入的新玩家再响。
+     只在卡片**真正弹出**时响（activeKey 变化）：页面不活跃时 pump 被闸住、
+     cards 不变 → 后台窗口不出声（2026-11-29 张老师需求）。 */
   useEffect(() => { sfxPrefetch([NOTIFY_SND]); }, []);
   const soundedRef = useRef<Set<number>>(new Set());
   useEffect(() => {
@@ -371,6 +460,7 @@ export function LiveNotifyHost() {
           key={card.streamer.uid}
           card={card}
           paused={hoveringUid !== null}
+          pausedByPage={!pageActive}
           onExpire={dismiss}
           onOpen={openWatch}
           onMute={mute}
