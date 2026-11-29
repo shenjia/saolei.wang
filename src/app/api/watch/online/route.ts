@@ -12,11 +12,14 @@
 // 上线开关与其他 /api/watch/* 一致：服务器 .env 设 LIVE_ENABLED=0 即关闭。
 
 import { NextResponse } from "next/server";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { livePracticers, viewerCount, getState } from "@/lib/live-rep";
 import { TITLE_COLORS, TITLES, type VideoLevel } from "@/lib/config";
 import { resolveTitleDisplay, parseTitleSystem } from "@/lib/title-system";
+import { resolveAvatarUrl, DEFAULT_AVATAR } from "@/lib/avatar";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +29,12 @@ interface OnlineStreamerRow {
   sex: number;
   title: string;
   titleColor: string;
+  /** 头像 URL（2026-11-29 张老师报「有头像的玩家显示成剪影」：首版漏查 avatar）。
+   *  与 /api/watch/notify 同口径——resolveAvatarUrl 解析新版上传 / OAuth 外链 /
+   *  旧站照片墙，无头像落 DEFAULT_AVATAR；客户端见 isDefault 即渲染 DefaultAvatar
+   *  （军衔制性别剪影），否则 <img src=avatar> */
+  avatar: string;
+  isDefault: boolean;
   /** 当前旁观人数（>0 时名单第二行显示「x人正在旁观」，否则「点击去旁观」） */
   viewers: number;
   /** 比赛模式：真＝「正在练习」换「正在比赛」（与通知气泡同口径） */
@@ -66,7 +75,7 @@ export async function GET(req: Request) {
   const [users, scores] = await Promise.all([
     prisma.user.findMany({
       where: { id: { in: ids } },
-      select: { id: true, chineseName: true, sex: true, status: true },
+      select: { id: true, chineseName: true, sex: true, avatar: true, status: true },
     }),
     prisma.userScores.findMany({
       where: { id: { in: ids } },
@@ -87,11 +96,18 @@ export async function GET(req: Request) {
       u.sex,
       uid,
     );
+    /* 头像：与 /api/watch/notify 同口径。旧站标记位 avatar="1" 还须实体文件在
+       （public/images/player/{uid}.jpg；迁移缺口见 deploy.md）才认，否则落默认图 */
+    const hasWall = u.avatar === "1"
+      && existsSync(path.join(process.cwd(), "public", "images", "player", `${uid}.jpg`));
+    const avatar = resolveAvatarUrl(u.avatar, hasWall ? `/images/player/${uid}.jpg` : DEFAULT_AVATAR);
     rows.push({
       uid,
       name: u.chineseName,
       title: t.name,
       titleColor: t.color ?? TITLE_COLORS[t.name] ?? "#939387",
+      avatar,
+      isDefault: avatar === DEFAULT_AVATAR,
       sex: u.sex,
       canWatch: stNow?.allow !== false, // 与 livePracticers 同口径：state.allow 缺省＝允许
       viewers: stNow?.allow !== false ? viewerCount(uid) : 0, // 关旁观恒 0（与心跳响应一致）
