@@ -123,15 +123,32 @@ function daysAgo(ts: number): number {
 
 /** 保持时长：下一点 - 本点；末点=至今。
  *  单位自适应（2026-11-30 张老师定）：不足 1 小时显示分钟、不足 1 天显示小时、
- *  不足 30 天显示天、不足 365 天显示个月、其余显示年——用户主页与 /records 纪录页共用。 */
+ *  不足 30 天显示天、不足 365 天显示个月、其余显示年——用户主页与 /records 纪录页共用。
+ *  二轮（同日张老师纠偏「怎么会有 24 小时这种尺度」）：档位按**四舍五入后的显示值**判，
+ *  显示值一旦碰到上一档（60 分钟 / 24 小时 / 30 天 / 12 个月）就进位到上一档，
+ *  绝不出现「60 分钟」「24 小时」「30 天」「12.0 个月」这类跨档文案。 */
 function holdText(fromTs: number, toTs: number): string {
   const s = toTs - fromTs;
-  if (s < 3600) return `${Math.max(1, Math.round(s / 60))} 分钟`;
-  if (s < 86400) return `${(s / 3600).toFixed(1).replace(/\.0$/, "")} 小时`;
+  const trim = (v: number) => v.toFixed(1).replace(/\.0$/, "");
+  if (s < 3600) {
+    const m = Math.max(1, Math.round(s / 60));
+    return m >= 60 ? "1 小时" : `${m} 分钟`;
+  }
+  if (s < 86400) {
+    const h = Math.round(s / 3600 * 10) / 10;
+    return h >= 24 ? "1 天" : `${trim(h)} 小时`;
+  }
   const d = s / 86400;
-  if (d >= 365) return `${(d / 365).toFixed(1).replace(/\.0$/, "")} 年`;
-  if (d >= 30) return `${(d / 30).toFixed(1).replace(/\.0$/, "")} 个月`;
-  return `${Math.round(d)} 天`;
+  if (d >= 365) {
+    const y = Math.round(d / 365 * 10) / 10;
+    return `${trim(y)} 年`;
+  }
+  if (d >= 30) {
+    const mo = Math.round(d / 30 * 10) / 10;
+    return mo >= 12 ? "1 年" : `${trim(mo)} 个月`;
+  }
+  const dd = Math.round(d);
+  return dd >= 30 ? "1 个月" : `${dd} 天`;
 }
 
 /** 单图卡（纪录页 MetricSection 与用户主页「纪录」板块共用；2026-11-06 导出） */
