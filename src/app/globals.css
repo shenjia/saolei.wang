@@ -20060,17 +20060,11 @@ html.op-fakefs .owb {
   display: flex;
   align-items: center;
   justify-content: flex-start; /* 首行居左（20:45 张老师定「第一行应居左而不是居中」） */
-  gap: 6px;
+  gap: 5px; /* 21:50 张老师担心人名显示不全：首行各间距收紧一档给名字让位 */
   min-width: 0;
   font-size: 13px;
   color: #f2f2ea;
   white-space: nowrap;
-}
-/* 首行内容超列宽：姓名先省略（称号保完整，军衔是识别主体） */
-.owb_item .owb_name {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .owb_item .owb_avatar {
   width: 20px;
@@ -20079,24 +20073,41 @@ html.op-fakefs .owb {
   object-fit: cover;
   flex: 0 0 auto;
 }
+/* 名字（首行省略优先级，21:50 张老师担心人名显示不全）：**名字优先完整，称号文字先省略**——
+   徽章本身已表达军衔，称号是冗余信息；名字是识别主体。实测 182px 卡片：称号省略后 7 字名
+   完整；8 字以上（极少）名字自身兜底省略，不撑破卡片 */
 .owb_item .owb_name {
   font-weight: bold;
-  flex: 0 1 auto;
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 8em; /* 兜底 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 /* 性别缩小一档（20:22 张老师定「性别标记太大了，要缩小」）：复用 legacy .gender.small
-   8px 雪碧图（与旁观者名单 .live_viewer_row 同款），与姓名之间留 4px */
+   8px 雪碧图（与旁观者名单 .live_viewer_row 同款），与姓名之间留 3px */
 .owb_item .owb_item_main .gender.small {
-  margin: 0 0 0 4px;
+  margin: 0 0 0 3px;
   flex: 0 0 auto;
 }
 .owb_item .owb_rank {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  flex: 0 1 auto; /* 可收缩：徽章不缩，称号文字先省略（见 .owb_name 注） */
+  min-width: 0;
 }
 .owb_item .owb_rank .rank-badge {
   width: 14px;
   height: 14px;
+  flex: 0 0 14px; /* 徽章绝不压缩 */
+}
+.owb_item .owb_rank_name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .owb_item .owb_rank_name {
   font-size: 13px;
@@ -20108,7 +20119,7 @@ html.op-fakefs .owb {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px; /* 绿点↔「练习X级中」的间距；文字↔右侧提示由 space-between 撑开 */
   margin-top: 3px;
   white-space: nowrap;
 }
@@ -20118,6 +20129,8 @@ html.op-fakefs .owb {
   line-height: 14px;
   flex: 0 0 auto;
 }
+/* 绿点（21:50 张老师定从首行移到次行「练习X级中」之前——首行不再被挤，人名显示得全）：
+   与 12px 文字垂直居中（.owb_sub 是 baseline 对齐，圆点无基线需自己居中）；间距走 .owb_sub 的 gap */
 .owb_item .owb_dot {
   width: 7px;
   height: 7px;
@@ -20126,7 +20139,8 @@ html.op-fakefs .owb {
   box-shadow: 0 0 0 2px rgba(58, 166, 90, 0.22);
   animation: live_pulse 1.4s ease-in-out infinite;
   flex: 0 0 auto;
-  margin-left: 2px;
+  align-self: center;
+  margin: 0;
 }
 /* 次行右侧：同 .live_notify_hint——深灰小字、右对齐（margin-left:auto 兜底 space-between
    之外的收缩场景）；hover 卡片变绿（与通知卡片同口径） */
