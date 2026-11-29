@@ -511,40 +511,54 @@ export function readSealedRep(uid: number, gameId: string): Uint8Array | null {
   }
 }
 
-/** 正在练习（可被旁观）的玩家摘要（2026-11-27 张老师需求：粉丝端「XXX正在练习」通知）。
- *  判定＝state 心跳新鲜 + allow!==false + **已有至少一条已封口 rep**（玩完
- *  一盘才通知，含踩雷局——封口即算）。全表扫 state.json（玩家数有限，
- *  每个一次 readJson，量级 <100） */
+/** 正在练习的玩家摘要（2026-11-29 20:45 张老师定「未开旁观的玩家也应该出现在列表中并计数」）。
+ *  判定＝state 心跳新鲜 + **已有至少一条已封口 rep**（玩完一盘，含踩雷局——封口即算），
+ *  **不论 allow**：allow 随行下发，由调用方决定要不要可旁观这一前提。全表扫 state.json
+ *  （玩家数有限，每个一次 readJson，量级 <100） */
+export interface LivePracticer {
+  uid: number;
+  /** 已封口局数（≥1 才算） */
+  reps: number;
+  /** 允许旁观（false＝玩家关了「允许旁观」或年龄闸强制关闭） */
+  allow: boolean;
+}
+
+/** 正在练习（可被旁观）的玩家摘要——livePracticers() 的可旁观子集（供粉丝端
+ *  「XXX正在练习」通知：通知只推看得了的人）。与 livePracticers 共用同一份短 TTL 缓存 */
 export interface LiveStreamer {
   uid: number;
   /** 已封口局数（≥1 才通知） */
   reps: number;
 }
 
-export function liveStreamers(): LiveStreamer[] {
+export function livePracticers(): LivePracticer[] {
   /* 短 TTL 缓存（2026-11-27 15:30 性能收口）：notify 路由是全站登录用户
-     60s 轮询的热路径，原实现每次 readdirSync+逐 uid readJson（同步 IO）——
-     在线用户一多就是每分钟上百次全量扫盘。3s 缓存对「刚开始练习延迟通知」
-     无感知（气泡本身 60s 轮询）。缓存同样挂 globalThis（跨 bundle 单例） */
-  type LSCache = { __liveStreamersCache?: { at: number; data: LiveStreamer[] } };
+   *  60s 轮询的热路径，原实现每次 readdirSync+逐 uid readJson（同步 IO）——
+   *  在线用户一多就是每分钟上百次全量扫盘。3s 缓存对「刚开始练习延迟通知」
+   *  无感知（气泡本身 60s 轮询）。缓存同样挂 globalThis（跨 bundle 单例） */
+  type LSCache = { __livePracticersCache?: { at: number; data: LivePracticer[] } };
   const g = globalThis as typeof globalThis & LSCache;
-  const c = g.__liveStreamersCache;
+  const c = g.__livePracticersCache;
   if (c && Date.now() - c.at < 3_000) return c.data;
   try {
-    const out: LiveStreamer[] = [];
+    const out: LivePracticer[] = [];
     for (const name of readdirSync(ROOT)) {
       const uid = Number(name);
       if (!Number.isInteger(uid) || uid <= 0) continue;
       const s = getState(uid);
-      if (!s || s.allow === false || Date.now() - s.lastAt >= LIVE_STALE_MS) continue;
+      if (!s || Date.now() - s.lastAt >= LIVE_STALE_MS) continue;
       const idx = getIndex(uid);
-      /* 玩完一盘（含踩雷局）才通知：封口 rep ≥1（24h 窗口内） */
+      /* 玩完一盘（含踩雷局）才算：封口 rep ≥1（24h 窗口内） */
       if (idx.reps.length < 1) continue;
-      out.push({ uid, reps: idx.reps.length });
+      out.push({ uid, reps: idx.reps.length, allow: s.allow !== false });
     }
-    g.__liveStreamersCache = { at: Date.now(), data: out };
+    g.__livePracticersCache = { at: Date.now(), data: out };
     return out;
   } catch {
     return [];
   }
+}
+
+export function liveStreamers(): LiveStreamer[] {
+  return livePracticers().filter((p) => p.allow).map(({ uid, reps }) => ({ uid, reps }));
 }

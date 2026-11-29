@@ -20037,10 +20037,21 @@ html.op-fakefs .owb {
 .owb_item:hover {
   border-color: #939387;
 }
+/* 未开旁观（20:45 张老师定）：进名单计数但不可点——箭头光标收回、hover 不变边框色，
+   次行右侧「未开启旁观」为深灰静态文案（不变绿） */
+.owb_item.nowatch {
+  cursor: default;
+}
+.owb_item.nowatch:hover {
+  border-color: #656355;
+}
+.owb_item.nowatch:hover .owb_hint {
+  color: #636359;
+}
 .owb_item_main {
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start; /* 首行居左（20:45 张老师定「第一行应居左而不是居中」） */
   gap: 6px;
   min-width: 0;
   font-size: 13px;
