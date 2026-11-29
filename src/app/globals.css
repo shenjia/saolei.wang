@@ -9413,71 +9413,15 @@ button.msg_cancel:hover {
   background: #e6db74;
 }
 
-/* 标题行：标题左、筛选器紧跟标题之后（2026-10-27 三轮：张老师要求像左侧板块那样
-   左对齐排布，不要推到右侧）。行高由 h2 的 39px 行盒撑起 */
+/* 标题行（2026-11-30 张老师定：筛选器下线，标题改「BV收集墙」；h2 与其他侧栏板块
+   标题同款，行高由 h2 的 39px 行盒撑起） */
 #user_3bv .bbv_title {
-  display: flex;
-  justify-content: flex-start;
-  align-items: baseline;
-  gap: 2px;
   margin: 0 0 4px;
-  white-space: nowrap;
-}
-#user_3bv .bbv_title h2 {
-  margin: 0;
 }
 
-/* 「3BV / PB」筛选链接（2026-10-27 二轮：链接而非按钮，标题行右侧；视觉沿用
-   站内 .ranking_tabs 下划线语言：文字 + 3px 底线，当前项金色——底线由
-   ::after 画在自身盒底，不再有整条容器横线） */
-#user_3bv .bbv_tabs {
-  display: flex;
-  gap: 2px;
-}
-#user_3bv .bbv_tab {
-  position: relative;
-  display: block;
-  padding: 2px 10px;
-  color: #939387;
-  font-size: 13px;
-  line-height: 1.4;
-  text-decoration: none;
-  cursor: pointer;
-  transition: color 0.15s;
-}
-#user_3bv .bbv_tab::after {
-  content: "";
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 0;
-  height: 3px;
-  border-radius: 3px 3px 0 0;
-  background: transparent;
-  transition: background 0.15s;
-}
-#user_3bv .bbv_tab:hover {
-  color: #a6e22e;
-}
-#user_3bv .bbv_tab:hover::after {
-  background: #49483e;
-}
-/* 当前 tab 高亮**纯 CSS 跟随 box 的 data-mode**（不用 JS 改 class，避免 hydration 属性打架）：
-   data-mode=3bv 时亮 3BV，=pb 时亮 PB */
-#user_3bv[data-mode="3bv"] .bbv_tab[data-mode="3bv"],
-#user_3bv[data-mode="pb"] .bbv_tab[data-mode="pb"] {
-  color: #fdc61a;
-  font-weight: bold;
-  cursor: default;
-}
-#user_3bv[data-mode="3bv"] .bbv_tab[data-mode="3bv"]::after,
-#user_3bv[data-mode="pb"] .bbv_tab[data-mode="pb"]::after,
-#user_3bv[data-mode="3bv"] .bbv_tab[data-mode="3bv"]:hover::after,
-#user_3bv[data-mode="pb"] .bbv_tab[data-mode="pb"]:hover::after {
-  background: #fdc61d;
-}
-
-/* 已收集方格配色·「3BV」模式（默认）：级别三色（与上面级别名的色一致） */
+/* 已收集方格配色（2026-11-30 起唯一一档）：级别三色（与上面级别名的色一致）。
+   原「PB」评级五档配色（2026-10-27）随筛选器、data-mode 属性一并下线——全 PB 已在
+   「纪录」板块体现；格子上的 g_* 评级类仅作语义标记，不影响着色。 */
 #user_3bv .beg .sq.on {
   background: #a6e22e;
 }
@@ -9486,27 +9430,6 @@ button.msg_cancel:hover {
 }
 #user_3bv .exp .sq.on {
   background: #e6db74;
-}
-
-/* 已收集方格配色·「PB」模式（2026-10-27 张老师定）：按该 3BV **最好成绩录像的时间评级**
-   分五档——SS 及以上（不含 SS-）标题金 #FDC61A（2026-11-16 张老师定，与 S 段区分）/ 
-   其余 SSS~S 元帅金 #E6DB74 / 玫红 #FF0080 / 紫 #BB47EC（D 档现值）/ 灰 #8A8878。
-   取色与雷达 GRADE_COLORS 同源，只是把相近档并为五档（10px 小格分不出 9 档）。
-   选择器带 [data-mode="pb"]，特异性高于上面的级别三色，切换只改 box 的 data-mode（不重渲染） */
-#user_3bv[data-mode="pb"] .sq.on.g_title {
-  background: #fdc61a;
-}
-#user_3bv[data-mode="pb"] .sq.on.g_gold {
-  background: #e6db74;
-}
-#user_3bv[data-mode="pb"] .sq.on.g_rose {
-  background: #ff0080;
-}
-#user_3bv[data-mode="pb"] .sq.on.g_violet {
-  background: #bb47ec;
-}
-#user_3bv[data-mode="pb"] .sq.on.g_gray {
-  background: #8a8878;
 }
 
 /* 3BV 收集方格气泡提示（2026-10-13 张老师要求）：3BV 值 + 首个录像上传日期，纯 CSS :hover 显隐，零 JS */

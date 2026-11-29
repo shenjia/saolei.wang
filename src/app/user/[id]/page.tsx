@@ -167,10 +167,6 @@ export default async function UserViewPage({
   const bv = sp["3bv"]?.trim() || undefined;
   // 录像版块 NF 筛选开关（2026-10-20）：URL nf=1 开启，默认关
   const nf = sp.nf === "1";
-  // 收集墙配色（2026-10-27 张老师要求筛选器改链接）：URL ?bbv=pb 明确指定时服务端
-  // 直接渲染该配色（链接可中键新开/F5 不断链）；无参数时默认 3bv，客户端按 localStorage 校正
-  const bbvMode: "3bv" | "pb" = sp.bbv === "pb" ? "pb" : "3bv";
-
   // session 提前取（2026-10-23）：本人主页录像版块要放行自己的屏蔽盘（includeBanned），
   // 判定 isSelf 须在 getVideoList 之前
   const session = await getSession();
@@ -590,7 +586,6 @@ export default async function UserViewPage({
               userId={userId}
               ranges={bbvRanges}
               collected={bbvCollection}
-              initialMode={bbvMode}
             />
           )}
         {showProfile && (

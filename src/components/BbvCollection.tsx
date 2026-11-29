@@ -1,5 +1,7 @@
 // 个人主页侧栏「收集墙」版块（2026-10-13 张老师方案，设计稿 design/3bv-collection.html v3；
-// 2026-10-27 改「收集墙」：3BV / PB 两个筛选器 + 两种配色，选择记在 localStorage）。
+// 2026-10-27 改「收集墙」：3BV / PB 两个筛选器 + 两种配色，选择记在 localStorage；
+// 2026-11-30 张老师定：标题改「BV收集墙」、筛选器下线——全 PB 已在「纪录」板块体现，
+// 收集墙只保留级别三色一档；旧链接 ?bbv=pb / ?bbv=3bv 参数被忽略，落地同为级别三色）。
 // 每个级别一行：级别名 + 已收集/总数 + 3px 进度条（同筛选器高亮线粗细）+ 方格墙。
 // 方格区间 = level_3bv_range 表的站内统计区间（2026-10-14 张老师：下限按现行排行规则
 // 钳到 LEVEL_MIN_3BV——初 2 / 中 30 / 高 100，低于下限的 3BV 不再统计完成度），每整数一格。
@@ -12,11 +14,9 @@
 //   · 「PB」模式：按该 3BV **最好成绩录像的时间评级**分五档——SS 及以上（不含 SS-）
 //     标题金 / SSS~S 元帅金 / A~B 玫红 / C~E 紫 / F·? 灰（格子带 g_* 类，
 //     CSS 只在 data-mode="pb" 下生效）。
-// 选择存 localStorage（键 bbv_mode，**全站共用一份**——张老师要求「查看全站用户都用自己
-// 的选择」，即按访问者而非被查看者）。筛选器是**链接**（2026-10-27 二轮：不用按钮），
-// href 带 ?bbv=，点击被 BbvModeSync 拦截（不导航，纯 CSS 切换 + replaceState 同步 URL），
-// JS 不可用时降级为整页跳转、服务端按 ?bbv= 直接渲染对应配色；为免首屏闪一下 3BV 配色，
-// box 内第一段内联脚本在解析到格子之前就把 data-mode 改好（URL 参数优先于 localStorage）。
+// 选择曾存 localStorage（键 bbv_mode，全站共用一份）。2026-11-30 筛选器下线后：
+// **不再读写 localStorage、不再有切换入口、不再看 URL**；BbvModeSync、防闪内联脚本、
+// data-mode 属性与 initialMode 一并删除，配色恒为级别三色。
 //
 // 悬停出 CSS 气泡：3BV 值 + 出现概率（第一行右侧，2026-11-02 张老师提供 3BV概率.xlsx，
 // 数据与格式化见 lib/bbv-probability.ts）+ 最好成绩与评级（2026-10-27 加）+ 该 3BV 录像数与
@@ -29,7 +29,7 @@
 // 先用缓存段渲染，页签标题被污染成「XXX的初级录像（3BV=N）| 扫雷网」（服务端本次
 // 响应实际是干净的 /video，已用无头浏览器抓包实证）。dev 模式预取是 no-op 故只在线上
 // 必现。同时省 nginx/ESA 配额——预取的几十个定向视图几乎不会被点开。
-// 除两个内联脚本外无客户端 JS、无 hydration、无 API 路由。
+// 纯服务端渲染：无客户端 JS、无 hydration、无 API 路由。
 
 import Link from "next/link";
 import { LEVEL_NAMES, VIDEO_LEVELS, UNREACHABLE_3BV, type VideoLevel } from "@/lib/config";
@@ -37,10 +37,6 @@ import { gradeColor } from "@/lib/videoscore";
 import { scoreTime } from "@/lib/format";
 import type { BbvCell } from "@/lib/queries";
 import { bbvProbabilityPercent } from "@/lib/bbv-probability";
-import { BbvModeSync } from "./BbvModeSync";
-
-/** localStorage 键：全站共用（张老师 2026-10-27：看任何人的主页都是自己选的那个模式） */
-const MODE_KEY = "bbv_mode";
 
 /**
  * 评级 → 方格底色的五档归类（2026-11-16 张老师定：SS 及以上（不含 SS-）用标题金，
@@ -48,7 +44,8 @@ const MODE_KEY = "bbv_mode";
  * 与雷达 GRADE_COLORS 同源取色（gradeColor），只是把相近档并成五档，10px 小格上才分得清：
  *   标题金 #FDC61A（SS/SSS，不含 SS-）/ 元帅金 #E6DB74（SSS~S，含 SS-）/
  *   玫红 #FF0080 / 紫 #BB47EC / 灰 #8A8878。尾缀 +/- 不影响档位判断（仅 SS- 单独踢回元帅金）。
- * ⚠️ 这些类只在 `#user_3bv[data-mode="pb"]` 下生效，3BV 模式下格子走级别三色。
+ * 2026-11-30 起 CSS 已无配色分支（PB 配色随筛选器下线），这些类仅作语义标记随格子输出，
+ * 供样式钩子/调试定位用，不影响 10px 小格着色。
  */
 function gradeTone(grade: string): string {
   const g = grade.replace(/[+-]$/, "");
@@ -59,51 +56,20 @@ function gradeTone(grade: string): string {
   return "g_gray"; // F / ?
 }
 
-/** 首屏防闪：解析到这里时 box 已在 DOM 上（currentScript 的父节点），先定模式。
- *  优先级：URL ?bbv= > localStorage > 默认 3bv（与服务端 initialMode 同一优先级，
- *  URL 明确给了 3bv 时不得被 localStorage 的 pb 闪回去）。
- *  ⚠️ 只设 data-mode 这一个属性——tab 高亮与格子配色全由 CSS 跟着它走，脚本不碰任何 class，
- *  hydration 差异被 box 上的 suppressHydrationWarning 吃掉（属性差异 React 不会回填）。 */
-const APPLY_MODE_SCRIPT = `(function(){var q="",m="";try{q=new URLSearchParams(location.search).get("bbv")||""}catch(e){}try{m=localStorage.getItem("${MODE_KEY}")||""}catch(e){}var v=(q==="3bv"||q==="pb")?q:(m==="3bv"||m==="pb"?m:"3bv");if(v==="pb")document.currentScript.parentNode.setAttribute("data-mode","pb")})();`;
-
 export function BbvCollection({
   userId,
   ranges,
   collected,
-  initialMode = "3bv",
 }: {
-  /** 玩家 id（已收集方格的定向列表链接 /video?author= 与筛选器链接 /user/{id}?bbv= 用） */
+  /** 玩家 id（已收集方格的定向列表链接 /video?author= 用） */
   userId: number;
   ranges: Partial<Record<VideoLevel, { min: number; max: number }>>;
   /** level -> (3BV -> 该 3BV 的录像数 + 最好成绩录像与评级)（口径见 getUser3bvCollection） */
   collected: Record<VideoLevel, Map<number, BbvCell>>;
-  /** 服务端初始配色（URL ?bbv= 明确指定时用它；无参数时默认 3bv，客户端再按 localStorage 校正） */
-  initialMode?: "3bv" | "pb";
 }) {
   return (
-    <div className="box" id="user_3bv" data-mode={initialMode} suppressHydrationWarning>
-      <script dangerouslySetInnerHTML={{ __html: APPLY_MODE_SCRIPT }} />
-      <div className="bbv_title">
-        <h2>收集墙</h2>
-        <div className="bbv_tabs" aria-label="收集墙配色">
-          <Link
-            className="bbv_tab"
-            data-mode="3bv"
-            href={`/user/${userId}?bbv=3bv`}
-            prefetch={false}
-          >
-            3BV
-          </Link>
-          <Link
-            className="bbv_tab"
-            data-mode="pb"
-            href={`/user/${userId}?bbv=pb`}
-            prefetch={false}
-          >
-            PB
-          </Link>
-        </div>
-      </div>
+    <div className="box" id="user_3bv">
+      <h2 className="bbv_title">BV收集墙</h2>
       {VIDEO_LEVELS.map((level) => {
         const range = ranges[level];
         if (!range) return null;
@@ -177,8 +143,6 @@ export function BbvCollection({
           </div>
         );
       })}
-      {/* 模式同步器：挂载时校正 data-mode（内联脚本管不到 RSC 软导航）+ 委托点击 */}
-      <BbvModeSync />
     </div>
   );
 }
