@@ -20137,18 +20137,24 @@ html.op-fakefs .owb {
   line-height: 14px;
   flex: 0 0 auto;
 }
-/* 绿点（21:50 张老师定从首行移到次行「练习X级中」之前——首行不再被挤，人名显示得全）：
-   与 12px 文字垂直居中（.owb_sub 是 baseline 对齐，圆点无基线需自己居中）；间距走 .owb_sub 的 gap */
+/* 状态点（22:10 张老师定移到次行**右侧提示文案左边**）：可旁观＝绿点（脉冲），未开旁观＝
+   深灰点（.nowatch，站内深灰 #636359，不脉冲）。点是 .owb_hint（inline 元素）内的 inline-block，
+   与 12px 文字垂直居中，右侧留 4px */
 .owb_item .owb_dot {
+  display: inline-block;
+  vertical-align: middle;
   width: 7px;
   height: 7px;
   border-radius: 50%;
   background: #3aa65a;
   box-shadow: 0 0 0 2px rgba(58, 166, 90, 0.22);
   animation: live_pulse 1.4s ease-in-out infinite;
-  flex: 0 0 auto;
-  align-self: center;
-  margin: 0;
+  margin: 0 4px 0 0;
+}
+.owb_item .owb_dot.nowatch {
+  background: #636359;
+  box-shadow: none;
+  animation: none;
 }
 /* 次行右侧：同 .live_notify_hint——深灰小字、右对齐（margin-left:auto 兜底 space-between
    之外的收缩场景）；hover 卡片变绿（与通知卡片同口径） */
