@@ -20045,6 +20045,10 @@ html.op-fakefs .owb {
 .owb_item:hover {
   border-color: #939387;
 }
+.owb_item:hover .owb_name {
+  color: #f2f2ea; /* hover 卡片：玩家名近白（21:59 张老师定） */
+  transition: color 0.15s ease;
+}
 /* 未开旁观（20:45 张老师定）：进名单计数但不可点——箭头光标收回、hover 不变边框色，
    次行右侧「未开启旁观」为深灰静态文案（不变绿） */
 .owb_item.nowatch {
@@ -20077,6 +20081,7 @@ html.op-fakefs .owb {
    徽章本身已表达军衔，称号是冗余信息；名字是识别主体。实测 182px 卡片：称号省略后 7 字名
    完整；8 字以上（极少）名字自身兜底省略，不撑破卡片 */
 .owb_item .owb_name {
+  color: #b1b1a4; /* 名字默认亮灰（21:59 张老师定），hover 卡片时变近白 #f2f2ea */
   font-weight: bold;
   flex: 0 0 auto;
   min-width: 0;
