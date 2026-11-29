@@ -30,6 +30,9 @@ export type ConfirmOptions = {
   danger?: boolean;
   /** 按钮组整体居中 + 确认键居左（2026-10-27 排名模式提示专用；默认右对齐取消居左） */
   centerActions?: boolean;
+  /** 取消键 hover 变玫瑰红（2026-11-29 张老师定，旁观页关注引导「今天不再提示」专用）：
+   *  默认取消键 hover 变绿（legacy button:hover）。opt-in，全站其余 Confirm 用法不受影响 */
+  cancelHoverRose?: boolean;
   /** 确认键下方附勾选框（2026-10-28 屏蔽录像用）：确认结果经 confirmDialogChecked 拿勾选态；
    *  用 confirmDialog（boolean 版）时勾选态被忽略 */
   checkbox?: {
@@ -199,7 +202,11 @@ export function ConfirmHost() {
           </label>
         ))}
         <div className={`confirm_ops${o.centerActions ? " centered" : ""}`}>
-          <button type="button" className="button small" onClick={() => finish(false)}>
+          <button
+            type="button"
+            className={`button small${o.cancelHoverRose ? " cancel_rose" : ""}`}
+            onClick={() => finish(false)}
+          >
             {o.cancelText ?? "取消"}
           </button>
           <button

@@ -121,6 +121,8 @@ export function LiveFollowPrompt({
       confirmText: sex ? "关注他" : "关注她",
       cancelText: "今天不再提示",
       centerActions: true,
+      /* 取消键 hover 玫瑰红（22:53 张老师定），与右下角练习提醒「今日不再提醒」同色 */
+      cancelHoverRose: true,
     });
     if (ok) {
       const err = await requestFollow(uid);

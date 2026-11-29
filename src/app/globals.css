@@ -15024,6 +15024,12 @@ body #page .word_terms .desc {
 .confirm_ops.centered .button:first-child {
   order: 2;
 }
+/* 取消键 hover 玫瑰红（2026-11-29 22:53 张老师定：旁观页关注引导「今天不再提示」
+   hover 应变玫瑰红，与右下角练习提醒的「今日不再提醒」同色）。legacy
+   `button:hover{color:#a6e22e}` 特异性 (0,0,1)+伪类=(0,1,1)，这里 (0,3,0) 压过 */
+.confirm_ops .button.small.cancel_rose:hover {
+  color: #f92672;
+}
 /* 反作弊复核页：玩家列军衔小字 + 证据截图缩略图（2026-10-27） */
 .cheat_rank {
   display: block;
@@ -19757,9 +19763,19 @@ body #header .nav li a.vs_new_hint,
   color: #f92672;
   text-decoration: none;
 }
+/* ⚠️ 必须用 body 前缀抬特异性（2026-11-29 22:53 张老师报「hover 没变玫瑰红」）：
+   全站规则 `body a:hover:not(.button):not(.auth_button)`＝(0,3,1)，压过上面
+   (0,3,0) 的玫瑰红——这条规则自 11-27 上线以来 hover 一直被染成站内绿，从未
+   生效过。抬到 (0,4,1) 才能赢 */
+body .live_notify .live_notify_hint .live_notify_mute:hover {
+  color: #f92672;
+}
 /* hover 卡片主体时「今日不再提醒」保持深灰（21:28 张老师定：不应与左侧
-   「点击去旁观」同时变绿）——盖过 hint 的继承与任何全局 a 色污染 */
-.live_notify:hover .live_notify_mute {
+   「点击去旁观」同时变绿）——盖过 hint 的继承与任何全局 a 色污染。
+   ⚠️ 必须带 :not(.live_notify_mute:hover)（22:53 张老师定：hover 链接本体变玫瑰红）：
+   鼠标停在链接上时必然同时 hover 着卡片，不带 :not 的 0,2,0 规则后声明会
+   盖掉同特异性的 .live_notify_mute:hover，玫瑰红永远出不来 */
+.live_notify:hover .live_notify_hint .live_notify_mute:not(:hover) {
   color: #636359;
 }
 /* hover「今日不再提醒」时左侧文案压回深灰（21:28 张老师定）——:has 特异性
