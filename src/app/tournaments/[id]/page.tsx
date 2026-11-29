@@ -36,6 +36,7 @@ import { TourCalcTip } from "@/components/tournament/TourCalcTip";
 import {
   ensureTourLifecycleEvents,
   fmtPrize,
+  fmtPrizeExact,
   getTourDetailStats,
   getTourEventsPage,
   getTourMyResult,
@@ -380,6 +381,14 @@ export default async function CompetitionDetailPage({
                       </b>
                     )}
                   </div>
+                  {/* 获得奖金（2026-11-30 张老师需求）：后台奖金管理标记「已发放」才显示，
+                      金额金色（与「累计奖金」同款 fmtPrize） */}
+                  {myResult.prize > 0 && (
+                    <div className="comp_stat_row">
+                      <span>获得奖金</span>
+                      <b className="gold">{fmtPrizeExact(myResult.prize)}</b>
+                    </div>
+                  )}
                 </>
               )}
             </div>

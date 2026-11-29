@@ -28,7 +28,16 @@ import { rankEnter, rankLeave, safeRankOp, applyRankAreaChange } from "@/lib/use
 import { refreshUserStnb, refreshUserStnbNf } from "@/lib/userstnb";
 import { setMaintenance } from "@/lib/maintenance";
 import { normalizeSiteUpdateDate } from "@/lib/site-updates";
-import { genUniqueTourCode, addTourEvent, ensureTourEntry, bumpTourRankRev, getTourFinishersBulk, TOUR_EVENT_JOIN_OPEN, TOUR_EVENT_SCORE } from "@/lib/tournament";
+import { genUniqueTourCode, addTourEvent, ensureTourEntry, bumpTourRankRev, getTourFinishersBulk, TOUR_EVENT_JOIN_OPEN, TOUR_EVENT_SCORE, revalidateTourPrizeCache } from "@/lib/tournament";
+import {
+  loadPrizeSnapshot,
+  savePrizeSnapshot,
+  autofillPrizes,
+  roundAmount,
+  isValidPrizeAmount,
+  PRIZE_COL_NAME_MAX,
+  MAX_CUSTOM_COLUMNS,
+} from "@/lib/tournament-prize";
 
 /** 比赛标识参数校验（2026-11-18 张老师需求）：默认留空（null=不设置/保持不变）；
  *  手填时 1-10 位数字+大小写字母（与列宽 varchar(10) 一致），全库查重防撞（唯一索引兜底） */
@@ -209,6 +218,12 @@ export const OP_LEVELS: Record<string, AdminLevel> = {
   // 收件人=该场完赛玩家（服务端重算，不信任前端传 UID）；触达面小于全站广播，与
   // 单发系统消息 user.sendSystemMessage 同级 manager 可用
   "tournament.broadcastFinishers": "manager",
+  // 比赛奖金管理（2026-11-30 张老师需求）：后台已结束比赛「奖金管理」页——加/删自定义列、
+  // 改单元格金额、切发放状态、一键填写（GLM 解读分配方案）。涉钱，仅超级管理员可用
+  "tournament.prize.setColumns": "administrator",
+  "tournament.prize.setCell": "administrator",
+  "tournament.prize.setPaid": "administrator",
+  "tournament.prize.autofill": "administrator",
   "site.setMaintenance": "administrator",
   // API key 管理（2026-10-24 公开 API 体系）：签发/吊销都是超管权限——
   // key 即数据出口凭据，签发对象需张老师把关
@@ -2107,6 +2122,101 @@ async function dispatch(
         ok: true,
         message: `已向「${comp.name}」的 ${sent} 名完赛玩家发送系统广播：「${content.slice(0, 30)}${content.length > 30 ? "…" : ""}」`,
         done: sent,
+      };
+    }
+
+    // ---------- 比赛奖金管理（2026-11-30 张老师需求） ----------
+    // 四个 op 共用同一套流程：读快照（顺带同步完赛名单/名次）→ 改 → 落库 → 刷前台累计缓存。
+    // 写操作只动「本 op 该动的字段」，其余金额/发放状态原样保留；金额一律服务端
+    // 校验（非负、有限、≤上限）后两位小数落库。全部 administrator 权限（涉钱）。
+
+    /** 加/删自定义列：add=加列（传 name），remove=删列（传 key）。默认两列不可删不可改名 */
+    case "tournament.prize.setColumns": {
+      const compId = toId(p.id);
+      if (!compId) return { ok: false, error: "参数错误：缺少比赛 ID" };
+      const { snap } = await loadPrizeSnapshot(compId);
+      const cols = snap.columns;
+      if (toBool(p.remove)) {
+        const key = toText(p.key, 8);
+        if (!key.startsWith("c")) return { ok: false, error: "默认列不可删除" };
+        const idx = cols.findIndex((c) => c.key === key);
+        if (idx < 0) return { ok: false, error: "列不存在" };
+        const name = cols[idx].name;
+        const next = cols.filter((c) => c.key !== key);
+        const rows = snap.rows.map((r) => {
+          const amounts = { ...r.amounts };
+          delete amounts[key];
+          return { ...r, amounts };
+        });
+        await savePrizeSnapshot(compId, { columns: next, rows });
+        return { ok: true, message: `已删除列「${name}」` };
+      }
+      // 加列
+      const name = toText(p.name, PRIZE_COL_NAME_MAX);
+      if (!name) return { ok: false, error: "请填写列名" };
+      if (cols.some((c) => c.name === name)) return { ok: false, error: `列名「${name}」已存在` };
+      if (cols.length >= 2 + MAX_CUSTOM_COLUMNS) return { ok: false, error: `自定义列最多 ${MAX_CUSTOM_COLUMNS} 个` };
+      // 取最小未占用 c 序号（删过列后序号可复用）
+      let n = 1;
+      while (cols.some((c) => c.key === `c${n}`)) n++;
+      const next = [...cols, { key: `c${n}`, name, builtin: false }];
+      const rows = snap.rows.map((r) => ({ ...r, amounts: { ...r.amounts, [`c${n}`]: 0 } }));
+      await savePrizeSnapshot(compId, { columns: next, rows });
+      return { ok: true, message: `已添加列「${name}」` };
+    }
+
+    /** 改单元格：uid + key + amount（元） */
+    case "tournament.prize.setCell": {
+      const compId = toId(p.id);
+      const uid = toId(p.uid);
+      const key = toText(p.key, 8);
+      const amount = Number(p.amount);
+      if (!compId || !uid) return { ok: false, error: "参数错误：缺少比赛或选手 ID" };
+      if (!isValidPrizeAmount(amount)) return { ok: false, error: "金额须为非负数字" };
+      const { snap } = await loadPrizeSnapshot(compId);
+      if (!snap.columns.some((c) => c.key === key)) return { ok: false, error: "列不存在" };
+      const row = snap.rows.find((r) => r.uid === uid);
+      if (!row) return { ok: false, error: "该选手不在完赛名单中" };
+      const rows = snap.rows.map((r) => (r.uid === uid ? { ...r, amounts: { ...r.amounts, [key]: roundAmount(amount) } } : r));
+      await savePrizeSnapshot(compId, { columns: snap.columns, rows });
+      // 已发放行的金额变了，前台「累计奖金」要跟着变
+      if (row.paid) await revalidateTourPrizeCache();
+      return { ok: true, message: "已保存" };
+    }
+
+    /** 切发放状态：uid + paid(true/false) */
+    case "tournament.prize.setPaid": {
+      const compId = toId(p.id);
+      const uid = toId(p.uid);
+      const paid = toBool(p.paid);
+      if (!compId || !uid) return { ok: false, error: "参数错误：缺少比赛或选手 ID" };
+      const { snap } = await loadPrizeSnapshot(compId);
+      const row = snap.rows.find((r) => r.uid === uid);
+      if (!row) return { ok: false, error: "该选手不在完赛名单中" };
+      if (row.paid === paid) return { ok: true, message: "状态未变" };
+      const rows = snap.rows.map((r) => (r.uid === uid ? { ...r, paid } : r));
+      await savePrizeSnapshot(compId, { columns: snap.columns, rows });
+      await revalidateTourPrizeCache();
+      return { ok: true, message: paid ? "已标记为已发放" : "已标记为未发放" };
+    }
+
+    /** 一键填写：GLM 解读 prize_plan → 服务端复算 → 落库（只动 rank/finish 两列） */
+    case "tournament.prize.autofill": {
+      const compId = toId(p.id);
+      if (!compId) return { ok: false, error: "参数错误：缺少比赛 ID" };
+      const comp = await prisma.tournament.findUnique({
+        where: { id: BigInt(compId) },
+        select: { name: true, prizeTotal: true, prizePlan: true },
+      });
+      if (!comp) return { ok: false, error: `比赛 #${compId} 不存在` };
+      const { snap } = await loadPrizeSnapshot(compId);
+      const res = await autofillPrizes(comp, snap);
+      if ("error" in res) return { ok: false, error: res.error };
+      await savePrizeSnapshot(compId, res.snap, res.note);
+      await revalidateTourPrizeCache();
+      return {
+        ok: true,
+        message: `已按分配方案填写：${res.snap.rows.length} 人，合计 ¥${res.total.toLocaleString("en-US")}`,
       };
     }
 

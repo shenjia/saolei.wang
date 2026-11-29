@@ -1660,3 +1660,23 @@ model TournamentWindowSession {
   @@index([userId, endTime]) // 我的进行中窗口查询
   @@map("tournament_window_session")
 }
+
+// 比赛奖金管理（2026-11-30 张老师需求）：后台比赛清单「操作」列 → 已结束比赛多一个
+// 「奖金管理」，页面＝已完赛选手按名次排序 + 奖金列（名次奖励/完赛奖励为默认两列，
+// 后台可手动加列）+ 总计 + 每人「已发放/未发放」胶囊开关；「一键填写」调大模型解读
+// prize_plan 自动分配。一场比赛一行宽表：列定义与各行金额都走 JSON（一场 ≤百人，
+// 每次整页读写，不需要按单元格查库；总计是各行金额之和，不落库、读时算）。
+// rows 结构：[{ uid, rank, amounts: { 列key: 元 }, paid }]；columns：[{ key, name, builtin }]。
+// key 固定 1-8 位小写字母数字（rank/finish 为默认列；自定义列服务端生成 c1/c2…）。
+model TournamentPrize {
+  id           BigInt @id @default(autoincrement()) @db.BigInt
+  tournamentId BigInt @unique @map("competition_id") @db.BigInt
+  columns      Json
+  // 列名用 prize_rows：ROWS 是 MySQL 8 保留字（窗口子句），裸 SQL 不加反引号会 1064
+  rows         Json @map("prize_rows")
+  updateTime   BigInt @default(0) @map("update_time") @db.BigInt
+  // 一键填写留档：大模型对分配方案的解读摘要（页面展示「AI 解读」+ 追溯每次分配依据）
+  aiNote       String @default("") @map("ai_note") @db.VarChar(1000)
+
+  @@map("tournament_prize")
+}

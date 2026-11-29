@@ -80,6 +80,11 @@ export function fmtDateRange(start: bigint | number, end: bigint | number): stri
 
 export const fmtPrize = (n: number): string => `¥${n.toLocaleString("en-US")}`;
 
+/** 奖金金额格式化（2026-11-30 奖金管理）：整数不带小数，非整数保留两位小数——
+ *  完赛奖励常见 7.81 这类平分尾数，fmtPrize 的 toLocaleString 会把它四舍五入成 8 */
+export const fmtPrizeExact = (n: number): string =>
+  `¥${Number.isInteger(n) ? n.toLocaleString("en-US") : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
 /** 分配方案原文 → 气泡文本（每行一名次，逗号拼接；空行过滤） */
 export function parsePrizePlan(plan: string): string[] {
   return plan
@@ -660,7 +665,52 @@ export async function getTourMyStats(uid: number): Promise<TourMyStats> {
     });
     if (row && (bestRank === null || row.rank < bestRank)) bestRank = row.rank;
   }
-  return { joined: entries.length, bestRank, prize: 0 };
+  return { joined: entries.length, bestRank, prize: await getTourPaidPrizeTotal(uid) };
+}
+
+/** 累计已发放奖金（2026-11-30 张老师需求）：该用户报名过的比赛里、奖金管理标记为
+ *  「已发放」的总额。奖金行存 tournament_prize（一场一行 JSON 宽表），这里只按该用户
+ *  报名过的比赛 id 取行（量＝参赛场数），不扫全表；解析逻辑与 lib/tournament-prize
+ *  同口径（normalizeColumns/normalizeRows），此处内联一份轻量读法避免循环依赖。 */
+const PRIZE_TOTAL_TTL_SEC = 60;
+export async function getTourPaidPrizeTotal(uid: number): Promise<number> {
+  return unstable_cache(
+    async (u: string) => {
+      const id = Number(u);
+      const entries = await prisma.tournamentEntry.findMany({
+        where: { userId: BigInt(id) },
+        select: { tournamentId: true },
+      });
+      if (!entries.length) return 0;
+      const cids = [...new Set(entries.map((e) => e.tournamentId))];
+      const rows = await prisma.tournamentPrize.findMany({
+        where: { tournamentId: { in: cids } },
+        select: { columns: true, rows: true },
+      });
+      let total = 0;
+      for (const row of rows) {
+        const list = Array.isArray(row.rows) ? (row.rows as unknown[]) : [];
+        for (const r of list) {
+          const o = r as { uid?: unknown; paid?: unknown; amounts?: unknown };
+          if (o?.uid !== id || o?.paid !== true) continue;
+          const amounts = (o.amounts ?? {}) as Record<string, number>;
+          total += Object.values(amounts).reduce((s, v) => s + (typeof v === "number" && Number.isFinite(v) ? v : 0), 0);
+        }
+      }
+      return Math.round(total * 100) / 100;
+    },
+    ["tour-paid-prize-total-v1", String(uid)],
+    { revalidate: PRIZE_TOTAL_TTL_SEC, tags: ["tour-paid-prize-total-v1"] }
+  )(String(uid));
+}
+
+/** 奖金缓存失效（后台改金额/发放状态后调一次；单一全局 tag 一次全刷，不按 uid 逐个）。
+ *  ⚠️ Next 16 revalidateTag 第二参必须带：{ expire: 0 } 才是「取新值」，"max" 只标脏拿旧值。
+ *  ⚠️ 本模块被客户端组件间接引用，revalidateTag 不能顶层 import（会在客户端 bundle 报
+ *  "only available in Server Components"，2026-11-30 实证）——只在调用点动态 import。 */
+export async function revalidateTourPrizeCache(): Promise<void> {
+  const { revalidateTag } = await import("next/cache");
+  await revalidateTag("tour-paid-prize-total-v1", { expire: 0 });
 }
 
 // ---------- 动态（2026-11-13 二期：详情页「动态」板块）----------
@@ -1714,6 +1764,26 @@ export interface TourMyResult {
   sex: number;
   title: string;
   classic: { name: string; color: string } | null;
+  /** 获得奖金（元；2026-11-30 张老师需求）：后台奖金管理标记「已发放」的总额，
+   *  0=未发放/未获奖/无奖金记录（页面据此不显示该行） */
+  prize: number;
+}
+
+/** 读某人在某场比赛「已发放」的奖金总额（tournament_prize 一场一行 JSON；内联轻量读法，
+ *  解析口径与 lib/tournament-prize 一致；0=无记录/未发放） */
+async function readPaidPrize(compId: number, uid: number): Promise<number> {
+  const row = await prisma.tournamentPrize.findUnique({
+    where: { tournamentId: BigInt(compId) },
+    select: { rows: true },
+  });
+  if (!row || !Array.isArray(row.rows)) return 0;
+  for (const r of row.rows as unknown[]) {
+    const o = r as { uid?: unknown; paid?: unknown; amounts?: unknown };
+    if (o?.uid !== uid || o?.paid !== true) continue;
+    const amounts = (o.amounts ?? {}) as Record<string, number>;
+    return Math.round(Object.values(amounts).reduce((s, v) => s + (typeof v === "number" && Number.isFinite(v) ? v : 0), 0) * 100) / 100;
+  }
+  return 0;
 }
 
 /** 我在这场比赛的成绩（详情页「我的成绩」板块）。
@@ -1890,6 +1960,7 @@ export async function getTourMyResult(compId: number, uid: number): Promise<Tour
       sex: me?.sex ?? 1,
     },
   ]);
+  const prize = joined ? await readPaidPrize(compId, uid) : 0;
   return {
     joined: !!joined,
     videos: myRows.length,
@@ -1903,6 +1974,7 @@ export async function getTourMyResult(compId: number, uid: number): Promise<Tour
     sex: me?.sex ?? 1,
     title: meTitle?.m ?? "",
     classic: meTitle?.c ?? null,
+    prize,
   };
 }
 

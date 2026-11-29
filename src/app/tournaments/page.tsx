@@ -18,6 +18,7 @@ import {
   getTournamentPage,
   ensureTourLifecycleEvents,
   fmtPrize,
+  fmtPrizeExact,
 } from "@/lib/tournament";
 
 export const dynamic = "force-dynamic";
@@ -88,7 +89,7 @@ export default async function CompetitionsPage({
                   />
                   <CompStatRow
                     label="累计奖金"
-                    num={<span className="gold">{mstats.prize > 0 ? fmtPrize(mstats.prize) : "—"}</span>}
+                    num={<span className="gold">{mstats.prize > 0 ? fmtPrizeExact(mstats.prize) : "—"}</span>}
                   />
                 </tbody>
               </table>

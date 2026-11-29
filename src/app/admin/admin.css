@@ -1927,3 +1927,154 @@ a.cheat_uid:hover .pt_bubble {
   max-height: 160px;
   overflow-y: auto;
 }
+
+/* ---------- 奖金管理（2026-11-30 张老师需求） ----------
+   工具条 / 可编辑金额格 / 发放胶囊开关 / 合计行。百人级一张表：单元格是 button，
+   点击才换成 input（百行×十余列不常驻 input，DOM 轻）。 */
+.prize_toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
+  background: #26261f;
+  border-bottom: 1px solid #49483e;
+}
+.prize_toolbar .admin_btn + .admin_btn {
+  margin-left: 0;
+}
+.prize_addcol {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.prize_hint {
+  margin-left: auto;
+  font-size: 12px;
+  color: #75715e;
+}
+table.admin_table.prize_table th.prize_col,
+table.admin_table.prize_table td.prize_cell {
+  text-align: right;
+}
+table.admin_table.prize_table td.prize_cell {
+  padding: 3px 8px;
+}
+.prize_colname {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.prize_coldel {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #6c6c61;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+.prize_coldel:hover {
+  color: #f92672;
+  background: rgba(249, 38, 114, 0.12);
+}
+/* 金额格：静止态是按钮（等宽字体，列对齐） */
+.prize_amt {
+  display: inline-block;
+  min-width: 64px;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: #e6db74;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  cursor: text;
+  transition: background 0.12s, border-color 0.12s;
+}
+.prize_amt:hover {
+  background: rgba(255, 255, 255, 0.05);
+  border-color: #49483e;
+}
+.prize_amt.zero {
+  color: #5c5b52;
+}
+.prize_input {
+  width: 84px;
+  padding: 2px 6px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+/* 发放胶囊开关：滑块视觉沿用全站 .gsw（32×18 轨道 + 圆钮；开=绿 #34c759）+ 文字标签 */
+.prize_switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 9px 2px 3px;
+  border: 1px solid #49483e;
+  border-radius: 11px;
+  background: #3b3a32;
+  color: #939387;
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.prize_switch:hover {
+  border-color: #6c6c61;
+  color: #c2c2b8;
+}
+.prize_switch.on {
+  border-color: rgba(166, 226, 46, 0.45);
+  background: rgba(166, 226, 46, 0.12);
+  color: #a6e22e;
+}
+.prize_switch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.prize_track {
+  position: relative;
+  width: 28px;
+  height: 16px;
+  border-radius: 8px;
+  background: #555550;
+  flex: 0 0 auto;
+  transition: background 0.15s;
+}
+.prize_knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #e8e8e0;
+  transition: left 0.15s;
+}
+.prize_switch.on .prize_track {
+  background: #34c759;
+}
+.prize_switch.on .prize_knob {
+  left: 14px;
+}
+/* 已发放行：左侧一道绿线，一眼看出哪些人已打款 */
+table.admin_table.prize_table tr.prize_paid td:first-child {
+  box-shadow: inset 2px 0 0 rgba(166, 226, 46, 0.6);
+}
+/* 合计行 */
+table.admin_table.prize_table tr.prize_foot td {
+  background: #26261f;
+  border-top: 1px solid #49483e;
+  border-bottom: 0;
+  color: #c2c2b8;
+  font-weight: 600;
+}

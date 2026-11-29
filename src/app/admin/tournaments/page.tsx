@@ -215,6 +215,15 @@ export default async function AdminCompetitionsPage({
                           endSec: Number(r.endTime),
                         }}
                       />{" "}
+                      {/* 奖金管理（2026-11-30 张老师需求）：只有已结束的比赛才显示入口——
+                          奖金按最终名次发，进行中名次还会变 */}
+                      {stKey === "ended" && (
+                        <>
+                          <Link className="admin_btn sm" href={`/admin/tournaments/${r.id}/prize`} prefetch={false}>
+                            奖金管理
+                          </Link>{" "}
+                        </>
+                      )}
                       <AdminAction
                         op="tournament.delete"
                         params={{ id: r.id.toString() }}
@@ -247,7 +256,7 @@ export default async function AdminCompetitionsPage({
       <AdminCard>
         <div className="admin_note" style={{ marginBottom: 10 }}>
           起止时间按北京时间填写；统一比赛标识默认留空（比赛开始时自动生成，开始后不可更改）。
-          成绩采集与奖金发放为下一期功能。
+          比赛结束后可在「操作」列进入「奖金管理」分配与登记发放。
         </div>
         <TournamentForm />
       </AdminCard>
