@@ -19891,3 +19891,55 @@ html.op-fakefs #online_play .op_root .live_viewers_badge:not(.live_watchers_badg
 #online_play .op_root:fullscreen .live_viewers_badge:not(.live_watchers_badge) {
   position: fixed;
 }
+
+/* ===== 加载骨架（2026-11-28）：ranking/loading.tsx 与 video/loading.tsx =====
+ * 目的：让 <Link> 默认预取拿到「layout + 骨架」，点击后骨架即时上屏、真实内容流式替换。
+ * 尺寸按 dev 实测对齐真实首屏（2026-11-28 无头浏览器量化）：
+ *   · /ranking：表头 32px、行高 31px，首屏 20 行，表格底 781px
+ *   · /video   ：表头 32px、行高 33px，首屏 20 行，表格底 814px
+ * 骨架 = 1 条表头 + 20 行，高度贴真实首屏，替换瞬间不发生「页面长高/缩短」的跳动。
+ * 行间留缝（张老师 2026-11-28 定「改回有缝隙」）：行高与缝隙之和 = 真实行高，即
+ *   · /ranking：27px 灰条 + 4px 缝 = 31px
+ *   · /video   ：28px 灰条 + 5px 缝 = 33px
+ * 缝隙用容器 gap 而非 margin——gap 只加在行与行之间、不相邻叠加、头尾不多出
+ * （margin 上下叠加会让总高失控）。真实表格行间也有分隔线，灰条+细缝比整块灰面更像。
+ * 纯静态灰条、不做 shimmer 动画（预取→导航链路里动画会被重复触发，观感更差）。 */
+.ranking_skeleton,
+.video_skeleton {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0 4px;
+}
+.ranking_skeleton {
+  gap: 4px;
+}
+.video_skeleton {
+  gap: 5px;
+}
+.ranking_skeleton_head,
+.video_skeleton_head {
+  height: 32px;
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.14);
+}
+.ranking_skeleton_row,
+.video_skeleton_row {
+  height: 27px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(128, 128, 128, 0.09) 0%, rgba(128, 128, 128, 0.15) 50%, rgba(128, 128, 128, 0.09) 100%);
+}
+.video_skeleton_row {
+  height: 28px;
+}
+.ranking_skeleton_row:first-child,
+.video_skeleton_row:first-child {
+  width: 92%;
+}
+.ranking_skeleton_row:nth-child(3n + 1),
+.video_skeleton_row:nth-child(3n + 1) {
+  width: 96%;
+}
+.ranking_skeleton_row:nth-child(3n),
+.video_skeleton_row:nth-child(3n) {
+  width: 78%;
+}

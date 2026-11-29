@@ -28,6 +28,17 @@ const nextConfig: NextConfig = {
   // 三档小图全部静默生成失败（2026-11-13 实证：生产 8 个上传头像 mid 档 404 即此因）
   serverExternalPackages: ["ip2region-ts", "sharp"],
 
+  // 客户端 Router Cache 过期时间（2026-11-28，单位秒，客户端下限 30s）：
+  // · static：静态页 / loading.tsx 预取骨架 / prefetch={true} 整页预取产物的 TTL
+  //   （默认 300s → 收到 180s：站内榜单/录像列表更新频繁，3 分钟内复用预取结果不再重抓）
+  // · dynamic：访问过的页面段在 bfcache 里的留存时间（默认 0=不复用）→ 60s 内
+  //   再次整页预取同一 URL 直接复用、不发请求。注意它只对导出 unstable_dynamicStaleTime
+  //   的页面或 prefetch={true}/router.prefetch 路径生效，普通 Link auto 预取不受其影响
+  //   （16.3.6 源码实证：服务端仅 createSelectStaleTime 消费，客户端仅 bfcache.js 消费）
+  experimental: {
+    staleTimes: { dynamic: 60, static: 180 },
+  },
+
   // 图标文件缓存头（2026-11-11 注：图标已移出 src/app 文件约定 → public/，由
   // layout.tsx generateMetadata.icons 按环境切换——本地 dev 绿色 / 生产原版）。
   // Next 对 public 静态文件默认带合理缓存，但裸 icon.svg（无 content-hash）历史上
