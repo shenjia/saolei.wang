@@ -1199,6 +1199,27 @@ model PracticeHourly {
   @@map("practice_hourly")
 }
 
+// 旁观日汇总（2026-11-30 张老师定：后台仪表盘「今日旁观」KPI「X局 / Y人观看」）。
+// 写入点 = 旁观页 LiveWatch 引擎 onEnd（录像**真正播完**才计，与「看完三局弹关注引导」
+// 同一信号；AFK 切局/跳播/中途刷新不计）→ /api/track/watched；登录态才落库（feed 闸
+// 本就要求登录），uid 服务端从 session 取。按 观众×日 唯一键累加：
+//   plays     当日看完局数（X＝全站当日 SUM）；Y＝当日去重观众数（COUNT 行）
+// 与 practice_daily 同构（日汇总无逐局时刻，同比只能按「已过时长占比」线性折算）。
+// 起记日 2026-11-30，此前历史无旁观数据；首日同比恒「暂无」。
+model WatchDaily {
+  id         BigInt @id @default(autoincrement()) @db.BigInt
+  day        Int // +08:00 切天序号
+  userId     BigInt @map("user_id") @db.BigInt // 观众 uid（登录态才落库，无游客行）
+  plays      Int // 当日看完局数
+  createTime BigInt @default(0) @map("create_time") @db.BigInt // 当日首局 Unix 秒
+  updateTime BigInt @default(0) @map("update_time") @db.BigInt // 当日最近一局 Unix 秒
+
+  @@unique([day, userId])
+  // 覆盖索引：后台 30 天趋势 WHERE day>=? 全部走索引叶子（PK 含 user_id），零回表
+  @@index([day, userId])
+  @@map("watch_daily")
+}
+
 // 地区活跃指数落盘（2026-11-02 张老师需求）：地区榜新增「活跃指数」排序列（默认排序），
 // 由活跃人数（近 30 天登录）、近 7 日练习盘数（practice_daily）、近 7 日上传录像数
 // 加权计算（权重口径见 src/lib/areaactivity.ts），每小时 crontab 全量重算覆盖。

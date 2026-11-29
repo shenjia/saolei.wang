@@ -721,6 +721,11 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           endedAtRef.current = Date.now(); /* 22:29 张老师定：倒计时 3 秒窗口起点 */
           setPhase("ended");
           setEndedCount((n) => n + 1); /* 旁观者看完一局（关注引导计数） */
+          /* 后台「今日旁观」埋点（2026-11-30 张老师定「X局」口径＝看完才计，与此处同一信号）：
+             sendBeacon 不阻塞终局收尾；未登录服务端跳过，落库失败静默 */
+          try {
+            navigator.sendBeacon("/api/track/watched", new Blob([JSON.stringify({ gameId: next.gameId })], { type: "application/json" }));
+          } catch { /* 统计埋点尽力而为 */ }
           /* 结算面板恒显示（2026-11-30 00:17 张老师定「结算面板应一直显示，不受
              「数据统计」开关影响」）：stats 是结算面板（评级/雷达/预计/下一局按钮）
              的数据源，与左侧数据统计面板解耦——「数据统计」只控制左面板的行
