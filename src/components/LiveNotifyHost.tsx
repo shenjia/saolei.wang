@@ -171,9 +171,10 @@ function LiveNotifyCard({
         <span className="live_notify_playing">{s.comp ? "正在比赛" : `正在练习${LEVEL_NAMES[s.level] ?? ""}`}</span>
       </div>
       <p className="live_notify_hint">
-        {/* 绿点在次行文案左侧（2026-11-29 22:43 张老师定：从首行末尾移到「点击去旁观」左边） */}
-        <span className="live_notify_dot" aria-hidden="true" />
+        {/* 绿点在次行文案左侧（2026-11-29 22:43 张老师定：从首行末尾移到「点击去旁观」
+            左边；22:51 定收窄间距——点与文字包进同一个 .live_notify_go，不吃行 gap） */}
         <span className="live_notify_go">
+          <span className="live_notify_dot" aria-hidden="true" />
           {s.viewers > 0 ? `${s.viewers}人正在旁观` : "点击去旁观"}
         </span>
         <a

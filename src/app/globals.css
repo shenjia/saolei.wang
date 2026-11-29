@@ -19713,14 +19713,13 @@ body #header .nav li a.vs_new_hint,
   box-shadow: 0 0 0 3px rgba(58, 166, 90, 0.22);
   animation: live_pulse 1.4s ease-in-out infinite;
   flex: 0 0 auto;
-  /* 绿点挂到次行（2026-11-29 22:43 张老师定：首行末尾 → 「点击去旁观」左边）：
-     与右侧文案留 6px，hint 行是 baseline 对齐，点用 center 贴文字 x-height 视觉居中 */
+  /* 绿点挂到次行（2026-11-29 22:43 张老师定：首行末尾 → 「点击去旁观」左边；
+     22:51 定间距收窄）：与文字留 6px，点在 .live_notify_go（inline-flex，居中）内 */
   margin-right: 6px;
-  align-self: center;
 }
 .live_notify .live_notify_hint {
   margin: 0;
-  display: flex; /* 两端同行（2026-11-27 14:33 张老师定）：左「去旁观/x人在旁观」右「今日不再提醒」 */
+  display: flex; /* 两端同行（2026-11-27 14:33 张老师定）：左「[点]去旁观/x人在旁观」右「今日不再提醒」 */
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
@@ -19729,6 +19728,13 @@ body #header .nav li a.vs_new_hint,
   font-size: 12px;
   line-height: 14px;
   white-space: nowrap;
+}
+/* 左侧文案块＝绿点 + 文字 同一 flex item（2026-11-29 22:51 张老师定「绿点右侧空隙
+   太多」：绿点作为独立 flex item 时会吃到行 gap 12px，6+12=18px）——点与文字的
+   间距只由 .live_notify_dot 的 margin-right 决定 */
+.live_notify .live_notify_go {
+  display: inline-flex;
+  align-items: center;
 }
 /* hover 卡片（主体行）时左侧文案变绿（14:33 张老师定）——链接本体 hover
    优先级更高（玫瑰红），用 :not(.live_notify_mute:hover) 区分 */
