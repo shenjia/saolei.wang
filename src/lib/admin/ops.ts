@@ -21,13 +21,14 @@ import { generateAvatarSizes } from "@/lib/small-avatar-gen";
 import { publishNews } from "@/lib/news";
 import { reviewVideo, syncRecordNewsChain } from "@/lib/review";
 import { banUntilFromKey, unbanUser } from "@/lib/ban";
-import { broadcast, sendSystemMessage, retractReplyNotice, retractPostNotices, retractVideoCommentNotice } from "@/lib/message";
+import { broadcast, sendSystemMessage, retractReplyNotice, retractPostNotices, retractVideoCommentNotice, MESSAGE_CONTENT_LIMIT } from "@/lib/message";
+import { notifyUserUnread } from "@/lib/message-bus";
 import { ensureTodaySnapshot } from "@/lib/ranksnap";
 import { rankEnter, rankLeave, safeRankOp, applyRankAreaChange } from "@/lib/userrank";
 import { refreshUserStnb, refreshUserStnbNf } from "@/lib/userstnb";
 import { setMaintenance } from "@/lib/maintenance";
 import { normalizeSiteUpdateDate } from "@/lib/site-updates";
-import { genUniqueTourCode, addTourEvent, ensureTourEntry, bumpTourRankRev, TOUR_EVENT_JOIN_OPEN, TOUR_EVENT_SCORE } from "@/lib/tournament";
+import { genUniqueTourCode, addTourEvent, ensureTourEntry, bumpTourRankRev, getTourFinishersBulk, TOUR_EVENT_JOIN_OPEN, TOUR_EVENT_SCORE } from "@/lib/tournament";
 
 /** 比赛标识参数校验（2026-11-18 张老师需求）：默认留空（null=不设置/保持不变）；
  *  手填时 1-10 位数字+大小写字母（与列宽 varchar(10) 一致），全库查重防撞（唯一索引兜底） */
@@ -204,6 +205,10 @@ export const OP_LEVELS: Record<string, AdminLevel> = {
   "tournament.addVideos": "manager",
   // 录像挂接比赛（2026-11-13 二期：录像管理手动将录像加入比赛）
   "video.tournament": "manager",
+  // 给比赛完赛名单发系统广播（2026-11-29 张老师需求）：后台比赛清单完赛名单弹层入口，
+  // 收件人=该场完赛玩家（服务端重算，不信任前端传 UID）；触达面小于全站广播，与
+  // 单发系统消息 user.sendSystemMessage 同级 manager 可用
+  "tournament.broadcastFinishers": "manager",
   "site.setMaintenance": "administrator",
   // API key 管理（2026-10-24 公开 API 体系）：签发/吊销都是超管权限——
   // key 即数据出口凭据，签发对象需张老师把关
@@ -2051,6 +2056,58 @@ async function dispatch(
       if (levelRejected.length) parts.push(`级别不符未收录：${levelRejected.map((v) => v.id.toString()).join("、")}`);
       if (missing.length) parts.push(`未找到：${missing.join("、")}`);
       return { ok: true, message: `「${comp.name}」${parts.join("，")}` };
+    }
+
+    // 给完赛名单发系统广播（2026-11-29 张老师需求）：后台比赛清单「完赛人数」弹层底部
+    // 输入框 + 「发送系统广播」按钮的落点。收件人按比赛 ID 服务端重算（getTourFinishersBulk
+    // 与弹层同一份数据源，含 60s 缓存），不信任前端传来的 UID 列表——防伪造收件人。
+    // 消息形态与全站广播 message.broadcast 一致：is_system=1、发件人=操作管理员
+    // （MessageFeed 按发件人展示「【系统广播】」），正文截 200 字，分批 insert。
+    case "tournament.broadcastFinishers": {
+      const compId = toId(p.id);
+      if (!compId) return { ok: false, error: "参数错误：缺少比赛 ID" };
+      const content = toText(p.content, MESSAGE_CONTENT_LIMIT);
+      if (!content) return { ok: false, error: "请填写广播内容" };
+      const comp = await prisma.tournament.findUnique({
+        where: { id: BigInt(compId) },
+        select: { id: true, name: true },
+      });
+      if (!comp) return { ok: false, error: `比赛 #${compId} 不存在` };
+      const finishers = (await getTourFinishersBulk([compId])).get(compId) ?? [];
+      // 完赛名单只含 uid；收件人再与 user_auth 求交——账号已注销/不存在的 uid 不落行
+      //（message.to_user 虽无外键，但给幽灵 uid 发信没有意义且污染统计）
+      const uids = [...new Set(finishers)];
+      if (!uids.length) return { ok: false, error: "该比赛暂无完赛玩家" };
+      const BATCH = 500;
+      let sent = 0;
+      const actorBig = BigInt(actor.uid);
+      for (let i = 0; i < uids.length; i += BATCH) {
+        const chunk = uids.slice(i, i + BATCH);
+        const users = await prisma.userAuth.findMany({
+          where: { id: { in: chunk.map((n) => BigInt(n)) } },
+          select: { id: true },
+        });
+        if (!users.length) continue;
+        const ts = BigInt(now());
+        await prisma.message.createMany({
+          data: users.map((u) => ({
+            fromUser: actorBig,
+            toUser: u.id,
+            content,
+            isRead: false,
+            isSystem: true,
+            createTime: ts,
+            updateTime: ts,
+          })),
+        });
+        sent += users.length;
+        for (const u of users) notifyUserUnread(Number(u.id));
+      }
+      return {
+        ok: true,
+        message: `已向「${comp.name}」的 ${sent} 名完赛玩家发送系统广播：「${content.slice(0, 30)}${content.length > 30 ? "…" : ""}」`,
+        done: sent,
+      };
     }
 
     // ---------- 头像审核（2026-09-24）----------

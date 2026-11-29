@@ -11,6 +11,7 @@ import { RowEditButton } from "@/components/admin/RowEditButton";
 import { AdminCard, AdminPager } from "@/components/admin/Widgets";
 import { TournamentForm } from "@/components/admin/TournamentForm";
 import { FinisherListPopover } from "@/components/admin/FinisherListPopover";
+import { MESSAGE_CONTENT_LIMIT } from "@/lib/message";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "比赛管理 | 管理后台" };
@@ -176,8 +177,11 @@ export default async function AdminCompetitionsPage({
                     {/* 完赛人数：可点击弹名单（赞助按完赛名单发放，2026-11-22 张老师需求） */}
                     <td className="c">
                       <FinisherListPopover
+                        tournamentId={Number(r.id)}
+                        tournamentName={r.name}
                         count={(finisherMap.get(Number(r.id)) ?? []).length}
                         names={(finisherMap.get(Number(r.id)) ?? []).map((uid) => finisherNameMap.get(uid) ?? `UID ${uid}`)}
+                        contentLimit={MESSAGE_CONTENT_LIMIT}
                       />
                     </td>
                     <td className="c">{videoMap.get(r.id.toString()) ?? 0}</td>

@@ -44,6 +44,7 @@ export const OP_LABELS: Record<string, string> = {
   "news.delete": "删除动态",
   "user.sendSystemMessage": "发送系统消息",
   "message.broadcast": "群发站内信",
+  "tournament.broadcastFinishers": "完赛名单群发广播",
   "rank.snapshot": "生成排行快照",
   "avatar.review": "审核玩家头像",
   "site.setMaintenance": "维护模式开关",

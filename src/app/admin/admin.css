@@ -1852,3 +1852,59 @@ a.cheat_uid:hover .pt_bubble {
   background: rgba(249, 38, 114, 0.08);
   color: #ff5c92;
 }
+
+/* ---------- 完赛名单弹层改版（2026-11-29 张老师需求） ----------
+   弹层本体复用 globals.css 的 .ban_overlay/.ban_dialog（暗玻璃）；此处只放改版新增件：
+   · .finisher_head   标题行：h1 左 + 「复制名单」右（margin-left:auto 推到最右——
+                      globals 的 `.ban_dialog * { text-align:left }` 不影响 flex 主轴排布）
+   · .finisher_list   收窄为单列（globals 原规则 column-width:130px 人多时自动排双列，
+                      admin.css 在其后加载、column-width:auto + column-count:1 覆盖回单列）
+   · .finisher_bcast  名单下广播区：输入框 + 操作行（发送键靠左 / 关闭靠右）
+   弹层渲染在 td.c（nowrap）内，输入框与按钮的 nowrap 由 .ban_dialog * 规则恢复为 normal。 */
+.finisher_head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.finisher_head h1 {
+  margin: 0 0 10px;
+  min-width: 0;
+}
+.finisher_head .admin_btn {
+  margin-left: auto;
+  flex: none;
+}
+.finisher_list {
+  column-width: auto;
+  column-count: 1;
+  max-width: 240px;
+  line-height: 1.9;
+}
+.finisher_bcast {
+  margin-top: 4px;
+}
+.finisher_input {
+  width: 100%;
+  box-sizing: border-box;
+}
+.finisher_ops {
+  margin-top: 10px;
+  align-items: center;
+}
+.finisher_opsspacer {
+  flex: 1;
+}
+/* 确认浮窗里的广播正文预览：保留换行、限高滚动，长内容不把浮窗撑爆 */
+.finisher_bcast_preview {
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  color: #d5d5c8;
+  font-size: 13px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-all;
+  max-height: 160px;
+  overflow-y: auto;
+}
