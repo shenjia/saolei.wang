@@ -19,6 +19,7 @@ import { prisma } from "@/lib/db";
 import { searchUsers, usersByIds } from "@/lib/queries";
 import { promotedExpTime } from "@/lib/assess";
 import { dualTitle, getThunderKingThreshold, type TitlePair } from "@/lib/title-system";
+import { matchTerms } from "@/lib/ms-terms";
 
 export const dynamic = "force-dynamic";
 
@@ -148,11 +149,15 @@ export async function GET(req: Request) {
     }),
   ]);
   // pagesize：只有一种类型命中 → 该类展示 10 条；多类命中 → 各 5 条（2026-11-30 张老师定）
-  const onlyOne = [players.length, posts.length, tours.length].filter((n) => n > 0).length === 1;
+  // 术语匹配（2026-11-30 张老师需求：搜索增加「术语」，直接给出定义；本地落盘词表
+  // src/lib/ms-terms.ts，抓自 /page/help/word + bbs/227 + openms.top + gitee 术语文章）
+  const terms = matchTerms(q, 10);
+  const onlyOne = [players.length, posts.length, tours.length, terms.length].filter((n) => n > 0).length === 1;
   const cap = onlyOne ? 10 : 5;
   const pPage = players.slice(0, cap);
   const postPage = onlyOne ? posts : posts.slice(0, cap);
   const tourPage = onlyOne ? tours : tours.slice(0, cap);
+  const termPage = onlyOne ? terms : terms.slice(0, cap);
   const kingTh = await getThunderKingThreshold();
 
   // 玩家军衔：searchUsers 已过滤 status=0（恒在榜），补 user_scores 当前高级成绩
@@ -204,6 +209,11 @@ export async function GET(req: Request) {
         name: t.name,
         start: Number(t.startTime),
         end: Number(t.endTime),
+      })),
+      ...termPage.map((t) => ({
+        type: "term",
+        name: t.name,
+        def: t.def,
       })),
     ],
   });

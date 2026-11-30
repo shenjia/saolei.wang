@@ -21235,3 +21235,34 @@ body #header .nav li .gs_nav_host:hover > .nav_bubble {
     height: 16px;
   }
 }
+
+/* ---------- 搜索浮窗术语行（2026-11-30 张老师需求）：名称+定义两行，
+   定义默认单行省略号；点击/Enter 后 .gs_term_open 清空其他项并展开全文 ---------- */
+.gs_b_term {
+  color: #ae81ff; /* Monokai 紫——第五种类型色（玩家蓝/录像绿/帖子黄/比赛粉） */
+  border-color: rgba(174, 129, 255, 0.45);
+}
+.gs_term_body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.gs_def {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #939387;
+}
+.gsearch_row.gs_term_open {
+  cursor: pointer;
+}
+.gsearch_row.gs_term_open .gs_def {
+  white-space: normal; /* 展开态：行高撑开全文展示 */
+  overflow: visible;
+  text-overflow: clip;
+  color: #b1b1a4;
+}

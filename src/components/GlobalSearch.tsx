@@ -47,13 +47,16 @@ type GsResult =
       usex: number;
       atitle: TitlePair;
     }
-  | { type: "tour"; id: number; name: string; start: number; end: number };
+  | { type: "tour"; id: number; name: string; start: number; end: number }
+  /** 术语（2026-11-30 张老师需求）：无跳转，点击/Enter 展开全文 */
+  | { type: "term"; name: string; def: string };
 
 const TYPE_LABELS: Record<GsResult["type"], string> = {
   player: "玩家",
   video: "录像",
   post: "帖子",
   tour: "比赛",
+  term: "术语",
 };
 
 /** 外部打开入口（2026-11-30 张老师需求）：桌面导航搜索图标与移动版菜单项派发，
@@ -89,6 +92,8 @@ function rowHref(r: GsResult): string {
       return `/bbs/${r.id}`;
     case "tour":
       return `/tournaments/${r.id}`;
+    case "term":
+      return "/page/help/word"; // 术语不跳转（走 activateTerm 展开全文），仅兜底
   }
 }
 
@@ -147,6 +152,14 @@ function RowMain({ r }: { r: GsResult }) {
           <span className="gsearch_sub">{tourStatus(r.start, r.end)}</span>
         </>
       );
+    case "term":
+      // 术语：名称 + 定义（默认单行省略号；.gs_term_open 展开为全文，见 CSS）
+      return (
+        <span className="gs_term_body">
+          <span className="gsearch_main">{r.name}</span>
+          <span className="gs_def">{r.def}</span>
+        </span>
+      );
   }
 }
 
@@ -158,6 +171,8 @@ export function GlobalSearch() {
   const [results, setResults] = useState<GsResult[]>([]);
   const [loading, setLoading] = useState(false);
   const [active, setActive] = useState(0);
+  /** 展开状态的术语行下标（2026-11-30 张老师：点击/Enter 术语 → 清空其他项并展开全文） */
+  const [termOpen, setTermOpen] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
 
@@ -196,11 +211,17 @@ export function GlobalSearch() {
   // 打开时锁页面滚动 + 聚焦输入框
   useEffect(() => {
     if (!open) return;
+    // 锁滚防平移补偿：overflow:hidden 会摘掉竖向滚动条，视口内容区瞬间变宽
+    // 15px，整页（含顶栏）向右平移。锁之前先把滚动条宽度补成 body 的
+    // padding-right，内容区宽度不变，页面纹丝不动；关浮层时一并清掉
+    const sbw = window.innerWidth - document.documentElement.clientWidth;
+    document.body.style.paddingRight = sbw > 0 ? `${sbw}px` : "";
     document.body.style.overflow = "hidden";
     // 弹出动画同帧聚焦会偶发失效，下一帧再聚焦
     const raf = requestAnimationFrame(() => inputRef.current?.focus());
     return () => {
       document.body.style.overflow = "";
+      document.body.style.paddingRight = "";
       cancelAnimationFrame(raf);
     };
   }, [open]);
@@ -213,6 +234,7 @@ export function GlobalSearch() {
     setActive(0);
     setLoading(false);
     setMode("all");
+    setTermOpen(null);
   }
 
   // 输入防抖 250ms 查询
@@ -244,10 +266,22 @@ export function GlobalSearch() {
     };
   }, [q, open, mode]);
 
-  // 结果变化重置选中项
-  useEffect(() => setActive(0), [results]);
+  // 结果变化重置选中项与术语展开态
+  useEffect(() => {
+    setActive(0);
+    setTermOpen(null);
+  }, [results]);
 
-  function go(r: GsResult) {
+  /** 术语行激活：清空其他搜索项，展开该行全文（再次激活收起回列表） */
+  function activateTerm(i: number) {
+    setTermOpen((cur) => (cur === i ? null : i));
+  }
+
+  function go(r: GsResult, i: number) {
+    if (r.type === "term") {
+      activateTerm(i);
+      return;
+    }
     close();
     router.push(rowHref(r));
   }
@@ -266,7 +300,7 @@ export function GlobalSearch() {
     } else if (e.key === "Enter") {
       e.preventDefault();
       const r = results[active];
-      if (r) go(r);
+      if (r) go(r, active);
     }
   }
 
@@ -292,7 +326,7 @@ export function GlobalSearch() {
               type="text"
               value={q}
               maxLength={12}
-              placeholder={mode === "user" ? "按ID/姓名搜索玩家" : "搜索玩家、录像、帖子、比赛…"}
+              placeholder={mode === "user" ? "按ID/姓名搜索玩家" : "搜索玩家、录像、帖子、比赛、术语……"}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={onPanelKey}
             />
@@ -306,20 +340,25 @@ export function GlobalSearch() {
         )}
         {results.length > 0 && (
           <ul className="gsearch_list">
-            {results.map((r, i) => (
-              <li
-                key={`${r.type}-${r.id}`}
-                className={`gsearch_row${i === active ? " on" : ""}`}
-                onMouseEnter={() => setActive(i)}
-                onMouseDown={(e) => {
-                  e.preventDefault();
-                  go(r);
-                }}
-              >
-                <span className={`gsearch_badge gs_b_${r.type}`}>{TYPE_LABELS[r.type]}</span>
-                <RowMain r={r} />
-              </li>
-            ))}
+            {/* 术语展开态：清空其他搜索项，只渲染该术语行并展开全文（2026-11-30 张老师） */}
+            {(termOpen != null ? [results[termOpen]] : results).map((r, i) => {
+              const realIdx = termOpen != null ? termOpen : i;
+              const isTerm = r.type === "term";
+              return (
+                <li
+                  key={`${r.type}-${r.type === "term" ? r.name : r.id}`}
+                  className={`gsearch_row${realIdx === active ? " on" : ""}${isTerm && termOpen != null ? " gs_term_open" : ""}`}
+                  onMouseEnter={() => setActive(realIdx)}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    go(r, realIdx);
+                  }}
+                >
+                  <span className={`gsearch_badge gs_b_${r.type}`}>{TYPE_LABELS[r.type]}</span>
+                  <RowMain r={r} />
+                </li>
+              );
+            })}
           </ul>
         )}
         {hasQuery && (
