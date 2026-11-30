@@ -159,11 +159,11 @@ export function WorldMap({
                   {hot.players} <em className="unit">人</em>
                 </b>
               </div>
-              {/* 综合排行指数（2026-11-30 张老师要求恢复显示，以万为单位） */}
+              {/* 综合排行指数（2026-11-30 张老师要求恢复显示，以万为单位，金色渲染） */}
               {pw && (
                 <div className="tp_row">
                   <i>综合指数</i>
-                  <b>
+                  <b className="gold">
                     {pw.num}
                     {pw.wan && (
                       <>
