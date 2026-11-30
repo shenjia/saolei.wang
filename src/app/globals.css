@@ -20250,6 +20250,26 @@ html.op-fakefs #online_play .op_root .live_viewers_badge:not(.live_watchers_badg
 .live_watch.op_root > .live_viewers_badge.lvb {
   width: max-content;
   z-index: 6; /* 压过终局/数据面板（z=5）——面板浮在板块右下，徽标在其上方板块外 */
+  /* 默认隐藏兜底（2026-11-30 张老师截图「标签先出现在页面中部、再掉到底部」）：基础规则
+     right/bottom:10px 在首帧可见＝错误位置闪现；组件 place() 算定坐标后内联写 visible */
+  visibility: hidden;
+}
+/* ① 档「板块外右侧底部」——纯 CSS 相对定位（2026-11-30 同截图根修）：
+   此前组件 JS 写 top/left 快照，板块随后变高（棋盘随玩家级别换尺寸/起播撑开）快照不动
+   → 徽标停在旧高度＝页面中部，直到下一次轮询重渲染才掉到底部；加 ResizeObserver 仍差
+   一帧（实测当帧偏差 −220 可见）。改为相对 .op_root 的底/右缘表达：.box 外底缘恒＝
+   .op_root 底缘 +（padding-bottom 30 + border 1）＝31px；外右缘同理 +31px，再留 10px 间距。
+   板块怎么变都自动贴底贴右——没有「重算」环节就不可能跳。组件只负责判「右侧放得下」
+   后挂 .lvb_side；右侧放不下时组件摘类、改走 ②/③ 档内联定位。
+   ⚠️ 全屏三形态必须摘掉本类（组件 fullscreen 分支 classList.remove）：本规则的 calc
+   bottom/left 会压过全屏 fixed 右下角规则。
+   ⚠️ 特异性：基础规则 `#online_play .live_viewers_badge` 是 (1,1,0)，裸类选择器压不过——
+   必须带 #online_play 前缀抬到 (1,4,0)（站内层叠判例：数到比对手高一级再写） */
+#online_play .live_watch.op_root > .live_viewers_badge.lvb.lvb_side {
+  left: calc(100% + 41px); /* .op_root 右缘 → .box 外右缘 31px + 间距 10px */
+  right: auto;
+  bottom: -31px;            /* .op_root 底缘 → .box 外底缘（徽标底边与板块外底缘对齐） */
+  top: auto;
 }
 .live_watch.op_root > .live_viewers_badge.lvb .lvb_x {
   color: #b1b1a4;
