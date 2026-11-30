@@ -7,7 +7,7 @@
 
 import Link from "next/link";
 import { prisma } from "@/lib/db";
-import { tourStatus, parsePrizePlan } from "@/lib/tournament";
+import { tourStatus, parsePrizePlan, parseScoreConfig } from "@/lib/tournament";
 import { loadPrizeSnapshot, columnTotals, paidTotalOf } from "@/lib/tournament-prize";
 import { AdminCard } from "@/components/admin/Widgets";
 import { PrizeTable, type PrizeUser } from "@/components/admin/PrizeTable";
@@ -54,6 +54,8 @@ export default async function AdminTournamentPrizePage({ params }: { params: Pro
   }
   const ended = isEnded(comp.startTime, comp.endTime);
   const { snap, dirty, aiNote, updateTime } = await loadPrizeSnapshot(id);
+  // 成绩列的格式化数据项（与排行榜详情页同口径：score_config.metric，非法回退 time）
+  const tourMetric = parseScoreConfig(comp.scoreMode, comp.scoreConfig)?.metric ?? "time";
 
   // 名字/头像一次取齐
   const uids = snap.rows.map((r) => r.uid);
@@ -125,6 +127,7 @@ export default async function AdminTournamentPrizePage({ params }: { params: Pro
             tournamentId={id}
             prizeTotal={comp.prizeTotal}
             hasPlan={!!comp.prizePlan.trim()}
+            metric={tourMetric}
             initialColumns={snap.columns}
             initialRows={snap.rows}
             users={userList}

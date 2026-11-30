@@ -2194,7 +2194,11 @@ async function dispatch(
       const row = snap.rows.find((r) => r.uid === uid);
       if (!row) return { ok: false, error: "该选手不在完赛名单中" };
       if (row.paid === paid) return { ok: true, message: "状态未变" };
-      const rows = snap.rows.map((r) => (r.uid === uid ? { ...r, paid } : r));
+      // 发放时刻（Unix 秒）：标记已发放落库；改回未发放清掉（张老师 2026-12-01 加「发放时间」列）
+      const paidAt = now();
+      const rows = snap.rows.map((r) =>
+        r.uid === uid ? { ...r, paid, paidTime: paid ? paidAt : undefined } : r
+      );
       await savePrizeSnapshot(compId, { columns: snap.columns, rows });
       await revalidateTourPrizeCache();
       return { ok: true, message: paid ? "已标记为已发放" : "已标记为未发放" };

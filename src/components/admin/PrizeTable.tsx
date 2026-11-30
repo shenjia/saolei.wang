@@ -15,6 +15,8 @@ import { toast } from "@/components/Toast";
 import { confirmDialog } from "@/components/Confirm";
 import { postOp } from "@/components/admin/AdminAction";
 import { AvatarCell } from "@/components/Cells";
+import { TourCalcTip } from "@/components/tournament/TourCalcTip";
+import { fmtTourScore, type TourMetricKey } from "@/lib/tour-metric";
 
 export interface PrizeUser {
   uid: number;
@@ -34,6 +36,11 @@ export interface PrizeRow {
   rank: number;
   amounts: Record<string, number>;
   paid: boolean;
+  /** 发放时刻（Unix 秒，服务端 setPaid 落库） */
+  paidTime?: number;
+  /** 成绩列（读快照现场附带）：time=score 域总分，calc=计算过程明细 */
+  time?: number;
+  calc?: { lv: string; n: number; real: number; fill: number; floorScore: number }[] | null;
 }
 
 const cellId = (uid: number, key: string) => `${uid}:${key}`;
@@ -43,10 +50,18 @@ function fmtAmt(v: number): string {
   return Number.isInteger(v) ? String(v) : v.toFixed(2);
 }
 
+/** 发放时刻显示：Unix 秒 → 北京时间 "YYYY-MM-DD HH:mm"（同清单页口径，UTC+8 固定偏移） */
+function fmtPaidTime(sec: number): string {
+  const d = new Date((sec + 8 * 3600) * 1000);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
+}
+
 export function PrizeTable({
   tournamentId,
   prizeTotal,
   hasPlan,
+  metric,
   initialColumns,
   initialRows,
   users,
@@ -54,6 +69,8 @@ export function PrizeTable({
   tournamentId: number;
   prizeTotal: number;
   hasPlan: boolean;
+  /** 成绩列的格式化数据项（与排行榜同口径） */
+  metric: TourMetricKey;
   initialColumns: PrizeColumn[];
   initialRows: PrizeRow[];
   users: PrizeUser[];
@@ -234,7 +251,10 @@ export function PrizeTable({
       });
       if (!ok) return;
     }
-    setRows((rs) => rs.map((r) => (r.uid === uid ? { ...r, paid: next } : r)));
+    // 乐观更新：发放时刻用本机时间先显示（服务端落库为真值，失败回滚）
+    setRows((rs) =>
+      rs.map((r) => (r.uid === uid ? { ...r, paid: next, paidTime: next ? Math.floor(Date.now() / 1000) : undefined } : r))
+    );
     const res = await postOp("tournament.prize.setPaid", { id: tournamentId, uid, paid: next });
     if (!res.ok) {
       toast(res.error ?? "操作失败", "error");
@@ -385,6 +405,7 @@ export function PrizeTable({
             <tr>
               <th className="c">名次</th>
               <th>选手</th>
+              <th className="num">成绩</th>
               {columns.map((c) => (
                 <th key={c.key} className="num prize_col">
                   <span className="prize_colname">
@@ -405,6 +426,7 @@ export function PrizeTable({
               ))}
               <th className="num">总计</th>
               <th className="c">状态</th>
+              <th className="c">发放时间</th>
             </tr>
           </thead>
           <tbody>
@@ -416,6 +438,13 @@ export function PrizeTable({
                   <td className="c sub">{r.rank}</td>
                   <td className="player">
                     <AvatarCell id={r.uid} name={u?.name ?? `UID ${r.uid}`} englishName={u?.englishName ?? ""} sex={u?.sex ?? 1} gender="small" />
+                  </td>
+                  {/* 成绩列（2026-12-01 张老师加）：与排行榜同源总分，hover 出同款计算过程气泡 */}
+                  <td className="num comp_score_tip" style={{ position: "relative" }}>
+                    {(r.time ?? 0) > 0 ? fmtTourScore(metric, r.time!) : "—"}
+                    {r.time && r.calc && r.calc.length > 0 && (
+                      <TourCalcTip calc={r.calc} metric={metric} score={r.time} />
+                    )}
                   </td>
                   {columns.map((c) => {
                     const isEditing = editing?.uid === r.uid && editing.key === c.key;
@@ -474,6 +503,7 @@ export function PrizeTable({
                       <span className="prize_label">{r.paid ? "已发放" : "未发放"}</span>
                     </button>
                   </td>
+                  <td className="c sub">{r.paidTime ? fmtPaidTime(r.paidTime) : "—"}</td>
                 </tr>
               );
             })}
@@ -481,6 +511,7 @@ export function PrizeTable({
           <tfoot>
             <tr className="prize_foot">
               <td className="c">合计</td>
+              <td />
               <td />
               {columns.map((c) => (
                 <td key={c.key} className="num">
@@ -493,6 +524,7 @@ export function PrizeTable({
               <td className="c sub">
                 {viewRows.filter((r) => r.paid).length}/{viewRows.length}
               </td>
+              <td />
             </tr>
           </tfoot>
         </table>

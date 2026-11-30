@@ -18682,6 +18682,19 @@ body #header .nav li a.has_nav_bubble {
 .comp_calc_exp { color: #fdc61a; }
 .comp_calc_total { color: #b1b1a4; margin-top: 4px; padding-top: 4px; border-top: 1px solid #49483e; }
 
+/* 奖金管理页成绩气泡（2026-12-01 张老师加「成绩」列）：表格在 .admin_scroll
+   （overflow 裁剪容器）内，气泡沿用朝上弹会被容器上沿裁掉各级别行——
+   改为锚点下方弹出、箭头朝上（其余样式沿用 .comp_calc 原块） */
+.prize_table .comp_score_tip .comp_calc {
+  bottom: auto;
+  top: calc(100% + 8px);
+}
+.prize_table .comp_score_tip .comp_calc::before {
+  top: auto; bottom: 100%; margin-top: 0; margin-bottom: -5px;
+  border-top-color: transparent;
+  border-bottom-color: #49483e;
+}
+
 /* 后台录像管理「比赛」列挂接控件 */
 .comp_attach_on { display: inline-flex; align-items: center; gap: 6px; }
 .comp_attach_pick { display: inline-flex; flex-direction: column; gap: 4px; align-items: stretch; }

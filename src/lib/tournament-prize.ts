@@ -49,6 +49,12 @@ export interface PrizeRow {
   /** 各列金额（元）；缺键视为 0 */
   amounts: Record<string, number>;
   paid: boolean;
+  /** 发放时刻（Unix 秒）——标记已发放时落库；改回未发放清掉（张老师 2026-12-01 加「发放时间」列） */
+  paidTime?: number;
+  /** ---- 以下两个为**读快照时现场附带、不落库**（savePrizeSnapshot 剥掉）----
+   *  time=总成绩（score 域，getTourRanking 同源同值）；calc=计算过程明细（hover 气泡） */
+  time?: number;
+  calc?: { lv: string; n: number; real: number; fill: number; floorScore: number }[] | null;
 }
 
 /** 一次完整快照（落库整份 JSON） */
@@ -142,7 +148,16 @@ export function normalizeRows(input: unknown, columns: PrizeColumn[]): PrizeRow[
       if (!isValidPrizeAmount(v)) return null;
       amounts[k] = rowTotal_amount(v);
     }
-    rows.push({ uid, rank, amounts, paid: row.paid === true });
+    rows.push({
+      uid,
+      rank,
+      amounts,
+      paid: row.paid === true,
+      // 发放时刻只在已发放时保留（改回未发放的行即使 JSON 里残留也清掉）
+      ...(row.paid === true && typeof row.paidTime === "number" && Number.isInteger(row.paidTime) && row.paidTime > 0
+        ? { paidTime: row.paidTime }
+        : {}),
+    });
   }
   return rows;
 }
@@ -175,14 +190,16 @@ export function paidTotalOf(snap: PrizeSnapshot): number {
 
 // ---------- 名单与名次（与排行榜/完赛名单同源） ----------
 
-/** 已完赛选手的 uid + 名次（名次＝排行榜序号，与 getTourRanking 同源；只保留完赛者） */
-export async function loadFinisherRanks(compId: number): Promise<{ uid: number; rank: number }[]> {
+/** 已完赛选手的 uid + 名次 + 成绩（名次/成绩＝排行榜序号与总分，与 getTourRanking 同源；只保留完赛者） */
+export async function loadFinisherRanks(compId: number): Promise<{ uid: number; rank: number; time: number; calc: PrizeRow["calc"] }[]> {
   const [ranked, finisherMap] = await Promise.all([
     getTourRanking(compId, null),
     getTourFinishersBulk([compId]),
   ]);
   const finishers = new Set(finisherMap.get(compId) ?? []);
-  return ranked.filter((r) => finishers.has(r.uid)).map((r) => ({ uid: r.uid, rank: r.rank }));
+  return ranked
+    .filter((r) => finishers.has(r.uid))
+    .map((r) => ({ uid: r.uid, rank: r.rank, time: r.time, calc: r.calc }));
 }
 
 /** 读快照：无行时列回默认、行按当前完赛名单与名次初始化（金额全 0、未发放）。
@@ -199,14 +216,23 @@ export async function loadPrizeSnapshot(compId: number): Promise<{
   const prevRows = row ? normalizeRows(row.rows, columns) ?? [] : [];
   const ranks = await loadFinisherRanks(compId);
   const prev = new Map(prevRows.map((r) => [r.uid, r]));
-  const rows: PrizeRow[] = ranks.map(({ uid, rank }) => {
+  const rankBy = new Map(ranks.map((r) => [r.uid, r]));
+  const rows: PrizeRow[] = ranks.map(({ uid, rank, time, calc }) => {
     const old = prev.get(uid);
     if (old) {
       const amounts: Record<string, number> = {};
       for (const c of columns) amounts[c.key] = old.amounts[c.key] ?? 0;
-      return { uid, rank, amounts, paid: old.paid };
+      return {
+        uid,
+        rank,
+        amounts,
+        paid: old.paid,
+        ...(old.paidTime !== undefined ? { paidTime: old.paidTime } : {}),
+        time,
+        calc,
+      };
     }
-    return { uid, rank, amounts: Object.fromEntries(columns.map((c) => [c.key, 0])), paid: false };
+    return { uid, rank, amounts: Object.fromEntries(columns.map((c) => [c.key, 0])), paid: false, time, calc };
   });
   const snap = { columns, rows };
   const dirty =
@@ -226,9 +252,17 @@ export async function savePrizeSnapshot(
   aiNote?: string
 ): Promise<void> {
   // Prisma Json 字段要 InputJsonValue：接口类型数组不能直接赋，cast 一次（运行时就是普通 JSON）
+  // 落库前剥掉读快照现场附带的 time/calc（不落库，每次读都重算）
+  const plainRows = snap.rows.map((r) => ({
+    uid: r.uid,
+    rank: r.rank,
+    amounts: r.amounts,
+    paid: r.paid,
+    ...(r.paidTime !== undefined ? { paidTime: r.paidTime } : {}),
+  }));
   const data = {
     columns: snap.columns as unknown as Prisma.InputJsonValue,
-    rows: snap.rows as unknown as Prisma.InputJsonValue,
+    rows: plainRows as unknown as Prisma.InputJsonValue,
     ...(aiNote !== undefined ? { aiNote } : {}),
     updateTime: BigInt(Math.floor(Date.now() / 1000)),
   };
