@@ -53,7 +53,7 @@ import {
 } from "@/lib/videoscore";
 import { sfxPrefetch } from "@/lib/sfx";
 import { toastLoading, toastLoadingDone } from "@/components/Toast";
-import { LEVEL_NAMES, MIN_3BV_FOR_3BVS, type VideoLevel } from "@/lib/config";
+import { BOARD_SIZE, LEVEL_NAMES, MIN_3BV_FOR_3BVS, type VideoLevel } from "@/lib/config";
 import { LiveGateAction } from "./LiveGateAction";
 import { LiveFollowPrompt } from "./LiveFollowPrompt";
 
@@ -358,8 +358,12 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   const [nextRep, setNextRep] = useState<FeedRep | null>(null);
   /* 当前决策里被跳过的局（与选中的同批候选——起播时一并标已播，跳播语义） */
   const [skipped, setSkipped] = useState<string[]>([]);
-  /* 棋盘级别：起播时随录像切换（等待/空闲保持上一局级别，不回默认） */
-  const [level, setLevel] = useState<VideoLevel>("beg");
+  /* 棋盘级别：起播时随录像切换（等待/空闲保持上一局级别，不回默认）。
+     初值（2026-11-30 张老师报「提示玩家在练习高级，为何显示的是初级地图」）：取
+     SSR 带出的玩家当前所练级别——此前写死 "beg"，观众刚进页、玩家当前局尚未封口
+     （没有可播 rep）时 playNext 从不执行，空白棋盘恒画初级盘，直到第一局封口
+     起播才跳成正确尺寸。null（离线/无 state）退回 "beg" */
+  const [level, setLevel] = useState<VideoLevel>(initialLevel ?? "beg");
   const [stats, setStats] = useState<ReplayStats | null>(null);
   const [countdown, setCountdown] = useState<number | null>(null); // null=不倒计时（hover 或无下一局）
   const [settings, setSettings] = useState<LiveSettings | null>(null);
@@ -928,8 +932,16 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     if (countdownTimerRef.current !== null) clearInterval(countdownTimerRef.current);
   }, [stopEngine]);
 
-  /* 级别状态（起播时随录像切换，见 playNext）：驱动棋盘尺寸/级别切换 */
-  const dim = level === "exp" ? { x: 30, y: 16 } : level === "int" ? { x: 16, y: 16 } : { x: 8, y: 8 };
+  /* 级别状态（起播时随录像切换，见 playNext）：驱动棋盘尺寸/级别切换。
+     空白棋盘跟随玩家当前所练级别（2026-11-30 张老师报）：引擎不在（从未起播 /
+     已 stopEngine 定格）且玩家此刻所练级别已知时，空白盘按它画——玩家切级别后
+     新局还没封口，标题已显示新级别，棋盘不应还停在上一级别尺寸。
+     ⚠️ 只在 engineRef 为空时生效：引擎在播时 tbody 行列必须与 runReplay 起播
+     时的 rows/cols 一致，中途改 Board 尺寸会让引擎的 cellTd 索引越界 */
+  useEffect(() => {
+    if (hostLevel && !engineRef.current) setLevel(hostLevel);
+  }, [hostLevel]);
+  const dim = BOARD_SIZE[level] ?? BOARD_SIZE.beg;
   const seed = "b".repeat(dim.x * dim.y);
 
   useEffect(() => {
