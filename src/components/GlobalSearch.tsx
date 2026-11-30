@@ -284,19 +284,22 @@ export function GlobalSearch() {
               <path d="M21 21l-4.35-4.35" />
             </svg>
           </span>
-          <input
-            ref={inputRef}
-            className="gsearch_input"
-            type="text"
-            value={q}
-            maxLength={12}
-            placeholder={mode === "user" ? "按ID/姓名搜索玩家" : "搜索玩家、录像、帖子、比赛…"}
-            onChange={(e) => setQ(e.target.value)}
-            onKeyDown={onPanelKey}
-          />
+          {/* 输入框外层相对容器：Esc 提示绝对定位贴输入框内部右侧，不占 flex 空间 */}
+          <div className="gsearch_field">
+            <input
+              ref={inputRef}
+              className="gsearch_input"
+              type="text"
+              value={q}
+              maxLength={12}
+              placeholder={mode === "user" ? "按ID/姓名搜索玩家" : "搜索玩家、录像、帖子、比赛…"}
+              onChange={(e) => setQ(e.target.value)}
+              onKeyDown={onPanelKey}
+            />
+            {/* 恒显 Esc 提示（2026-11-30 张老师需求）：深灰，与 placeholder 同灰阶 */}
+            <span className="gsearch_esc">按Esc关闭</span>
+          </div>
           {loading && <span className="gsearch_loading">搜索中…</span>}
-          {/* 输入框右侧恒显 Esc 提示（2026-11-30 张老师需求）：深灰，与 placeholder 同灰阶 */}
-          <span className="gsearch_esc">按Esc关闭</span>
         </div>
         {hasQuery && !loading && results.length === 0 && (
           <div className="gsearch_empty">无匹配结果</div>

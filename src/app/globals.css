@@ -20966,9 +20966,18 @@ html.op-fakefs #online_play .op_root .owb_fs,
   align-items: center;
   color: #a6a699; /* 放大加亮：20px SVG 放大镜（2026-11-30 二轮张老师要求图标大些） */
 }
+/* 输入框外层相对定位容器：Esc 提示绝对定位在输入框内部右侧（不占 flex 空间，
+   输入框不被压缩——2026-11-30 张老师：提示要在输入框里面） */
+.gsearch_field {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
 .gsearch_input {
   flex: 1;
   min-width: 0;
+  padding-right: 72px; /* 给内部右侧「按Esc关闭」预留空间，长文字不与其重叠 */
   background: transparent;
   border: none;
   outline: none;
@@ -20984,9 +20993,13 @@ html.op-fakefs #online_play .op_root .owb_fs,
   color: #75715e;
 }
 .gsearch_esc {
-  flex: none;
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-50%);
   font-size: 12px;
   color: #75715e; /* 深灰（与 placeholder 同灰阶，2026-11-30 张老师需求） */
+  pointer-events: none; /* 纯提示，不挡输入框点击 */
 }
 .gsearch_list {
   list-style: none;
