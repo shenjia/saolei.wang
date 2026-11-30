@@ -6332,6 +6332,10 @@ body #page.two_columns {
 .wm_tip .tp_row em {
   font-size: 13px;
 }
+/* 综合排行指数数字加大一号（2026-11-30 张老师要求，仅世界榜气泡） */
+.wm_tip .tp_row b.gold {
+  font-size: 17px;
+}
 
 @media (max-width: 768px) {
   /* 小屏地图整体缩小：省份名称标签会糊成一团，直接隐去只留悬停气泡（触屏点击即跳转） */

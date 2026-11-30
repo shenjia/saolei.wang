@@ -111,13 +111,13 @@ export const getWorldTop100 = unstable_cache(fetchWorldTop, ["world-top100-v5"],
 // ==================== 世界地图 · 全量榜单按国籍聚合（2026-10-15 张老师需求） ====================
 // 地图悬停气泡需要「该国参与排行玩家人数 + 领军人物」——原站 ajax 可分页翻全量
 // （100/页，2026-11-30 实测 4420 名 / 83 国），与地区榜同思路按国籍聚合。
-// 指数口径（2026-11-30 张老师三改）：**只取每国排名前 30 的选手**，
-//   power = Σ（世界总人数 − 个人世界名次）。
+// 指数口径（2026-11-30 张老师两改）：**只取该国进入世界 TOP1000 的选手**，
+//   power = Σ（世界总人数 − 个人世界名次）（仅计 rank ≤ 1000 的行）。
 //   原口径（全员求和）下美国靠 1290 人的尾部堆量稳居第 1，而 TOP100 里美国仅
 //   1 人、中国 74 人——张老师认为不能反映实力；先改只计 TOP100，因无人进
-//   TOP100 的国家大面积零分没排名放宽到 TOP1000，最终定为每国前 30 名。
+//   TOP100 的国家大面积零分没排名放宽到 TOP1000（其间曾试每国前 30，回滚）。
 // 抓取策略（张老师定「一天一次」）：缓存 1 天；冷缓存重建时 3 并发拉全部分页
-//   （人数统计仍需全量；指数只用每国前 30 名部分）。
+//   （人数统计仍需全量；power 只用其中 TOP1000 部分）。
 // 中国口径：chinese-taipei 旗帜并入 CHN（我国标准口径，地图不单列台湾）。
 
 /** 国旗 slug → ISO A3（world-map-geo.ts 的国家以 ISO A3 为 key） */
@@ -157,7 +157,7 @@ export interface WorldCountryDatum {
   rank: number;
   /** 参与排行玩家人数（全量） */
   players: number;
-  /** 综合排行指数：仅计每国前 30 名选手，Σ（世界总人数 − 个人名次） */
+  /** 综合排行指数：仅计该国 TOP1000 选手，Σ（世界总人数 − 个人名次） */
   power: number;
   /** 领军人物姓名 */
   bestName: string;
@@ -175,10 +175,10 @@ export interface WorldCountryStats {
 }
 
 const FULL_PAGE = "https://minesweepergame.com/common/ajax/ajax-ranking-world.php?rid=1&start=%d&sort=0";
-// 综合排行指数只计每国排名前 N 的选手（2026-11-30 张老师三改定 N=30：先定只计
-// TOP100 → 放宽 TOP1000 → 再改每国前 30 名）。全榜行按世界名次升序流过 absorb，
-// 每国最先流过的 N 行即该国前 N 名（行序保证，无需排序）。
-const POWER_TOP_N = 30;
+// 综合排行指数只计该国进入世界前 N 名的选手（2026-11-30 张老师两改定 N=1000：
+// 原全员求和下美国靠尾部堆量居首 → 先定只计 TOP100 → 因无人进 TOP100 的国家
+// 大面积零分没排名放宽到 TOP1000；其间曾试每国前 30，四强差距过小，回滚 TOP1000）
+const POWER_TOP_LIMIT = 1000;
 // 气泡「TOP100人数」的统计线（2026-11-30 张老师定：进世界前 100 的人数，与指数线不同）
 const TOP100_COUNT_LIMIT = 100;
 // 并发 3（源站对 5 并发会出现 >8s 的 TTFB 超时）、单页超时 15s、失败重试 1 次
@@ -257,7 +257,7 @@ async function probeWorldTotal(): Promise<number | null> {
 
 /** 全量国家统计：先探边定全榜总量，再 3 并发拉全部分页；聚合时同步记录每国
     名次最靠前的行（领军人物姓名/总成绩直接可用）。
-    指数口径（2026-11-30 张老师三改定）：仅计每国前 30 名选手，
+    指数口径（2026-11-30 张老师两改定）：仅计该国 TOP1000 选手，
     Power = Σ（全榜总人数 − 个人世界名次） */
 async function fetchWorldCountryStats(): Promise<WorldCountryStats | null> {
   try {
@@ -268,27 +268,24 @@ async function fetchWorldCountryStats(): Promise<WorldCountryStats | null> {
       console.error(`[worldtop] 探边异常: total=${total}, 首页行数=${first.rows.length}`);
       return null; // 探边失败/单页榜：降级
     }
-    const acc = new Map<string, { players: number; power: number; n: number; top100: number; best: WorldRow }>();
+    const acc = new Map<string, { players: number; power: number; top100: number; best: WorldRow }>();
     const absorb = (rows: WorldRow[]) => {
       for (const r of rows) {
         const iso = FLAG_ISO[r.flag];
         if (!iso) continue; // 未知旗帜：不入聚合（几何图上也无对应国家）
-        // 指数只计每国前 30 名（行按世界名次升序流过，n 计满即止）；TOP100 人数独立计数；人数仍计全量
+        // 指数只计 TOP1000 选手（2026-11-30 张老师两改定）；TOP100 人数独立计数；人数仍计全量
+        const inTop = r.rank <= POWER_TOP_LIMIT;
         const inTop100 = r.rank <= TOP100_COUNT_LIMIT;
         const cur = acc.get(iso);
         if (cur) {
           cur.players += 1;
-          if (cur.n < POWER_TOP_N) {
-            cur.power += total - r.rank;
-            cur.n += 1;
-          }
+          if (inTop) cur.power += total - r.rank;
           if (inTop100) cur.top100 += 1;
           if (r.rank < cur.best.rank) cur.best = r;
         } else {
           acc.set(iso, {
             players: 1,
-            power: total - r.rank,
-            n: 1,
+            power: inTop ? total - r.rank : 0,
             top100: inTop100 ? 1 : 0,
             best: r,
           });
@@ -355,8 +352,11 @@ async function fetchWorldCountryStats(): Promise<WorldCountryStats | null> {
     当天二改）——升键再次强制重建；v8 首次重建恰逢常量编辑中间态（POWER_TOP_LIMIT
     未定义 ReferenceError）把 null 缓存了一天，升 v9 立即重建；
     v10: 聚合新增每国 top100 人数（气泡「TOP100人数」行）——数据形状变更升键重建；
-    v11: 指数口径三改为每国前 30 名选手（POWER_TOP_N=30，行升序流过计满即止）——升键重建 */
-export const getWorldCountryStats = unstable_cache(fetchWorldCountryStats, ["world-country-stats-v11"], {
+    v11: 指数口径三改为每国前 30 名选手——四强差距过小（中美俄德 12~13 万胶着），
+    张老师「感觉不好」回滚；
+    v12: 回滚到 TOP1000 口径（样式改动保留）——v12 首次重建又撞上编辑中间态
+    （POWER_TOP_LIMIT 未定义）把 null 缓存一天，升 v13 立即重建 */
+export const getWorldCountryStats = unstable_cache(fetchWorldCountryStats, ["world-country-stats-v13"], {
   revalidate: 86400,
   tags: ["world-country-stats"],
 });
