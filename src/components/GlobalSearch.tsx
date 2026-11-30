@@ -295,6 +295,8 @@ export function GlobalSearch() {
             onKeyDown={onPanelKey}
           />
           {loading && <span className="gsearch_loading">搜索中…</span>}
+          {/* 输入框右侧恒显 Esc 提示（2026-11-30 张老师需求）：深灰，与 placeholder 同灰阶 */}
+          <span className="gsearch_esc">按Esc关闭</span>
         </div>
         {hasQuery && !loading && results.length === 0 && (
           <div className="gsearch_empty">无匹配结果</div>

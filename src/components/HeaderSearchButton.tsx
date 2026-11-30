@@ -23,7 +23,7 @@ export function HeaderSearchButton() {
           <path d="M17 17l-4.1-4.1" />
         </svg>
       </button>
-      <span className="gs_nav_tip" role="tooltip">
+      <span className="nav_bubble" role="tooltip">
         按 / 全局搜索，按 # 搜索玩家
       </span>
     </span>
