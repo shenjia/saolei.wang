@@ -1048,8 +1048,9 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
 
   /* 旁观活跃值采集（2026-11-30 张老师定：旁观也和看录像一样记活跃值，但**需要去重**——
      同时开 3 个直播一分钟也只记 1 点；自己旁观自己不计）。
-     口径：**玩家在练习中**（live && !stopped && !denied——有得看）且页面前台可见并有焦点
-     （visible && hasFocus()，被别的窗口盖住不算观看——与「正在练习」通知同口径）。
+     口径：**玩家在练习中**（live && !stopped && !denied——有得看）且页面在屏幕上可见
+     （visibilityState==="visible"，**不要求焦点**——2026-11-30 13:25 张老师定：小号浏览器放另一块
+     屏幕上旁观、焦点在主屏别的窗口，页面完全可见就该计；此前要求 hasFocus 把这种整段排除了）。
      ⚠️ 12:59 张老师报「小号旁观几分钟无『已观看x分钟』」根因＝首版只认「引擎在播」：
      旁观的真实形态是「盯『对局中 xx%』等玩家打完 + 偶尔回放封口局」，回放只是局间片段，
      玩家一局几分钟里观众端引擎几乎不播（实测 70s 内 playing 占比 0）——按「引擎在播」
@@ -1106,9 +1107,14 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         .then((j: { capped?: boolean }) => { if (j?.capped) setCapReached(true); })
         .catch(() => { /* 统计埋点尽力而为 */ });
     };
-    /* 前台判定（与「正在练习」通知三件统一口径）：visible && document.hasFocus()。
-       每秒 tick 实时判，被别的窗口盖住/切后台/玩家停止离线被拒的那几秒不计入 accMs */
-    const isFront = () => document.visibilityState === "visible" && document.hasFocus();
+    /* 前台判定（2026-11-30 13:25 张老师定「判断页面在屏幕上可见，不一定要焦点」）：
+       只看 visibilityState——标签页在前台且窗口未最小化即算可见。此前还要求 hasFocus()，
+       把「小号浏览器放另一块屏幕上旁观、焦点在主屏别的窗口」整段排除掉了（张老师实测
+       几分钟不累计）。⚠️ 代价：浏览器不检测遮挡，同屏被别的窗口完全盖住仍可能 visible——
+       用多屏可见换来的，张老师拍板。每秒 tick 实时判，切后台/最小化/玩家停止离线被拒
+       的那几秒不计入 accMs。⚠️ 与「正在练习」通知（visible && hasFocus）口径**有意不同**，
+       别为了「统一」改回去 */
+    const isFront = () => document.visibilityState === "visible";
     const tick = () => {
       const now = Date.now();
       const dt = lastTs ? Math.min(now - lastTs, 1500) : 0; // 单次 tick 最多记 1.5s（休眠唤醒防跳变）
