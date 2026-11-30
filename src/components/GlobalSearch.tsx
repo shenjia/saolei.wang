@@ -15,6 +15,11 @@
 // · 底部操作提示只在输入了内容开始搜索后显示（2026-11-30 二轮）
 // · # 玩家搜索无结果 → 「没有找到符合条件的玩家，试试全局搜索？」（金色可点，
 //   点击切回全量模式用相同关键字重查，2026-11-30 张老师需求）
+// · 登录闸（2026-12-01 张老师需求）：仅登录可用——未登录时按 / 或 #、点导航搜索
+//   图标/移动菜单项，一律转弹全局登录浮窗（派发 app:login，LoginModal 未登录时
+//   恒挂根布局，与感言赞/踩、比赛报名同口径）；loggedIn 由根布局 RSC 传入，
+//   登录成功 LoginModal router.refresh() 后自动翻转为 true。浮窗打开后服务端
+//   401（会话过期等）兜底同样转弹登录浮窗
 // · 样式复用登录浮窗的暗玻璃语言（Monokai 色 #272822/#49483e/#f8f8f2）
 
 import { useEffect, useRef, useState } from "react";
@@ -168,7 +173,7 @@ function RowMain({ r }: { r: GsResult }) {
   }
 }
 
-export function GlobalSearch() {
+export function GlobalSearch({ loggedIn }: { loggedIn: boolean }) {
   const [open, setOpen] = useState(false);
   /** all=全量（/ 键）；user=只搜玩家（# 键，API scope=user） */
   const [mode, setMode] = useState<"all" | "user">("all");
@@ -181,7 +186,8 @@ export function GlobalSearch() {
   const inputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
 
-  // 全站监听 / 与 #：焦点不在输入类元素时按下才弹出（输入框里打 / 或 # 是正常输入）
+  // 全站监听 / 与 #：焦点不在输入类元素时按下才弹出（输入框里打 / 或 # 是正常输入）。
+  // 登录闸（2026-12-01 张老师需求）：未登录一律转弹登录浮窗，不打搜索接口
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
       if ((e.key !== "/" && e.key !== "#") || e.ctrlKey || e.metaKey || e.altKey || e.isComposing)
@@ -195,23 +201,32 @@ export function GlobalSearch() {
       )
         return;
       e.preventDefault();
+      if (!loggedIn) {
+        window.dispatchEvent(new CustomEvent("app:login"));
+        return;
+      }
       setMode(e.key === "#" ? "user" : "all");
       setOpen(true);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [loggedIn]);
 
-  // 导航图标/移动菜单点击打开（HeaderSearchButton / MobileNav 派发 openGlobalSearch）
+  // 导航图标/移动菜单点击打开（HeaderSearchButton / MobileNav 派发 openGlobalSearch）。
+  // 未登录同样转弹登录浮窗
   useEffect(() => {
     function onOpen(e: Event) {
+      if (!loggedIn) {
+        window.dispatchEvent(new CustomEvent("app:login"));
+        return;
+      }
       const m = (e as CustomEvent<{ mode?: "all" | "user" }>).detail?.mode;
       setMode(m === "user" ? "user" : "all");
       setOpen(true);
     }
     window.addEventListener("gsearch:open", onOpen);
     return () => window.removeEventListener("gsearch:open", onOpen);
-  }, []);
+  }, [loggedIn]);
 
   // 打开时锁页面滚动 + 聚焦输入框
   useEffect(() => {
@@ -270,8 +285,17 @@ export function GlobalSearch() {
     const timer = setTimeout(() => {
       const scope = mode === "user" ? "&scope=user" : "";
       fetch(`/api/global-search?q=${encodeURIComponent(kw)}${scope}`, { signal: ctl.signal })
-        .then((res) => res.json())
+        .then((res) => {
+          // 服务端 401（未登录兜底/会话过期）：关浮窗转弹登录浮窗（2026-12-01 登录闸）
+          if (res.status === 401) {
+            close();
+            window.dispatchEvent(new CustomEvent("app:login"));
+            return null;
+          }
+          return res.json();
+        })
         .then((data) => {
+          if (!data) return;
           setResults((data.results ?? []) as GsResult[]);
           setLoading(false);
         })

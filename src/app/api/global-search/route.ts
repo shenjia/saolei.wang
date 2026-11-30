@@ -12,6 +12,10 @@
 //   玩家=当前军衔（user_scores.exp_time 实时评定）；录像/帖子=行内 exp_time/ranked
 //   快照评定（2026-10-17 快照制；录像另按 promotedExpTime 与本盘高级成绩取优，
 //   与录像列表行内军衔同口径）。称号对 {m,c} 由前端 TitleBadge 按观看者体系渲染
+// · 登录闸（2026-12-01 张老师需求）：仅登录可用——未登录一律 401，前端收到后
+//   弹全局登录浮窗（GlobalSearch 打开闸口也按登录态直接转弹，不打本接口）
+// · 全局缓存（2026-12-01 张老师需求：防刷）：进程内 Map 按 scope+关键词 缓存 60s，
+//   全站用户共享同一份结果——同一关键词刷多少次都只打一次库；容量超限粗暴清空
 // · 玩家复用 searchUsers：封禁账号（status!=0）不出现在推荐里
 // · 录像同 /api/video/lookup 口径：status=0（屏蔽）视同不存在——屏蔽录像
 //   在列表与详情页均不可见，全局搜索不应成为泄露入口
@@ -20,6 +24,7 @@
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { getSession } from "@/lib/auth";
 import { searchUsers, usersByIds } from "@/lib/queries";
 import { parseVideoTimeWindow } from "@/lib/config";
 import { promotedExpTime } from "@/lib/assess";
@@ -33,7 +38,35 @@ function playerTitle(expTime: number, sex: number, kingTh: number): TitlePair {
   return dualTitle(0, expTime, true, sex, kingTh);
 }
 
+// ---------- 全局缓存（2026-12-01 张老师需求：防刷） ----------
+// 进程内 Map，全站用户共享；同一 scope+关键词 60s 内重复查询直接回缓存，
+// 不打库。防刷本质：把「无限次查询」压成「每词每分钟 1 次查询」。
+// 容量超限粗暴清空即可（与 auth.ts banProbeCache 同风格，误清只是多一次查库）。
+const SEARCH_CACHE_TTL_MS = 60_000;
+const SEARCH_CACHE_MAX = 5000;
+const searchCache = new Map<string, { at: number; data: { results: unknown[] } }>();
+
+function searchCacheGet(key: string): { results: unknown[] } | undefined {
+  const hit = searchCache.get(key);
+  if (!hit) return undefined;
+  if (Date.now() - hit.at > SEARCH_CACHE_TTL_MS) {
+    searchCache.delete(key);
+    return undefined;
+  }
+  return hit.data;
+}
+
+function searchCacheSet(key: string, data: { results: unknown[] }): void {
+  if (searchCache.size >= SEARCH_CACHE_MAX) searchCache.clear();
+  searchCache.set(key, { at: Date.now(), data });
+}
+
 export async function GET(req: Request) {
+  // 登录闸（2026-12-01 张老师需求）：未登录一律 401，前端转弹登录浮窗
+  const session = await getSession();
+  if (!session) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
   const url = new URL(req.url);
   const q = (url.searchParams.get("q") ?? "").trim().slice(0, 12);
   // scope=user：只搜玩家（2026-11-30 二轮 # 键入口）。searchUsers 同时覆盖
@@ -41,6 +74,17 @@ export async function GET(req: Request) {
   const userOnly = url.searchParams.get("scope") === "user";
   if (!q) return NextResponse.json({ results: [] });
 
+  // 全局缓存：命中直接回（60s 窗口内同词全站共享一份结果）
+  const cacheKey = `${userOnly ? "u" : "a"}:${q}`;
+  const cached = searchCacheGet(cacheKey);
+  if (cached) return NextResponse.json(cached);
+
+  const data = await search(q, userOnly);
+  searchCacheSet(cacheKey, data);
+  return NextResponse.json(data);
+}
+
+async function search(q: string, userOnly: boolean): Promise<{ results: unknown[] }> {
   if (userOnly) {
     // 只搜玩家＝恒「单一类型命中」，pagesize 直接 10（2026-11-30 张老师定）
     const players = await searchUsers(q, 10);
@@ -52,7 +96,7 @@ export async function GET(req: Request) {
         })
       : [];
     const pExp = new Map(pScores.map((s) => [Number(s.id), s.expTime ?? 0]));
-    return NextResponse.json({
+    return {
       results: players.map((p) => ({
         type: "player",
         id: p.id,
@@ -61,7 +105,7 @@ export async function GET(req: Request) {
         sex: p.sex,
         title: playerTitle(pExp.get(p.id) ?? 0, p.sex, kingTh),
       })),
-    });
+    };
   }
 
   // ---- 纯数字：用户 ID + 录像 ID 精确匹配（玩家永远在前） ----
@@ -134,7 +178,7 @@ export async function GET(req: Request) {
         ),
       });
     }
-    return NextResponse.json({ results });
+    return { results };
   }
 
   // ---- 带小数点的数字：按时间成绩搜录像（2026-11-30 张老师需求）----
@@ -173,7 +217,7 @@ export async function GET(req: Request) {
         win[1]
       );
       const kingTh = await getThunderKingThreshold();
-      return NextResponse.json({
+      return {
         results: rows.map((v) => ({
           type: "video",
           id: Number(v.id),
@@ -192,7 +236,7 @@ export async function GET(req: Request) {
             kingTh
           ),
         })),
-      });
+      };
     }
   }
 
@@ -238,7 +282,7 @@ export async function GET(req: Request) {
   const authorIds = [...new Set(postPage.map((p) => Number(p.user)))];
   const authors = await usersByIds(authorIds);
 
-  return NextResponse.json({
+  return {
     results: [
       ...pPage.map((p) => ({
         type: "player",
@@ -282,5 +326,5 @@ export async function GET(req: Request) {
         };
       }),
     ],
-  });
+  };
 }

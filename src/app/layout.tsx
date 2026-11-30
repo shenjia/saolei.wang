@@ -267,8 +267,10 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         {!session && <BotChallengeGate />}
         <ToastHost />
         {/* 全局快捷搜索（2026-11-30 张老师需求）：任意页按 / 弹出遮罩居中搜索框，
-            搜玩家/录像/帖子/比赛；未打开时渲染 null，不影响 RSC 缓存 */}
-        <GlobalSearch />
+            搜玩家/录像/帖子/比赛；未打开时渲染 null，不影响 RSC 缓存。
+            登录闸（2026-12-01 张老师需求）：仅登录可用——未登录时打开入口一律
+            转弹登录浮窗（LoginModal 同在 !session 时挂载，事件口径 app:login） */}
+        <GlobalSearch loggedIn={!!session} />
         {/* 粉丝端「正在练习」通知气泡（2026-11-27 张老师需求）：登录才轮询；
             右下角悬浮、点击新标签旁观、同一场练习只弹一次（页面级，口径见 LiveNotifyHost） */}
         {session && <LiveNotifyHost />}
