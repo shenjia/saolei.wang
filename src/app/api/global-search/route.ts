@@ -3,6 +3,10 @@
 // 口径：
 // · 输入汉字：同时匹配 玩家（复用排行搜索 searchUsers）/ 帖子标题 / 比赛名 / 术语
 // · 输入纯数字：同时匹配 用户ID + 录像ID，匹配用户的搜索结果永远在前
+// · 输入带小数点的数字（2026-11-30 张老师需求）：按时间成绩搜录像——与 /video 列表
+//   时间搜索同口径（parseVideoTimeWindow 精确毫秒窗 [ms, ms+1)，匹配所有显示相同的
+//   成绩）；real_time 有单列索引走窗口扫描，屏蔽盘不进，运气盘照常可见（与 /video
+//   时间搜索一致：no_record 过滤只在按成绩排序的路径）
 //   （响应顺序固定 玩家→术语→录像→比赛→帖子（2026-11-30 张老师定），前端按序渲染类型徽标）
 // · 每条结果带作者身份（中文名/英文名/性别/称号对）供前端渲染：
 //   玩家=当前军衔（user_scores.exp_time 实时评定）；录像/帖子=行内 exp_time/ranked
@@ -17,6 +21,7 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { searchUsers, usersByIds } from "@/lib/queries";
+import { parseVideoTimeWindow } from "@/lib/config";
 import { promotedExpTime } from "@/lib/assess";
 import { dualTitle, getThunderKingThreshold, type TitlePair } from "@/lib/title-system";
 import { matchTerms } from "@/lib/ms-terms";
@@ -130,6 +135,65 @@ export async function GET(req: Request) {
       });
     }
     return NextResponse.json({ results });
+  }
+
+  // ---- 带小数点的数字：按时间成绩搜录像（2026-11-30 张老师需求）----
+  // 口径与 /video 列表时间搜索同源：parseVideoTimeWindow 秒输入 → 精确毫秒窗 [ms, ms+1)
+  // （2026-11-05 全站时间成绩 3 位小数精确显示，显示相同 ⇔ 毫秒相同）；status<>0 屏蔽
+  // 不进；排序按站内默认「上传时间倒序」(create_time, id)；real_time 有单列索引，
+  // 窗口过滤走索引扫描。单一类型命中 → 展示 10 条（pagesize 口径与上同）
+  if (/^\d{1,3}\.\d{1,3}$/.test(q)) {
+    const win = parseVideoTimeWindow(q);
+    if (win) {
+      const rows = await prisma.$queryRawUnsafe<
+        {
+          id: bigint;
+          level: string;
+          status: number;
+          exp_time: bigint;
+          ranked: bigint;
+          user: bigint;
+          chinese_name: string;
+          english_name: string;
+          sex: number;
+          real_time: bigint | null;
+          noflag: number | null;
+        }[]
+      >(
+        `SELECT v.id, v.level, v.status, v.exp_time, v.ranked, v.user,
+                u.chinese_name, u.english_name, u.sex,
+                vi.real_time, vi.noflag
+         FROM video v
+         JOIN user u ON u.id = v.user
+         JOIN video_info vi ON vi.id = v.id AND vi.real_time >= ? AND vi.real_time < ?
+         WHERE v.status <> 0
+         ORDER BY v.create_time DESC, v.id DESC
+         LIMIT 10`,
+        win[0],
+        win[1]
+      );
+      const kingTh = await getThunderKingThreshold();
+      return NextResponse.json({
+        results: rows.map((v) => ({
+          type: "video",
+          id: Number(v.id),
+          level: v.level,
+          realTime: v.real_time != null ? Number(v.real_time) : null,
+          nf: v.noflag === 1,
+          uid: Number(v.user),
+          uname: v.chinese_name,
+          usex: v.sex,
+          // 军衔按录像行内快照评定（与录像 ID 搜索分支同口径，见上）
+          title: dualTitle(
+            Number(v.user),
+            promotedExpTime(Number(v.exp_time), v.level, v.real_time != null ? Number(v.real_time) : 0),
+            v.ranked === BigInt(1),
+            v.sex,
+            kingTh
+          ),
+        })),
+      });
+    }
   }
 
   // ---- 汉字：玩家 / 帖子标题 / 比赛名 三路并行（各取 10，仅一类命中时全量展示） ----

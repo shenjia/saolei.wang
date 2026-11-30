@@ -5,6 +5,8 @@
 // · / → 全量搜索；# → 只搜玩家（Placeholder「按ID/姓名搜索玩家」，2026-11-30 二轮）
 //   两键都只在焦点不在输入类元素时生效（输入框里打 / 或 # 是正常输入）
 // · 汉字 → 玩家 / 帖子标题 / 比赛名；纯数字 → 用户ID + 录像ID（玩家永远在前，API 序保证）
+// · 带小数点的数字 → 按时间成绩搜录像（2026-11-30 张老师需求，口径与 /video 列表
+//   时间搜索同源；行内成绩 scoreTime 3 位小数精确毫秒显示）
 // · 行内身份（2026-11-30 二轮）：玩家=#ID 中文名（英文名）+性别标记+军衔（称号）；
 //   录像=#ID 级别 成绩 NF +上传者姓名+性别+军衔；帖子=标题 +右侧作者姓名+性别+军衔。
 //   称号对 {m,c} 由 TitleBadge 按观看者体系渲染，与全站行内口径一致
@@ -16,6 +18,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LEVEL_NAMES } from "@/lib/config";
+import { scoreTime } from "@/lib/format";
 import { TitleBadge } from "./TitleBadge";
 
 type TitlePair = { m: string; c: { name: string; color: string } | null };
@@ -113,7 +116,7 @@ function RowMain({ r }: { r: GsResult }) {
         </>
       );
     case "video": {
-      // #ID（暗灰） 级别（绿橙金） 成绩（亮灰加粗无秒） NF（金色）+右侧上传者身份
+      // #ID（暗灰） 级别（绿橙金） 成绩（亮灰加粗，scoreTime 3 位小数） NF（金色）+右侧上传者身份
       const lvKey = ["beg", "int", "exp"].includes(r.level) ? r.level : "";
       const lv = LEVEL_NAMES[r.level as keyof typeof LEVEL_NAMES] ?? r.level;
       return (
@@ -121,7 +124,7 @@ function RowMain({ r }: { r: GsResult }) {
           <span className="gsearch_main">
             <span className="gs_id">#{r.id}</span>{" "}
             <span className={lvKey ? `gs_lv gs_lv_${lvKey}` : undefined}>{lv}</span>
-            {r.realTime != null && <span className="gs_time"> {(r.realTime / 1000).toFixed(2)}</span>}
+            {r.realTime != null && <span className="gs_time"> {scoreTime(r.realTime)}</span>}
             {r.nf && <span className="gs_nf"> NF</span>}
           </span>
           <span className="gsearch_spacer" />
