@@ -2,11 +2,10 @@
 // 仅登录用户可投（未登录点按弹全局登录浮窗，不走请求）；
 // 服务端 star_vote 明细按人硬去重（一天一票、赞/踩二选一，SSR 带 myVote 跨设备一致）；
 // 视觉（张老师二轮口径）：
-//   默认：空心图标 + 深灰数字；领先一方（计数超过对方）实心图标 + 亮灰数字；
-//   我投过：赞=绿（图标+数字）、踩=红（图标+数字）。
-// 踩数仅管理员可见（2026-11-30 张老师定）：showDown=false 时非管理员不渲染踩数，
-//   踩图标只有自己投过才亮起（红 mine-down）；「领先实心」只对赞生效——
-//   非管理员拿不到真实踩数（服务端下发 0），不得据此点亮踩图标。
+//   默认：空心图标 + 深灰数字；我投过：赞=绿（图标+数字）、踩=红（图标+数字）。
+// 踩数仅管理员可见（2026-11-30 张老师定）：showDown=false 时非管理员不渲染踩数。
+//   图标实心口径（11:22 二轮张老师定）：赞 > 0 即实心（单侧，不与踩比较）；
+//   踩图标只有自己投过才实心（红 mine-down），管理员也不因踩数多而实心。
 
 "use client";
 
@@ -88,21 +87,19 @@ export function StarSpeechVote({
   }
 
   const done = voted !== null;
-  // 领先方（严格大于才实心；0:0 都空心）——仅管理员（拿得到真实踩数）参与比较；
-  // 非管理员踩数恒 0，踩侧永无「领先」态，只有自己投过才亮
-  const comparable = showDown && counts.down > 0;
-  const upLeading = comparable && counts.up > counts.down;
-  const downLeading = comparable && counts.down > counts.up;
+  // 图标实心（2026-11-30 二轮张老师定）：赞 > 0 即实心（亮灰 .lead）；
+  // 踩只有自己投过才实心，不因踩数多少而实心
+  const upSolid = counts.up > 0;
   // 我投的方位
   const iVotedUp = done && voted === "up";
   const iVotedDown = done && voted === "down";
 
   const cls = (dir: "up" | "down") => {
-    const leading = dir === "up" ? upLeading : downLeading;
     const mine = dir === "up" ? iVotedUp : iVotedDown;
     if (mine) return `star_vote_link ${dir} mine-${dir}`; // 我投的：绿（赞）/红（踩）
     if (done) return `star_vote_link ${dir} dim`; // 已投后另一侧置灰
-    return `star_vote_link ${dir}${leading ? " lead" : ""}`; // 默认：领先实心+亮灰
+    // 默认：赞有数即实心+亮灰（.lead）；踩恒空心深灰
+    return `star_vote_link ${dir}${dir === "up" && upSolid ? " lead" : ""}`;
   };
 
   return (
@@ -117,7 +114,7 @@ export function StarSpeechVote({
         aria-disabled={done || busy}
         title={!loggedIn ? "登录后投票" : iVotedUp ? "我投的赞" : done ? "今天已投过票" : "赞"}
       >
-        <ThumbIcon filled={iVotedUp || upLeading} /> {counts.up}
+        <ThumbIcon filled={iVotedUp || upSolid} /> {counts.up}
       </a>
       <a
         href="#"
@@ -129,7 +126,7 @@ export function StarSpeechVote({
         aria-disabled={done || busy}
         title={!loggedIn ? "登录后投票" : iVotedDown ? "我投的踩" : done ? "今天已投过票" : "踩"}
       >
-        <ThumbIcon down filled={iVotedDown || downLeading} />
+        <ThumbIcon down filled={iVotedDown} />
         {showDown ? ` ${counts.down}` : ""}
       </a>
     </span>
