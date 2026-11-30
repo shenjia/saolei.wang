@@ -1487,8 +1487,11 @@ export interface PlayResult {
    与在线练习 OnlinePlay 同一套交互口径（左开右旗 / chord / 按下态跟随 / 笑脸
    ooh↔smile / 终局 win·dead / LED 雷数计时），但盘面锁定为本录像的布雷
    （boardStr 反推雷区，无重排无猜救回），纯娱乐局：不录制事件流、不上传。
-   返回 { destroy }：退出试玩（回到回放 / 退出全屏）时销毁监听并重置 DOM。 */
-function runPlayGame(opts: {
+   返回 { destroy }：退出试玩（回到回放 / 退出全屏）时销毁监听并重置 DOM。
+   2026-12-01 导出：旁观页「试玩本局」弹层原地复用同一引擎（张老师定不要跳
+   页面——Safari 下新标签导入链路盘面渲染异常）——LED 直写依赖调用方提供
+   boardHost.closest(".gwrap") 下的 #fs_led_mines / #fs_led_time 计数条。 */
+export function runPlayGame(opts: {
   boardHost: HTMLElement; // .vprfs_board_wrap（试玩态光标隐藏、事件挂这里）
   tbody: HTMLTableSectionElement;
   rows: number;

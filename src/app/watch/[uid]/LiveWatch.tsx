@@ -20,9 +20,9 @@
 //   消失，只能手动点击。ended 态下玩家新完一局＝按钮再亮再计时。
 //   2026-12-01 扩：鼠标在结算面板区域内移动（不止按钮）即停倒计时，本轮
 //   只能手动进下一局；「下一局」态按钮文案前加 [空格] 键帽，按空格＝点下一局。
-//   主按钮下一行新增「试玩本局」（S）/「下载录像」（D）：试玩＝当前局 EVF 经
-//   sessionStorage 交接（键 online_play_import）后新标签打开 /online 导入试玩；
-//   下载＝直接保存本局 rep 原始 EVF 文件。
+//   主按钮下一行新增「试玩本局」（S）/「下载录像」（D）：试玩＝本页弹层原地
+//   试玩（录像页全屏层同款试玩引擎 runPlayGame，盘面锁死不录不传；Safari 下
+//   跳页导入链路异常已废弃）；下载＝直接保存本局 rep 原始 EVF 文件。
 // · 播完定格终局（14:23/14:24 张老师定）：踩雷局保留已标旗+炸雷 bmb、
 //   胜局保留自动补旗（引擎 stop(keepFinal)），与练习页终局一致。
 // · 多条待看录像：跳到时长最长的一条，中间跳过的不播。
@@ -48,6 +48,7 @@ import { VideoAnalysisRadar } from "@/components/VideoAnalysis";
 import {
   parseReplayData,
   runReplay,
+  runPlayGame,
   setReplaySndForLive,
   type ReplayData,
   type ReplayStats,
@@ -1054,11 +1055,16 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   }, []);
 
   /* ---- 试玩本局 / 下载录像（2026-12-01 张老师需求）----
-     「试玩本局」＝把本局原始 EVF base64 写进 sessionStorage（键 online_play_import）
-     后新标签打开练习页：window.open 复制 opener 的 sessionStorage，/online 的
-     OnlinePlay 挂载时读到交接数据即按「拖入录像」同路导入试玩（读后立删）。
+     「试玩本局」＝**原地弹层**试玩：录像详情页全屏层同款试玩引擎（runPlayGame，
+     17 期）——盘面锁定为本局布雷（boardStr 反推雷区，无重排无猜救回），纯娱乐
+     局：不录事件流、不上传。首版「sessionStorage 交接 + window.open("/online")」
+     跳页方案废弃（04:17 张老师 Safari 实报：新标签导入后盘面渲染异常；且跳页
+     会打断旁观流），改本页弹层原地试玩。
      「下载录像」＝直接保存本局 rep 原始 EVF 文件（a[download]）。
      字节源优先 lastRepBytesRef 缓存（起播拉取时已存），未命中按 url 现拉。 */
+  const [tryPlay, setTryPlay] = useState<{ id: string; data: ReplayData } | null>(null);
+  const [wpNonce, setWpNonce] = useState(0); /* 弹层笑脸重开：+1 触发装配 effect 销毁重建 */
+
   const repFileName = useCallback((g: { gameId: string; level: VideoLevel }) => {
     const lv = (LEVEL_NAMES as Record<string, string>)[g.level] ?? g.level;
     const safe = host.name.replace(/[\\/:*?"<>|\s]+/g, "_");
@@ -1081,18 +1087,21 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   const onTryPlay = useCallback(async () => {
     const g = lastGame;
     if (!g) return;
-    const buf = await repBytesOf(g);
-    if (!buf) return;
-    let bin = "";
-    const CH = 0x8000; /* 分块避开 String.fromCharCode 参数上限 */
-    for (let i = 0; i < buf.length; i += CH) {
-      bin += String.fromCharCode.apply(null, Array.from(buf.subarray(i, i + CH)) as unknown as number[]);
+    /* 解析结果直接复用回放缓存（dataCache 与回放引擎同一份）——repBytesRef
+       里多半已有原始字节，命中免二次拉取 */
+    let data = dataCache.current.get(g.gameId);
+    if (!data) {
+      const buf = await repBytesOf(g);
+      if (!buf) return;
+      const parsed = parseReplayData(buf, "evf");
+      if (!parsed) return;
+      data = parsed;
+      dataCache.current.set(g.gameId, data);
     }
-    try {
-      sessionStorage.setItem("online_play_import", JSON.stringify({ ext: "evf", b64: btoa(bin), name: repFileName(g) }));
-    } catch { /* 写不进（配额/隐私模式）＝只开页不交接 */ }
-    window.open("/online", "_blank");
-  }, [lastGame, repBytesOf, repFileName]);
+    setTryPlay({ id: g.gameId, data });
+  }, [lastGame, repBytesOf]);
+
+  const closeTryPlay = useCallback(() => setTryPlay(null), []);
 
   const onDownloadRep = useCallback(async () => {
     const g = lastGame;
@@ -1722,6 +1731,12 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     if (!(showEnd && stats)) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      /* 试玩弹层开着＝接管键盘：Esc 关层，其余快捷键（空格/S/D）不响应——
+         防空格把底层旁观流切到下一局、S 重复开层 */
+      if (tryPlay) {
+        if (e.code === "Escape") closeTryPlay();
+        return;
+      }
       const t = e.target;
       if (t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
       if (e.code === "Space") {
@@ -1739,7 +1754,69 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [showEnd, stats, canNext, onNextClick, onTryPlay, onDownloadRep]);
+  }, [showEnd, stats, canNext, onNextClick, onTryPlay, onDownloadRep, tryPlay, closeTryPlay]);
+
+  /* 试玩弹层引擎装配（2026-12-01）：React 挂层（tbody/计数条/face 就位）后 rAF
+     下一帧装配 runPlayGame——录像页 startPlay 同款「先 destroy 再建」防双引擎
+     （笑脸重开 wpNonce / 重复按键都会重建）。LED 无需接线：runPlayGame 内部
+     led() 按 boardHost.closest(".gwrap") 下的 #fs_led_mines / #fs_led_time
+     use.d 直写，弹层计数条按同 id 提供即可；face 走 onFace 回调写 use href。
+     StrictMode 双挂载安全：首遍 rAF 被 cleanup 取消，二遍的 rAF 完成装配 */
+  const wpFaceUseRef = useRef<SVGUseElement | null>(null);
+  const wpEngineRef = useRef<{ destroy: () => void } | null>(null);
+  useEffect(() => {
+    if (!tryPlay) return;
+    let cancelled = false;
+    const raf = requestAnimationFrame(() => {
+      if (cancelled) return;
+      const tbody = document.querySelector<HTMLTableSectionElement>("#wplay_tbody");
+      /* boardHost 必须是 .board 的**父层**（引擎内部 boardHost.querySelector(".board")
+         取盘面 div——录像页传的就是 .vprfs_board_wrap），传 .board 本身会 null 崩 */
+      const host = document.querySelector<HTMLElement>("#wplay_wrap");
+      if (!tbody || !host) return;
+      const rows = tbody.rows.length;
+      const cols = rows ? tbody.rows[0].cells.length : 0;
+      if (!rows || !cols || rows !== tryPlay.data.h || cols !== tryPlay.data.w) return;
+      /* 模式开关跟随练习页设置（NF/速旗 autoChord/连击/长按标雷）——录像页
+         readInitModes 同源；引擎每事件入口现读，localStorage 读开销可忽略 */
+      const readModes = () => {
+        const d = { nf: false, quickFlag: false, combo: false, leftDbl: false, holdFlag: false, holdDelay: 150 };
+        try {
+          const s = JSON.parse(localStorage.getItem("online_play_settings") ?? "{}") as { nf?: boolean; combo?: boolean; autoChord?: boolean; holdFlag?: boolean; holdDelay?: number };
+          if (typeof s.nf === "boolean") d.nf = s.nf;
+          if (typeof s.combo === "boolean") d.combo = s.combo;
+          if (typeof s.autoChord === "boolean") d.quickFlag = s.autoChord;
+          if (typeof s.holdFlag === "boolean") d.holdFlag = s.holdFlag;
+          if (typeof s.holdDelay === "number" && Number.isFinite(s.holdDelay)) d.holdDelay = Math.max(100, Math.min(400, Math.round(s.holdDelay)));
+        } catch { /* 隐私模式/脏数据：默认全关 */ }
+        return d;
+      };
+      /* 级别仅用于连击开局保护窗时长（初级 0/中级 250ms/高级 500ms）；自定义
+         规格录像页同款 exp 兜底 */
+      const wpLevel: VideoLevel = tryPlay.data.w === 8 && tryPlay.data.h === 8 ? "beg" : tryPlay.data.w === 16 && tryPlay.data.h === 16 ? "int" : "exp";
+      wpEngineRef.current?.destroy();
+      wpEngineRef.current = runPlayGame({
+        boardHost: host,
+        tbody,
+        rows,
+        cols,
+        data: tryPlay.data,
+        onFace: (k) => {
+          wpFaceUseRef.current?.setAttribute("href", "#" + (FACE_MAP[k] ?? "face-normal"));
+        },
+        onStats: () => {}, /* LED 由引擎直写（#fs_led_mines/#fs_led_time），弹层无数据面板 */
+        onFinish: () => {}, /* 终局由 onFace（win/dead）呈现——纯娱乐局无评级面板 */
+        getModes: readModes,
+        level: wpLevel,
+      });
+    });
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(raf);
+      wpEngineRef.current?.destroy();
+      wpEngineRef.current = null;
+    };
+  }, [tryPlay, wpNonce]);
 
   /* 中途被拉黑（2026-11-27 20:23 张老师定）：整页提示——与 SSR
      入口面板同文案「由于该玩家的隐私设置，你无法旁观」（feed 403 下发）；
@@ -1978,8 +2055,9 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
               </button>
               {/* 试玩本局（S）/ 下载录像（D）按钮行（2026-12-01 张老师需求）：
                   主按钮下方一行两颗，复用练习页 .gr_btns 2 列 grid + .grb + 键帽
-                  样式（键帽走既有 container query 宽度自适应）。试玩＝新标签打开
-                  /online 导入本局试玩；下载＝保存本局 rep 原始 EVF 文件 */}
+                  样式（键帽走既有 container query 宽度自适应）。试玩＝本页弹层
+                  原地试玩（runPlayGame 引擎，见弹层 JSX 处注释）；下载＝保存
+                  本局 rep 原始 EVF 文件 */}
               {lastGame && (
                 <div className="gr_btns">
                   <button type="button" className="grb" onClick={() => void onTryPlay()}>试玩本局<kbd>S</kbd></button>
@@ -2001,6 +2079,74 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           右侧放不下回 ②/③ 档）；全屏三形态＝fixed 贴屏幕右下角。
           恒显「N人正在旁观」（2026-11-30 12:58 张老师定「已观看x分钟」挪到标题行
           「正在练习X级」之后——LiveWatchedBadge 承担，本徽标只管人数）；hover 名单/「xx来了」照常 */}
+      {/* 试玩本局弹层（2026-12-01 张老师定「不要跳页面」）：录像页全屏层试玩引擎
+          runPlayGame 原地复用——盘面锁死为本局布雷，纯娱乐局不录不传。
+          DOM 结构镜像练习页 gwrap/gbar/gframe：计数条 id 沿用 #fs_led_*（引擎
+          led() 直写目标）、boardHost=#wplay_board（closest(".gwrap") 命中弹层）。
+          zoom 按录像页全屏层口径（beg 2.6 / int 1.15 / exp·自定义 1）再按视口钳制 */}
+      {tryPlay && (() => {
+        const d = tryPlay.data;
+        const bw = d.w * 16;
+        const bh = d.h * 16;
+        const def = bw === 128 ? 2.6 : bw === 256 ? 1.15 : 1;
+        const z = Math.max(0.5, Math.min(def, (window.innerWidth - 80) / (bw + 30), (window.innerHeight - 200) / (bh + 90)));
+        return (
+          <div className="wplay_mask" role="dialog" aria-label="试玩本局">
+            <div className="wplay_box">
+              <div className="wplay_head">
+                <span className="wplay_title">试玩本局 · 盘面锁定</span>
+                <button type="button" className="wplay_close" onClick={closeTryPlay} aria-label="关闭试玩">✕</button>
+              </div>
+              <div className="gwrap wplay_gwrap" style={{ zoom: z }}>
+                <div className="gbar">
+                  <svg className="ledc" id="fs_led_mines" viewBox="0 0 410 250" role="img" aria-label="剩余雷数">
+                    <use href="#top-counters" />
+                    <use className="d" href="#count-0" x="20" y="20" />
+                    <use className="d" href="#count-0" x="150" y="20" />
+                    <use className="d" href="#count-0" x="280" y="20" />
+                  </svg>
+                  {/* 笑脸＝重开本局（wpNonce 触发装配 effect 销毁重建引擎） */}
+                  <button className="face" type="button" aria-label="重新开始" onClick={() => setWpNonce((n) => n + 1)}>
+                    <svg viewBox="0 0 260 260" width="26" height="26"><use ref={wpFaceUseRef} href="#face-normal" /></svg>
+                  </button>
+                  <svg className="ledc" id="fs_led_time" viewBox="0 0 410 250" role="img" aria-label="计时">
+                    <use href="#top-counters" />
+                    <use className="d" href="#count-0" x="20" y="20" />
+                    <use className="d" href="#count-0" x="150" y="20" />
+                    <use className="d" href="#count-0" x="280" y="20" />
+                  </svg>
+                </div>
+                <div className="gframe">
+                  <div className="gboard_wrap" id="wplay_wrap">
+                    <div className="board size16 vec" id="wplay_board">
+                      <table cellPadding={0} cellSpacing={0}>
+                        <tbody id="wplay_tbody">
+                          {Array.from({ length: d.h }).map((_, y) => (
+                            <tr key={y}>
+                              {Array.from({ length: d.w }).map((_, x) => (
+                                <td key={x} className="bb" />
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                      {/* 矢量覆盖层（Board.tsx vec 同构）：td 只担布局/命中，视觉全走
+                          这张 SVG——runPlayGame 的 paint/vecSet 按格序写 use href */}
+                      <svg className="vecboard" viewBox={`0 0 ${d.w * 16} ${d.h * 16}`} preserveAspectRatio="none" aria-hidden="true">
+                        <rect x="0" y="0" width="100%" height="100%" fill="#808080" />
+                        {Array.from({ length: d.w * d.h }).map((_, i) => (
+                          <use key={i} href="#cell-normal-solid" x={(i % d.w) * 16} y={((i / d.w) | 0) * 16} width={16} height={16} />
+                        ))}
+                      </svg>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div className="wplay_hint">笑脸重开 · Esc 或 ✕ 退出 · 试玩不计入任何成绩</div>
+            </div>
+          </div>
+        );
+      })()}
       <LiveViewersBadge
         className="lvb"
         count={viewerCount}
