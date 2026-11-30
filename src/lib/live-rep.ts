@@ -611,13 +611,18 @@ export function readSealedRep(uid: number, gameId: string): Uint8Array | null {
   }
 }
 
-/** 正在练习的玩家摘要（2026-11-29 20:45 张老师定「未开旁观的玩家也应该出现在列表中并计数」）。
- *  判定＝state 心跳新鲜 + **已有至少一条已封口 rep**（玩完一盘，含踩雷局——封口即算），
- *  **不论 allow**：allow 随行下发，由调用方决定要不要可旁观这一前提。全表扫 state.json
- *  （玩家数有限，每个一次 readJson，量级 <100） */
+/** 正在练习的玩家摘要（2026-11-29 20:45 张老师定「未开旁观的玩家也应该出现在列表中并计数」；
+ *  2026-11-30 张老师两轮收紧：①「点开局才算正在练习」——客户端心跳只在局中发，
+ *  闲逛页不再每 3s 刷 state（OnlinePlay sendLiveHeartbeat 同批改）；②「至少玩完
+ *  一局（爆了也算）才出现在正在练习列表」——本函数按**本场（当前 sessionId）已
+ *  封口 rep ≥1** 判定，不再看 24h 窗口总量。理由：feed 只下发本场录像
+ *  （currentSessionReps 按 sessionId 过滤），早练过、现在进页闲逛的人按旧口径
+ *  会出现在名单里，旁观者点进来却啥也看不到。名单口径与 feed 可下发内容对齐；
+ *  **不论 allow**：allow 随行下发，由调用方决定要不要可旁观这一前提。全表扫
+ *  state.json（玩家数有限，每个一次 readJson，量级 <100） */
 export interface LivePracticer {
   uid: number;
-  /** 已封口局数（≥1 才算） */
+  /** 本场（当前旁观会话）已封口局数（≥1 才算；客户端每封一局 feed 才有内容） */
   reps: number;
   /** 允许旁观（false＝玩家关了「允许旁观」或年龄闸强制关闭） */
   allow: boolean;
@@ -627,7 +632,7 @@ export interface LivePracticer {
  *  「XXX正在练习」通知：通知只推看得了的人）。与 livePracticers 共用同一份短 TTL 缓存 */
 export interface LiveStreamer {
   uid: number;
-  /** 已封口局数（≥1 才通知） */
+  /** 本场已封口局数（≥1 才通知，与 LivePracticer.reps 同口径） */
   reps: number;
 }
 
@@ -648,9 +653,17 @@ export function livePracticers(): LivePracticer[] {
       const s = getState(uid);
       if (!s || Date.now() - s.lastAt >= LIVE_STALE_MS) continue;
       const idx = getIndex(uid);
-      /* 玩完一盘（含踩雷局）才算：封口 rep ≥1（24h 窗口内） */
-      if (idx.reps.length < 1) continue;
-      out.push({ uid, reps: idx.reps.length, allow: s.allow !== false });
+      /* 本场（当前 sessionId）封口 rep ≥1 才算（2026-11-30 张老师定「至少玩完
+         一局（爆了也算）才出现在正在练习列表」）：旧口径「24h 窗口内有任意
+         封口局」会把早练过、现在进页闲逛的人算成正在练习——而 feed 只下发
+         本场录像（currentSessionReps 按 sessionId 过滤），旁观者点进来啥也
+         看不到。旧条目无 sessionId（部署遗留）＝永不匹配；state 无 sessionId
+         （理论不可达，防御）按 0 算 */
+      const sessionReps = s.sessionId
+        ? idx.reps.filter((r) => r.sessionId === s.sessionId).length
+        : 0;
+      if (sessionReps < 1) continue;
+      out.push({ uid, reps: sessionReps, allow: s.allow !== false });
     }
     g.__livePracticersCache = { at: Date.now(), data: out };
     return out;
