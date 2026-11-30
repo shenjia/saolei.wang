@@ -211,17 +211,31 @@ export function GlobalSearch() {
   // 打开时锁页面滚动 + 聚焦输入框
   useEffect(() => {
     if (!open) return;
-    // 锁滚防平移补偿：overflow:hidden 会摘掉竖向滚动条，视口内容区瞬间变宽
-    // 15px，整页（含顶栏）向右平移。锁之前先把滚动条宽度补成 body 的
-    // padding-right，内容区宽度不变，页面纹丝不动；关浮层时一并清掉
+    // 锁滚防平移：overflow:hidden 摘掉竖向滚动条，视口内容区瞬间变宽 15px。
+    // ① 流内容：把滚动条宽度补成 body 的 padding-right，内容区宽度不变；
+    // ② fixed 元素相对视口定位、不吃 body padding——页头 #header（left:0;right:0）
+    //    与右下通知堆 .live_notify_stack（right:20px）逐个把滚动条宽度补进 right。
+    // 覆盖式滚动条系统（macOS 默认）滚动条不占布局宽度，sbw=0，无需任何补偿
     const sbw = window.innerWidth - document.documentElement.clientWidth;
-    document.body.style.paddingRight = sbw > 0 ? `${sbw}px` : "";
+    const fixedEls: HTMLElement[] = [];
+    if (sbw > 0) {
+      document.body.style.paddingRight = `${sbw}px`;
+      for (const sel of ["#header", ".live_notify_stack"]) {
+        const el = document.querySelector<HTMLElement>(sel);
+        if (el) {
+          const base = parseFloat(getComputedStyle(el).right) || 0;
+          el.style.right = `${base + sbw}px`;
+          fixedEls.push(el);
+        }
+      }
+    }
     document.body.style.overflow = "hidden";
     // 弹出动画同帧聚焦会偶发失效，下一帧再聚焦
     const raf = requestAnimationFrame(() => inputRef.current?.focus());
     return () => {
       document.body.style.overflow = "";
       document.body.style.paddingRight = "";
+      for (const el of fixedEls) el.style.right = "";
       cancelAnimationFrame(raf);
     };
   }, [open]);
