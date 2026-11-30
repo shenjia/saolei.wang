@@ -120,7 +120,9 @@ export async function getPracticeModes(days = 7): Promise<{
  *  wall BV收集墙为 2026-11-16 第八列（开关当天上线当天起记）
  *  webfs 网页全屏为 2026-11-24 第九列（开关当天上线当天起记）
  *  spectate 允许旁观为 2026-11-30 第十列（开关 11-27 上线、排行模式专属；起记前
- *  旧局列为 0，7 日窗口一周自然补齐） */
+ *  旧局列为 0，7 日窗口一周自然补齐）
+ *  旁观状态 sw_wview / 同练状态 sw_wpeer 为 2026-11-30 第十一、十二列（体验面板两个
+ *  显示开关，当天上线当天起记——张老师定「也要在开关占比里统计」） */
 export async function getPracticeSwitches(days = 7): Promise<{
   items: { label: string; value: number }[];
   total: number;
@@ -129,11 +131,11 @@ export async function getPracticeSwitches(days = 7): Promise<{
   const todayIdx = Math.floor((now + 28800) / 86400);
   const fromIdx = Math.max(todayIdx - (days - 1), LEVEL_CLEAN_SINCE_DAY);
   const rows = await prisma.$queryRawUnsafe<{
-    qmark: bigint; stats: bigint; sndfb: bigint; shot: bigint; qretry: bigint; wheel: bigint; pixel: bigint; wall: bigint; webfs: bigint; spectate: bigint; plays: bigint;
+    qmark: bigint; stats: bigint; sndfb: bigint; shot: bigint; qretry: bigint; wheel: bigint; pixel: bigint; wall: bigint; webfs: bigint; spectate: bigint; wview: bigint; wpeer: bigint; plays: bigint;
   }[]>(
     `SELECT SUM(sw_qmark) qmark, SUM(sw_stats) stats, SUM(sw_sndfb) sndfb, SUM(sw_shot) shot,
             SUM(sw_qretry) qretry, SUM(sw_wheel) wheel, SUM(sw_pixel) pixel, SUM(sw_wall) wall,
-            SUM(sw_webfs) webfs, SUM(sw_spectate) spectate, SUM(plays) plays
+            SUM(sw_webfs) webfs, SUM(sw_spectate) spectate, SUM(sw_wview) wview, SUM(sw_wpeer) wpeer, SUM(plays) plays
      FROM practice_daily WHERE day >= ?`,
     fromIdx
   );
@@ -150,6 +152,8 @@ export async function getPracticeSwitches(days = 7): Promise<{
       { label: "BV收集墙", value: N(r?.wall) },
       { label: "网页全屏", value: N(r?.webfs) },
       { label: "允许旁观", value: N(r?.spectate) },
+      { label: "旁观状态", value: N(r?.wview) },
+      { label: "同练状态", value: N(r?.wpeer) },
     ],
     total: N(r?.plays),
   };
