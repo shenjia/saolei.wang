@@ -34,6 +34,7 @@ import path from "node:path";
 import { buildRankedEvf } from "./evfwrite";
 import { parseEvf } from "./evf";
 import { prisma } from "./db";
+import { dualTitles } from "./title-system";
 import { authorityAuthHeaders, authorityBaseFor } from "@/core/src/lib/authority-endpoint";
 import { BOARD_SIZE, type VideoLevel } from "./config";
 
@@ -104,21 +105,27 @@ export function viewerCount(streamerUid: number): number {
   return activeViewerIds(streamerUid).length;
 }
 
-/** 心跳响应下发的观众行（2026-11-30「xx来了」用）：uid + 姓名 */
-export type LiveViewerRow = { uid: number; name: string };
+/** 心跳/feed 响应下发的观众行（2026-11-30「xx来了」用）：uid + 姓名 + 军衔
+ *  （title：2026-11-30 张老师需求「『XX来了』文案在名字后加军衔徽章」——徽章按**军衔名**
+ *  渲染，客户端按观看者体系决定显不显示（人神界体系不加）） */
+export type LiveViewerRow = { uid: number; name: string; title: string };
 
-/* 观众姓名短缓存（2026-11-30）：心跳每 3s 一次，不能每次都打库——uid→{name, at}，
+/* 观众姓名短缓存（2026-11-30）：心跳每 3s 一次，不能每次都打库——uid→{name, title, at}，
  * TTL 内直接复用；与观众 Map 同样挂 globalThis（Turbopack dev 下 API route bundle
  * 多实例化，模块级变量不互通，见上方 __liveViewers 注）。用户改名后最多
- * VIEWER_NAME_TTL_MS 内生效，对「xx来了」这类瞬时提示足够 */
+ * VIEWER_NAME_TTL_MS 内生效，对「xx来了」这类瞬时提示足够。
+ * title＝军衔名（2026-11-30 徽章需求）：与 /api/watch/viewers、/api/watch/online 同口径
+ * ——按**当前**高级成绩 exp_time 经 dualTitles 评定（预备役＝无高级成绩）。与两接口的
+ * 差别仅在于这里走 TTL 缓存（成绩变动后最多 5 分钟徽章才更新，瞬时提示可接受） */
 const VIEWER_NAME_TTL_MS = 5 * 60_000;
-type ViewerNameGlobal = { __liveViewerNames?: Map<number, { name: string; at: number }> };
+type ViewerNameGlobal = { __liveViewerNames?: Map<number, { name: string; title: string; at: number }> };
 const viewerNameG = globalThis as typeof globalThis & ViewerNameGlobal;
-const viewerNameCache: Map<number, { name: string; at: number }> =
+const viewerNameCache: Map<number, { name: string; title: string; at: number }> =
   viewerNameG.__liveViewerNames ?? (viewerNameG.__liveViewerNames = new Map());
 
-/** 活跃观众名单 + 姓名（心跳响应 viewerList）：与 activeViewerSessions 同一判活口径，
- *  姓名走短缓存——未命中/过期的 uid 合并一次 findMany 回填。查不到的 uid（已注销）
+/** 活跃观众名单 + 姓名 + 军衔（心跳/feed 响应 viewerList）：与 activeViewerSessions 同一
+ *  判活口径，姓名/军衔走短缓存——未命中/过期的 uid 合并一次 findMany 回填（user 与
+ *  user_scores 两条查询并行，总司令阈值走 unstable_cache 不打库）。查不到的 uid（已注销）
  *  姓名落空串，客户端不显示该行。 */
 export async function activeViewersWithNames(streamerUid: number): Promise<LiveViewerRow[]> {
   const rows = activeViewerSessions(streamerUid);
@@ -131,22 +138,48 @@ export async function activeViewersWithNames(streamerUid: number): Promise<LiveV
       return !c || now - c.at > VIEWER_NAME_TTL_MS;
     });
   if (missing.length) {
-    const users = await prisma.user.findMany({
-      where: { id: { in: missing.map((uid) => BigInt(uid)) } },
-      select: { id: true, chineseName: true },
+    const bigIds = missing.map((uid) => BigInt(uid));
+    /* user 与 user_scores 并行查（与 /api/watch/viewers 同两条查询） */
+    const [users, scores] = await Promise.all([
+      prisma.user.findMany({
+        where: { id: { in: bigIds } },
+        select: { id: true, chineseName: true, sex: true, status: true },
+      }),
+      prisma.userScores.findMany({
+        where: { id: { in: bigIds } },
+        select: { id: true, expTime: true },
+      }),
+    ]);
+    const scoreMap = new Map(scores.map((s) => [Number(s.id), Number(s.expTime ?? 0)]));
+    /* 军衔评定输入：与 /api/watch/viewers 逐字段同口径——ranked＝status=0 且有高级成绩
+     * （军衔制本就不看 ranked，只有旧版称号判布衣用；这里一并算好备用） */
+    const titleRows = users.map((u) => {
+      const uid = Number(u.id);
+      const expTime = scoreMap.get(uid) ?? 0;
+      return { userId: uid, expTime, ranked: u.status === 0 && expTime > 0, sex: u.sex };
     });
-    const got = new Map(users.map((u) => [Number(u.id), u.chineseName]));
+    /* dualTitles 返回与传入行序严格对齐的数组（title-system.ts 注），按下标取 */
+    const titles = await dualTitles(titleRows);
+    const got = new Map(users.map((u, i) => [Number(u.id), { name: u.chineseName, title: titles[i].m }]));
     for (const uid of missing) {
-      const name = got.get(uid);
-      /* 查不到也落缓存（空名）：避免已注销 uid 每 3s 重复打库 */
-      viewerNameCache.set(uid, { name: typeof name === "string" ? name : "", at: now });
+      const g = got.get(uid);
+      /* 查不到也落缓存（空名）：避免已注销 uid 每 3s 重复打库。注销 uid 无军衔落预备役
+       * （客户端见空名即整行不显示，title 不会被用到） */
+      viewerNameCache.set(uid, {
+        name: typeof g?.name === "string" ? g.name : "",
+        title: g?.title || "预备役",
+        at: now,
+      });
     }
     /* 缓存清理：超过 2000 条时清掉过期项，防长期运行膨胀 */
     if (viewerNameCache.size > 2000) {
       for (const [k, v] of viewerNameCache) if (now - v.at > VIEWER_NAME_TTL_MS) viewerNameCache.delete(k);
     }
   }
-  return rows.map((r) => ({ uid: r.uid, name: viewerNameCache.get(r.uid)?.name ?? "" }));
+  return rows.map((r) => {
+    const c = viewerNameCache.get(r.uid);
+    return { uid: r.uid, name: c?.name ?? "", title: c?.title || "预备役" };
+  });
 }
 
 /** 与权威 isSafeGameId 同口径：<slot>-<uuid> / <region>-<slot>-<uuid> */

@@ -4,6 +4,9 @@
 // 全部图形为自绘盾形/五角星/V拐/地雷/月桂/皇冠，不仿制真实军衔肩章。
 // 默认 1em 尺寸跟随军衔文字（globals.css .title .rank-badge），
 // 用户主页等场景可传 size（px）放大。
+// ⚠️ 本文件被服务端组件（titles/page.tsx 等）直接 import——**绝不能**在此顶层 import
+//    react-dom/client 等仅客户端模块（RSC 构建会拒）。命令式 DOM 内挂徽章用
+//    ./rank-badge-mount（"use client"，2026-11-30「XX来了」行需求）。
 
 const SHIELD_D =
   "M24 3 L42 8.5 V25 C42 36.5 34.5 42.5 24 45.5 C13.5 42.5 6 36.5 6 25 V8.5 Z";

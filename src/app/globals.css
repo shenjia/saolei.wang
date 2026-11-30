@@ -20199,6 +20199,31 @@ body .live_notify .live_notify_hint .live_notify_mute:hover {
 #online_play .live_arrival_name {
   color: #b1b1a4;
 }
+/* 「来了」行里的军衔徽章（2026-11-30 张老师需求「在名字后加军衔徽章（人神界体系不加），
+   尺寸和人名一致」）：紧跟 .live_arrival_name 之后。
+   · 尺寸＝人名高度：徽章 1em 跟随行字号 12px（body .rank-badge 兜底规则），与 12px 人名同高。
+   · 外包 .live_arrival_rank 做 inline-flex 垂直居中——直接把 SVG 放行内要靠 vertical-align
+     微调，flex 容器里 align-items:center 更稳（与 hover 名单 .live_viewer_rank 同手法）；
+     徽章自身的 margin-right/vertical-align（body .rank-badge 兜底）清零，间距由容器统一给：
+     左距人名 4px、右距「来了」2px（行文本「 来了」自带一个空格 ≈3px，合计 5px 呼吸）。
+   · 人神界体系：客户端不建该节点（见 OnlinePlay.makeLiveArrivalRow / LiveViewersBadge.makeRow），
+     这里不需要隐藏规则 */
+#online_play .live_arrival_rank {
+  display: inline-flex;
+  align-items: center;
+  margin: 0 2px 0 4px;
+  vertical-align: middle;
+}
+#online_play .live_arrival_rank .rank-badge-host,
+#online_play .live_arrival_rank .rank-badge-host > .rank-badge {
+  display: block;
+}
+#online_play .live_arrival_rank .rank-badge {
+  width: 1em;
+  height: 1em;
+  margin: 0;
+  vertical-align: baseline;
+}
 #online_play .live_viewers_badge::before {
   content: "";
   flex: 0 0 auto;
