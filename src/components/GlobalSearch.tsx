@@ -56,6 +56,12 @@ const TYPE_LABELS: Record<GsResult["type"], string> = {
   tour: "比赛",
 };
 
+/** 外部打开入口（2026-11-30 张老师需求）：桌面导航搜索图标与移动版菜单项派发，
+ *  GlobalSearch 内部监听后弹出对应模式（免再引一层 context，组件恒挂根布局） */
+export function openGlobalSearch(mode: "all" | "user" = "all") {
+  window.dispatchEvent(new CustomEvent("gsearch:open", { detail: { mode } }));
+}
+
 function tourStatus(start: number, end: number): string {
   const now = Date.now() / 1000;
   if (now < start) return "未开始";
@@ -174,6 +180,17 @@ export function GlobalSearch() {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  // 导航图标/移动菜单点击打开（HeaderSearchButton / MobileNav 派发 openGlobalSearch）
+  useEffect(() => {
+    function onOpen(e: Event) {
+      const m = (e as CustomEvent<{ mode?: "all" | "user" }>).detail?.mode;
+      setMode(m === "user" ? "user" : "all");
+      setOpen(true);
+    }
+    window.addEventListener("gsearch:open", onOpen);
+    return () => window.removeEventListener("gsearch:open", onOpen);
   }, []);
 
   // 打开时锁页面滚动 + 聚焦输入框

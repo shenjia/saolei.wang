@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { LoginLink } from "./LoginLink";
 import { IconAdmin, IconGear, IconLogout, IconPerson, IconUpload } from "./MenuIcons";
 import { BubbleIcon } from "./SendMessageButton";
+import { openGlobalSearch } from "./GlobalSearch";
 import { pollWhenMobile, useUnreadMessages } from "./useUnreadMessages";
 import { SystemText } from "./SystemText";
 import { DefaultAvatar } from "./DefaultAvatar";
@@ -124,6 +125,24 @@ export function MobileNav({
         </button>
         {siteOpen && (
           <ul className="mn_menu">
+            {/* 搜索（2026-11-30 张老师需求）：桌面导航搜索图标在移动版折进本菜单，
+                点击收菜单并弹出全局搜索浮窗（无键盘场景无 / # 快捷键，只有点按入口） */}
+            <li>
+              <button
+                type="button"
+                className="mn_search_btn"
+                onClick={() => {
+                  setSiteOpen(false);
+                  openGlobalSearch("all");
+                }}
+              >
+                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" aria-hidden="true">
+                  <circle cx="9" cy="9" r="5.6" />
+                  <path d="M17 17l-4.1-4.1" />
+                </svg>
+                搜索
+              </button>
+            </li>
             {SITE_LINKS.filter((l) => !l.loginOnly || user).map((l) => (
               <li key={l.href}>
                 {/* /titles 文案随观看者称号体系切换（军衔/称号）；

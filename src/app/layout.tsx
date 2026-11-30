@@ -8,6 +8,7 @@ import { getHeaderUser } from "@/lib/usercard";
 import { LoginLink } from "@/components/LoginLink";
 import { LoginModal } from "@/components/LoginModal";
 import { MessageBadge } from "@/components/MessageBadge";
+import { HeaderSearchButton } from "@/components/HeaderSearchButton";
 import { IconAdmin, IconGear, IconLogout, IconPerson, IconUpload } from "@/components/MenuIcons";
 import { MobileNav } from "@/components/MobileNav";
 import { DefaultAvatar } from "@/components/DefaultAvatar";
@@ -170,6 +171,12 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                 </li>
                 <li>
                   <Link prefetch={false} href="/page/download">下载</Link>
+                </li>
+                {/* 搜索入口（2026-11-30 张老师需求）：对话气泡左边（未登录时在「登录」
+                    左边），点击激活全局搜索浮窗；hover 下方气泡提示快捷键。
+                    移动版（≤960）随桌面导航整体隐藏，入口折进 MobileNav 菜单 */}
+                <li>
+                  <HeaderSearchButton />
                 </li>
                 {session ? (
                   <>

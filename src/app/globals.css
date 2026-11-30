@@ -21089,7 +21089,12 @@ html.op-fakefs #online_play .op_root .owb_fs,
 .gsearch_sub .title em {
   font-size: 12px; /* 军衔文字对齐副文本（legacy #home .title em 14px 不适用于浮窗） */
 }
-.gsearch_sub .gender {
+/* 浮窗内性别标记缩小（2026-11-30 张老师要求）：14→10px，精灵图 background-size
+   等比缩放（10px 20px = 两帧上下叠），male=上帧 female=下帧 位置语义不变 */
+.gsearch_row .gender {
+  width: 10px;
+  height: 10px;
+  background-size: 10px 20px;
   margin: 0; /* legacy 基础 .gender margin-right:10px 在 flex gap 下过宽，归零走 gap */
 }
 /* 中和 legacy 裸 .title{position:absolute;width:100%...} 杂规则——浮窗内 TitleBadge 恒行内排布 */
@@ -21120,4 +21125,97 @@ html.op-fakefs #online_play .op_root .owb_fs,
   border-top: 1px solid #49483e;
   font-size: 12px;
   color: #75715e;
+}
+
+/* ---------- 导航搜索图标（2026-11-30 张老师需求）：桌面导航对话气泡左边，
+   点击激活全局搜索浮窗（同按 /）；hover 图标下方出深灰气泡提示快捷键。
+   气泡语言同 flop 旧版播放器提示（#3d3d38 底 / #b1b1a4 字 / 13px）。 ---------- */
+body #header .nav li .gs_nav_host {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 44px;
+}
+body #header .nav li .gs_nav_btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  color: #939387; /* 与 .nav li a 同色（legacy #939387 → hover #a6e22e） */
+  transition: color 0.15s;
+}
+body #header .nav li .gs_nav_btn:hover {
+  color: #a6e22e;
+}
+body #header .nav li .gs_nav_btn svg {
+  display: block;
+  width: 18px;
+  height: 18px;
+}
+body #header .nav li .gs_nav_tip {
+  visibility: hidden;
+  opacity: 0;
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translateX(-50%);
+  margin-top: 6px;
+  padding: 4px 12px;
+  border-radius: 4px;
+  background: #3d3d38;
+  color: #b1b1a4;
+  font: 13px/1.4 Arial, Helvetica, sans-serif;
+  white-space: nowrap;
+  transition: opacity 0.15s;
+  pointer-events: none; /* 纯提示不出格交互，hover 桥即够 */
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  z-index: 960; /* 高于页内浮层，低于搜索浮窗 10030 */
+}
+body #header .nav li .gs_nav_tip::before {
+  /* 透明 hover 桥：上探图标下缘（跨 6px 间隙不掉 hover） */
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: -6px;
+  right: -6px;
+  height: 8px;
+  background: transparent;
+}
+body #header .nav li .gs_nav_host:hover .gs_nav_tip {
+  visibility: visible;
+  opacity: 1;
+}
+
+/* 移动菜单内「搜索」项：样式对齐 .mn_menu li a（按钮还原默认态） */
+@media (max-width: 960px) {
+  .mn_menu li button.mn_search_btn {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    width: 100%;
+    height: 36px;
+    padding: 0 14px 0 10px;
+    box-sizing: border-box;
+    border: 0;
+    background: none;
+    cursor: pointer;
+    color: #b1b1a4;
+    font-size: 14px;
+    text-align: left;
+  }
+  .mn_menu li button.mn_search_btn:hover {
+    color: #a6e22e;
+  }
+  .mn_menu li button.mn_search_btn svg {
+    flex: none;
+    width: 16px;
+    height: 16px;
+  }
 }
