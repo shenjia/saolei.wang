@@ -1,6 +1,6 @@
-// 练习页「有N人正在和你一起练习」（2026-11-29 张老师需求）：登录玩家轮询，返回
-// 全站当前正在练习的玩家摘要（排除自己）——练习页主板块下方一行深灰小字的 N 与
-// 点击展开的名单共同消费。
+// 练习页「有N人正在和你一起练习」（2026-11-29 张老师需求）：返回全站当前正在练习的
+// 玩家摘要（排除自己；未登录为全站）——练习页主板块下方一行深灰小字的 N 与点击展开的
+// 名单共同消费。**未登录可访问**（2026-11-30 张老师定，详见文末）。
 // 在线判定与右下角「正在练习」通知（/api/watch/notify）同源：livePracticers()
 // （心跳新鲜 + 已玩完至少一盘）。**与通知的两处差别**：
 //  ①关注（2026-11-29 张老师定「旁观不应该要求关注，关注只决定是否推送通知」）：
@@ -9,6 +9,9 @@
 //    不论 allow 全给，随行下发 canWatch——false 时客户端不画绿点、第二行右侧显
 //    「未开启旁观」且点击不跳转；notify 仍只推可旁观者（liveStreamers＝allow 子集）
 // 20:27 张老师定名单第二行「正在练习X级」：每行带 level（state.level），客户端按 LEVEL_NAMES 取名。
+// 2026-11-30 张老师定「未登录用户也应该可以看到在线练习列表，但去旁观时弹出登录窗口」：
+//  本接口**未登录可访问**（原 401 闸撤销）；未登录没有「自己」可排除（myUid=0），名单为全站。
+//  旁观页 /watch/[uid] 本身仍必登录（SSR 307 到登录页），客户端对未登录点卡片改为弹登录窗。
 // 上线开关与其他 /api/watch/* 一致：服务器 .env 设 LIVE_ENABLED=0 即关闭。
 
 import { NextResponse } from "next/server";
@@ -63,13 +66,14 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: "Not Found" }, { status: 404 });
   }
   const session = await getSession();
-  if (!session) return NextResponse.json({ error: "请先登录" }, { status: 401 });
+  /* 未登录可访问（2026-11-30）：没有「自己」可排除，myUid=0 不匹配任何人 */
+  const myUid = session?.uid ?? 0;
 
   /* 全站在线练习者（不论 allow），排除自己（自己不在「和你一起」里）；可选 ?exclude=<uid>
      再排除指定玩家（2026-11-29 21:41 张老师定旁观页底部「还有 n 人正在练习」——正在被旁观
      的那位不算「还有」，N 与名单在服务端一并剔除，两者天然一致） */
   const excludeUid = Number(new URL(req.url).searchParams.get("exclude"));
-  const candidates = livePracticers().filter((p) => p.uid !== session.uid && !(excludeUid > 0 && p.uid === excludeUid));
+  const candidates = livePracticers().filter((p) => p.uid !== myUid && !(excludeUid > 0 && p.uid === excludeUid));
   if (!candidates.length) return NextResponse.json({ ok: true, count: 0, streamers: [] });
   const ids = candidates.map((c) => BigInt(c.uid));
   const [users, scores] = await Promise.all([
