@@ -20280,10 +20280,13 @@ html.op-fakefs #online_play .op_root .owb_fs,
   align-items: center;
   gap: 4px;
   padding: 4px 10px;
-  border: 1px solid #656355;
+  /* 非 hover：描边 + 文字都是站内深灰 #636359（2026-11-30 09:11 张老师定「没有 hover 的
+     时候，文字和线条都是深灰色，只有人数是亮灰」）——与底部行 .owb_line 深灰小字 +
+     .owb_n 亮灰人数的色阶同口径；hover 才整体提亮（见 :hover 规则） */
+  border: 1px solid #636359;
   border-radius: 6px;
   background: #272822;
-  color: #b1b1a4;
+  color: #636359;
   font: 12px/18px Arial, Helvetica, sans-serif;
   letter-spacing: normal;
   text-shadow: none;
@@ -20293,13 +20296,13 @@ html.op-fakefs #online_play .op_root .owb_fs,
   cursor: default;
   user-select: none;
 }
-/* N：亮灰加粗，与底部行 .owb_n 同色 */
+/* N：亮灰加粗——徽标里**唯一**的亮色（张老师定「只有人数是亮灰」），与底部行 .owb_n 同色 */
 #online_play .op_root .owb_fs .owb_fs_n {
   color: #b1b1a4;
   font-weight: bold;
   font-variant-numeric: tabular-nums;
 }
-/* hover：整体字变亮、描边变亮灰（与 .owb_item:hover 边框同色） */
+/* hover：文字近白、描边亮灰（与 .owb_item:hover 边框同色）、人数金色 */
 #online_play .op_root .owb_fs:hover {
   border-color: #939387;
   color: #f2f2ea;
