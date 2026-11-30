@@ -17899,6 +17899,19 @@ body #header .nav li a.vs_new_hint,
   color: #a6e22e;
 }
 
+/* ==================== 导航「练习」绿字（2026-11-30 张老师定） ====================
+   「已登录用户开始游戏就变绿，提升参与感；游客走整页缓存不变」：本人在练习页首开
+   （#gboard[data-started]）即挂 .nav_practice_live 并**锁存**——active 绿 #a6e22e（与导航
+   hover 绿、上方 .vs_new_hint 同色），局内 F2 重开/切级别/局终都不回灰（09:41 张老师纠偏
+   「只要开过并停留在练习页，本地就一直绿」），**离开练习页**才回普通灰。判定完全在客户端
+   （PracticeNavHint.tsx 监听 DOM，零网络请求，与全站在线人数无关）。
+   特异性压过导航基础灰（桌面 body #header .nav li a / 移动端 .mn_menu li a）；
+   hover 伪类绿同色，hover 中零跳变。 */
+body #header .nav li a.nav_practice_live,
+.mn_menu li a.nav_practice_live {
+  color: #a6e22e;
+}
+
 /* ==================== 比赛页（2026-11-13 张老师需求） ====================
    版式：#page.two_columns 双栏壳。左=比赛列表（一比赛一 .box）+ Pager；
    右=玩家卡片 +「我的统计」（登录态）+「全网统计」。

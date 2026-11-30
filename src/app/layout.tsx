@@ -27,6 +27,7 @@ import { getOpenmsLink } from "@/lib/openms";
 import { OpenmsConsentModal } from "@/components/OpenmsConsentModal";
 import { BotChallengeGate } from "@/components/BotChallengeGate";
 import { VsNavLink } from "@/components/VsNewHint";
+import { PracticeNavLink } from "@/components/PracticeNavHint";
 
 export async function generateMetadata(): Promise<Metadata> {
   return {
@@ -137,8 +138,12 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                     比赛
                   </Link>
                 </li>
+                {/* 练习（2026-11-30 张老师定「已登录用户开始游戏就变绿，提升参与感；游客
+                    走整页缓存不变」）：登录态挂 PracticeNavLink 监听 #gboard[data-started]
+                    ——首开即绿并锁存（重开/切级别不回灰），离开练习页回灰；游客渲染普通
+                    Link，零客户端 JS、不破缓存 */}
                 <li>
-                  <Link prefetch={false} href="/online">练习</Link>
+                  {session ? <PracticeNavLink /> : <Link prefetch={false} href="/online">练习</Link>}
                 </li>
                 {/* 对决入口（2026-11-11）：登录态才显示（/vs 页本身有登录门槛）。
                     新功能绿字（2026-11-12 00:00 张老师改版）：未看过对决页的用户
