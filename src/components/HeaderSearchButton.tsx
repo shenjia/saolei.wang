@@ -24,7 +24,7 @@ export function HeaderSearchButton() {
         </svg>
       </button>
       <span className="nav_bubble" role="tooltip">
-        按 / 全局搜索，按 # 搜索玩家
+        按 <b className="gs_key">/</b> 全局搜索，按 <b className="gs_key">#</b> 搜索玩家
       </span>
     </span>
   );

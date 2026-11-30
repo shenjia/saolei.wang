@@ -21162,17 +21162,17 @@ body #header .nav li .gs_nav_host {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
+  width: 24px; /* 2026-11-30 张老师：左右间距再缩小（原 30px，两侧各收 3px 保持对称） */
   height: 44px;
 }
 body #header .nav li .gs_nav_btn {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
+  width: 24px;
   height: 44px;
   /* 压死 legacy 裸 button 全站重样式：margin-right:8px（与气泡 li 间 8px 缝的真凶，
-     且 flex 容器 30px 内连带把按钮收缩成 22px）、font-size:20px/line-height:30px、
+     且 flex 容器内连带把按钮收缩成 22px）、font-size:20px/line-height:30px、
      padding:8px 24px、渐变底等 */
   margin: 0;
   padding: 0;
@@ -21191,9 +21191,14 @@ body #header .nav li .gs_nav_btn svg {
   display: block;
   width: 20px; /* 与消息气泡 BubbleIcon 同尺寸 */
   height: 20px;
-  /* 右移 2.5px（flex 居中下 margin-left 参与分配）：补偿消息气泡 svg 自身
-     在 30px 盒内的 5px 左空隙，使「下载→搜索」与「搜索→气泡」两处视觉间隙相等 */
+  /* 右移 2.5px（flex 居中下 margin-left 参与分配）：补偿消息气泡 svg 自身 5px 左空隙，
+     保两侧视觉间隙相等；2026-11-30 张老师：间距再缩小 host 30→24px，两侧各收 3px */
   margin-left: 5px;
+}
+/* 气泡内快捷键字符（2026-11-30 张老师）：亮灰加粗 */
+body #header .nav li .nav_bubble .gs_key {
+  color: #f2f2ea;
+  font-weight: 700;
 }
 /* hover 气泡＝练习人数气泡同款（2026-11-30 张老师定「今后 hover 气泡都用
    带三角封边效果」）：复用 .nav_bubble 全套（暗底 #1e1f1c / #49483e 边 /
