@@ -57,6 +57,7 @@ import { toastLoading, toastLoadingDone } from "@/components/Toast";
 import { BOARD_SIZE, LEVEL_NAMES, MIN_3BV_FOR_3BVS, type VideoLevel } from "@/lib/config";
 import { LiveGateAction } from "./LiveGateAction";
 import { LiveFollowPrompt } from "./LiveFollowPrompt";
+import { LiveWatchedBadge } from "./LiveWatchedBadge";
 
 interface FeedRep {
   gameId: string;
@@ -312,6 +313,8 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
      两者由活跃值采集 effect 维护；<1 分钟时徽标位仍显示「N人正在旁观」 */
   const [watchedMin, setWatchedMin] = useState(0);
   const [actGained, setActGained] = useState(0);
+  /* 每日封顶态（服务端回 {capped:true}＝当日旁观活跃值已达 300）：徽标 N 后缀「今日已达上限」 */
+  const [capReached, setCapReached] = useState(false);
   /* 玩家当前局完成百分比（2026-11-27 19:21 张老师定）：已开安全格占比，
      feed 练习中带回——「对局中」气泡/按钮显示；停止/离线为 null */
   const [progress, setProgress] = useState<number | null>(null);
@@ -952,24 +955,25 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     if (countdownTimerRef.current !== null) clearInterval(countdownTimerRef.current);
   }, [stopEngine]);
 
+
   /* 旁观活跃值采集（2026-11-30 张老师定：旁观也和看录像一样记活跃值，但**需要去重**——
      同时开 3 个直播一分钟也只记 1 点；自己旁观自己不计）。
-     口径：引擎真在播（phase=playing；loading/waiting/ended 定格/倒计时那几秒不计）且页面
-     前台可见并有焦点（visible && hasFocus()，被别的窗口盖住不算观看——与「正在练习」通知同口径）。
+     口径：**玩家在练习中**（live && !stopped && !denied——有得看）且页面前台可见并有焦点
+     （visible && hasFocus()，被别的窗口盖住不算观看——与「正在练习」通知同口径）。
+     ⚠️ 12:59 张老师报「小号旁观几分钟无『已观看x分钟』」根因＝首版只认「引擎在播」：
+     旁观的真实形态是「盯『对局中 xx%』等玩家打完 + 偶尔回放封口局」，回放只是局间片段，
+     玩家一局几分钟里观众端引擎几乎不播（实测 70s 内 playing 占比 0）——按「引擎在播」
+     计等于「只有看回放才算旁观」。改为「有得看」即计：玩家停止/离线/被拒三态不计。
      记账粒度＝全局分钟序号 minute=floor(unix_sec/60)：本分钟内有效观看累计 ≥ 45 秒
-     才算「看满了这一分钟」→ 记该 minute。阈值取 45 而非 55：旁观连播每局之间有
-     3s 倒计时 + 加载（短局 10~20s 一局时每分钟非播放时间可达 8~12s），按 55 会把正常
-     连续旁观卡在阈值之下永远记不满；45 仍能排除「挂后台/被遮挡/只瞟一眼」（无效时间>15s）。
-     ⚠️ 计时器**不随 phase 重建**：短局连播（初级 10~20s 一局）phase 每 ~20s 抖一次，若把 phase
-     放进依赖，accMs 永远归零、一分钟永远记不满。改为 phaseRef 镜像、tick 内实时判——跨局
-     连续累计，只有非 playing 的那几秒不计入（与录像观看「暂停不计、继续累计」同口径）。
+     才算「看满了这一分钟」→ 记该 minute（45 容忍短暂失焦/切标签页；无效 >15s 不记）。
+     ⚠️ 计时器**不随 state 重建**：用 ref 镜像、tick 内实时判，跨局连续累计。
      去重两层（任一层失效另一层兜底）：
      ① localStorage 键 live_watch_min_<观众uid> 存最近 3 个已记分钟序号——同一账号的别的
         标签页/本页 StrictMode 双挂载先查到已记就不上报，跨标签页去重；
      ② 服务端 (user_id, minute) 主键 INSERT IGNORE 幂等（多设备/绕过客户端也只落 1 行）。
      只在登录态挂计时；viewerId===uid（自己旁观自己）不挂，零请求。 */
-  const phaseRef = useRef<Phase>(phase);
-  useEffect(() => { phaseRef.current = phase; }, [phase]);
+  const watchableRef = useRef(false);
+  useEffect(() => { watchableRef.current = live && !stopped && !denied; }, [live, stopped, denied]);
   useEffect(() => {
     // 自己旁观自己不计（2026-11-30 张老师定）：主闸在此，不挂计时器零请求；服务端 host===uid 兜底
     if (!loggedIn || !viewerId || viewerId === uid) return;
@@ -997,23 +1001,29 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
       setWatchedMin((m) => m + 1);
       if (readSeen().includes(minute)) return; // ① 别的标签页已记
       markSeen(minute);
-      const payload = JSON.stringify({ minute, host: uid });
-      try {
-        navigator.sendBeacon("/api/track/live-watch", new Blob([payload], { type: "application/json" }));
-        /* 活跃值 N（2026-11-30 张老师定「N=已上报分钟数」）：过了客户端去重闸并真实
-           发出上报的分钟数——与落库口径一致（别页已记/自己看自己不计），不虚报。
-           sendBeacon 无回执，服务端 ±10 分钟时钟偏移拒绝属极端边角，忽略 */
-        setActGained((n) => n + 1);
-      } catch { /* 统计埋点尽力而为 */ }
+      /* 活跃值 N（2026-11-30 张老师定「N=已上报分钟数」）：过了客户端去重闸并真实
+         发出上报的分钟数——与落库口径一致（别页已记/自己看自己不计），不虚报。
+         用 fetch keepalive 而非 sendBeacon：要读响应里的 capped（每日封顶 300）置徽标
+         封顶态；服务端 ±10 分钟时钟偏移拒绝属极端边角，忽略 */
+      setActGained((n) => n + 1);
+      fetch("/api/track/live-watch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ minute, host: uid }),
+        keepalive: true,
+      })
+        .then((r) => r.json())
+        .then((j: { capped?: boolean }) => { if (j?.capped) setCapReached(true); })
+        .catch(() => { /* 统计埋点尽力而为 */ });
     };
     /* 前台判定（与「正在练习」通知三件统一口径）：visible && document.hasFocus()。
-       每秒 tick 实时判，被别的窗口盖住/切后台/非播放态的那几秒不计入 accMs */
+       每秒 tick 实时判，被别的窗口盖住/切后台/玩家停止离线被拒的那几秒不计入 accMs */
     const isFront = () => document.visibilityState === "visible" && document.hasFocus();
     const tick = () => {
       const now = Date.now();
       const dt = lastTs ? Math.min(now - lastTs, 1500) : 0; // 单次 tick 最多记 1.5s（休眠唤醒防跳变）
       lastTs = now;
-      if (phaseRef.current !== "playing" || !isFront()) return;
+      if (!watchableRef.current || !isFront()) return;
       const minute = Math.floor(now / 60000);
       if (minute !== curMinute) {
         // 分钟边界：先结算上一分钟（看满了才记），再开新桶
@@ -1603,6 +1613,9 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
             /* 练习级别（22:15 张老师定带级别；22:27 定文案「正在练习X级」）：hostLevel 离线 null——
                此分支只在观看态渲染，但保险起见 null 退回不带级别的「正在练习」 */
             : <span className="live_host_playing">{hostLevel ? `正在练习${LEVEL_NAMES[hostLevel]}` : "正在练习"}</span>}
+          {/* 「已观看x分钟，活跃值+N」（2026-11-30 张老师定：紧跟「正在练习X级」之后，圆角矩形）；
+              <1 分钟不渲染。「N人正在旁观」徽标在主板块右侧（LiveViewersBadge），两者各司其职 */}
+          <LiveWatchedBadge watchedMin={watchedMin} actGained={actGained} capped={capReached} />
           {/* 「x人正在旁观」徽标已移出标题行（2026-11-30 张老师定「移到主板块右侧，和练习页
               显示的方式一致」）：现由 .op_root 直下的 LiveViewersBadge 承担，见文件末尾挂载处 */}
         </div>
@@ -1760,16 +1773,14 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           原生全屏只渲染全屏元素（rootRef）子树，挂这里全屏态照样可见。
           非全屏＝贴主板块右外侧、底边与板块外底缘对齐（组件内按练习页 ① 档公式定位，
           右侧放不下回 ②/③ 档）；全屏三形态＝fixed 贴屏幕右下角。
-          观看满 1 分钟后（张老师同日需求）徽标位换成「已观看x分钟，活跃值+N」——
-          x 亮灰、N 绿（与练习页「活跃+N」同配色）；hover 名单/「xx来了」照常 */}
+          恒显「N人正在旁观」（2026-11-30 12:58 张老师定「已观看x分钟」挪到标题行
+          「正在练习X级」之后——LiveWatchedBadge 承担，本徽标只管人数）；hover 名单/「xx来了」照常 */}
       <LiveViewersBadge
         className="lvb"
         count={viewerCount}
         viewerList={viewerList}
         watchUid={uid}
         fullscreen={webFs || fsNative}
-        watchedMin={watchedMin}
-        actGained={actGained}
       />
       {/* 关注引导（2026-11-29 张老师需求）：看完三局且未关注 → 下一局起播时弹
           「是否关注XXX？」；「以后再说」24h 内不再弹。nextGameStarted＝playing

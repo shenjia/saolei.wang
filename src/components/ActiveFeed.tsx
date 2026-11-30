@@ -44,7 +44,7 @@ const ACTIVE_COLS: { by: "act" | "beg" | "int" | "exp" | "cmt" | "watch" | "logi
   { by: "watch", label: "观看", tip: "7日内观看录像+旁观时长（分钟）" },
   { by: "cmt", label: "评论", tip: "7日内发表录像评论 / 文章评论" },
   { by: "login", label: "登录", tip: "7日内累计登录天数" },
-  { by: "act", label: "活跃指数", tip: "练习3BV计点＋录像级别加权分＋观看时长＋评论数＋登录点" },
+  { by: "act", label: "活跃指数", tip: "排行练习/录像初级1点·中级2点·高级10点；非排行练习初级/自定义0点·中级1点·高级5点；观看每分钟1点（旁观每天限300）；评论1点；登录1点" },
 ];
 
 export function ActiveFeed({

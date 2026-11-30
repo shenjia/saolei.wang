@@ -79,10 +79,12 @@ export async function POST(req: NextRequest) {
   const winExpInc = wonInt && level === "exp" ? 1 : 0;
   const winCusInc = wonInt && level === "cus" ? 1 : 0;
   // 活跃点（2026-11-08）：服务端逐盘计点（口径单一来源 lib/actpoints.ts，
-  // 与练习页客户端实时 +N 共用同一函数），败局也按 3BV 完成情况可能得分
-  const pts = practiceActPoints(level, wonInt === 1, bbbv, solvedBv);
+  // 与练习页客户端实时 +N 共用同一函数），败局也按 3BV 完成情况可能得分。
+  // 2026-11-30 张老师定两模式分口径：传 ranked——在线练习非排行 初级/自定义 0、
+  // 中级胜 1、高级胜 5（败局不计）；排行模式沿用 1/2/10
+  const pts = practiceActPoints(level, wonInt === 1, bbbv, solvedBv, ranked);
   // 分级别活跃点（2026-11-10 21:28 张老师定：活跃雷达初/中/高标签对齐活跃指数总分；
-  // 自定义胜局与初级同权重进 ptsBeg——地区活跃指数同口径）
+  // 自定义胜局与初级同权重进 ptsBeg——地区活跃指数同口径；非排行恒 0 由 pts 带出）
   const ptsBeg = level === "beg" || level === "cus" ? pts : 0;
   const ptsInt = level === "int" ? pts : 0;
   const ptsExp = level === "exp" ? pts : 0;

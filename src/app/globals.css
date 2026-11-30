@@ -19570,6 +19570,39 @@ body #header .nav li a.has_nav_bubble {
 .live_watch .live_host_playing .live_comp_link:hover {
   color: #fdc61a;
 }
+/* 「已观看x分钟，活跃值+N」徽标（2026-11-30 12:58 张老师定：紧跟「正在练习X级」之后，
+   圆角矩形包裹）：流内 inline-flex 不脱流、与标题行同高对齐；描边同 .live_viewers_badge
+   的 #656355、底色取板块深色略提亮一层 #3b3a32（站内行常态色）。x 亮灰 #b1b1a4、N 绿
+   #a6e22e（与练习页「活跃+N」同配色）。⚠️ 字号/行高必须显式写（.op_root 后代有更高
+   特异性的统一字体规则切断继承，同 .live_arrivals 注）。 */
+.live_watch .live_watched_badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 10px;
+  padding: 1px 10px;
+  border: 1px solid #656355;
+  border-radius: 6px;
+  background: #3b3a32;
+  color: #b1b1a4;
+  font: 12px/18px Arial, Helvetica, sans-serif;
+  letter-spacing: normal;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.live_watch .live_watched_badge .lwb_x {
+  margin: 0 2px;
+  color: #f2f2ea;
+  font-weight: bold;
+}
+.live_watch .live_watched_badge .lwb_n {
+  margin-left: 2px;
+  color: #a6e22e;
+  font-weight: bold;
+}
+.live_watch .live_watched_badge .lwb_cap {
+  margin-left: 4px;
+  color: #636359;
+}
 /* 旁观绿点（2026-11-28 张老师定「红点换绿点」；2026-11-27 原为直播红点 #e33——
    去直播化：红点是最强直播符号，改绿点＝「在线」语义）：紧靠「正在练习」右侧，
    动态脉冲；未开播灰态静止 */
