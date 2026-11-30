@@ -165,6 +165,8 @@ export interface WorldCountryDatum {
   bestRank: number;
   /** 领军人物总成绩（秒，两位小数显示用字符串） */
   bestSum: string;
+  /** 该国进入世界 TOP100 的人数（2026-11-30 张老师要求气泡展示） */
+  top100: number;
 }
 
 export interface WorldCountryStats {
@@ -176,6 +178,8 @@ const FULL_PAGE = "https://minesweepergame.com/common/ajax/ajax-ranking-world.ph
 // 综合排行指数只计该国进入世界前 N 名的选手（2026-11-30 张老师定 N=1000：
 // 只计 100 会让无人进 TOP100 的国家大面积零分没排名，当天由 100 放宽到 1000）
 const POWER_TOP_LIMIT = 1000;
+// 气泡「TOP100人数」的统计线（2026-11-30 张老师定：进世界前 100 的人数，与指数的 1000 线不同）
+const TOP100_COUNT_LIMIT = 100;
 // 并发 3（源站对 5 并发会出现 >8s 的 TTFB 超时）、单页超时 15s、失败重试 1 次
 // ——全量抓取一天只跑一次，慢一点无妨，口径完整性优先
 const FULL_CONCURRENCY = 3;
@@ -263,20 +267,27 @@ async function fetchWorldCountryStats(): Promise<WorldCountryStats | null> {
       console.error(`[worldtop] 探边异常: total=${total}, 首页行数=${first.rows.length}`);
       return null; // 探边失败/单页榜：降级
     }
-    const acc = new Map<string, { players: number; power: number; best: WorldRow }>();
+    const acc = new Map<string, { players: number; power: number; top100: number; best: WorldRow }>();
     const absorb = (rows: WorldRow[]) => {
       for (const r of rows) {
         const iso = FLAG_ISO[r.flag];
         if (!iso) continue; // 未知旗帜：不入聚合（几何图上也无对应国家）
-        // 指数只计 TOP1000 选手（2026-11-30 张老师定）；人数仍计全量
+        // 指数只计 TOP1000 选手（2026-11-30 张老师定）；TOP100 人数独立计数；人数仍计全量
         const inTop = r.rank <= POWER_TOP_LIMIT;
+        const inTop100 = r.rank <= TOP100_COUNT_LIMIT;
         const cur = acc.get(iso);
         if (cur) {
           cur.players += 1;
           if (inTop) cur.power += total - r.rank;
+          if (inTop100) cur.top100 += 1;
           if (r.rank < cur.best.rank) cur.best = r;
         } else {
-          acc.set(iso, { players: 1, power: inTop ? total - r.rank : 0, best: r });
+          acc.set(iso, {
+            players: 1,
+            power: inTop ? total - r.rank : 0,
+            top100: inTop100 ? 1 : 0,
+            best: r,
+          });
         }
       }
     };
@@ -305,6 +316,7 @@ async function fetchWorldCountryStats(): Promise<WorldCountryStats | null> {
         rank: 0, // 降序排完后统一回填
         players: v.players,
         power: v.power,
+        top100: v.top100,
         bestName: v.best.name,
         bestRank: v.best.rank,
         bestSum: v.best.sum,
@@ -337,8 +349,9 @@ async function fetchWorldCountryStats(): Promise<WorldCountryStats | null> {
     v7: 指数口径改为只计每国 TOP100 选手（2026-11-30 张老师改定）——升键丢弃旧口径缓存；
     v8: 指数计选手范围由 TOP100 放宽到 TOP1000（无人进 TOP100 的国家大面积零分没排名，
     当天二改）——升键再次强制重建；v8 首次重建恰逢常量编辑中间态（POWER_TOP_LIMIT
-    未定义 ReferenceError）把 null 缓存了一天，升 v9 立即重建 */
-export const getWorldCountryStats = unstable_cache(fetchWorldCountryStats, ["world-country-stats-v9"], {
+    未定义 ReferenceError）把 null 缓存了一天，升 v9 立即重建；
+    v10: 聚合新增每国 top100 人数（气泡「TOP100人数」行）——数据形状变更升键重建 */
+export const getWorldCountryStats = unstable_cache(fetchWorldCountryStats, ["world-country-stats-v10"], {
   revalidate: 86400,
   tags: ["world-country-stats"],
 });
