@@ -60,6 +60,8 @@ export function PrizeTable({
 }) {
   const [columns, setColumns] = useState<PrizeColumn[]>(initialColumns);
   const [rows, setRows] = useState<PrizeRow[]>(initialRows);
+  // 发放状态筛选（纯视图过滤，不影响数据）：all / paid / unpaid
+  const [paidFilter, setPaidFilter] = useState<"all" | "paid" | "unpaid">("all");
   const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [newName, setNewName] = useState("");
@@ -73,12 +75,19 @@ export function PrizeTable({
   const savingRef = useRef<string | null>(null);
 
   const customCols = columns.filter((c) => !c.builtin);
-  const grand = rows.reduce((s, r) => s + Object.values(r.amounts).reduce((a, b) => a + b, 0), 0);
+  // 筛选后的可见行：表格渲染、合计行、回车跳行、粘贴整列都以可见行为准——
+  // 隐藏行不该被合计统计，也不该被「跳下一行/整列粘贴」误伤
+  const viewRows = useMemo(
+    () => (paidFilter === "all" ? rows : rows.filter((r) => (paidFilter === "paid" ? r.paid : !r.paid))),
+    [rows, paidFilter]
+  );
+  const paidCount = useMemo(() => rows.reduce((s, r) => s + (r.paid ? 1 : 0), 0), [rows]);
+  const grand = viewRows.reduce((s, r) => s + Object.values(r.amounts).reduce((a, b) => a + b, 0), 0);
   const colTotals = useMemo(() => {
     const t: Record<string, number> = {};
-    for (const c of columns) t[c.key] = rows.reduce((s, r) => s + (r.amounts[c.key] ?? 0), 0);
+    for (const c of columns) t[c.key] = viewRows.reduce((s, r) => s + (r.amounts[c.key] ?? 0), 0);
     return t;
-  }, [columns, rows]);
+  }, [columns, viewRows]);
 
   // ---------- 单元格保存 ----------
   const saveCell = async (uid: number, key: string, raw: string) => {
@@ -156,8 +165,8 @@ export function PrizeTable({
     if (e.key === "Enter" && !e.nativeEvent.isComposing) {
       e.preventDefault();
       const val = (e.target as HTMLInputElement).value;
-      const idx = rows.findIndex((r) => r.uid === uid);
-      const next = rows[idx + 1];
+      const idx = viewRows.findIndex((r) => r.uid === uid);
+      const next = viewRows[idx + 1];
       void saveCell(uid, key, val);
       if (next) {
         // 下一格进入编辑态（草稿＝该格现值，0 则空），交给 effect 聚焦
@@ -180,11 +189,11 @@ export function PrizeTable({
     e.preventDefault();
     const lines = text.trim().split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
     if (!lines.length) return;
-    const start = rows.findIndex((r) => r.uid === uid);
+    const start = viewRows.findIndex((r) => r.uid === uid);
     if (start < 0) return;
     const vals: { uid: number; amount: number }[] = [];
     for (let i = 0; i < lines.length; i++) {
-      const r = rows[start + i];
+      const r = viewRows[start + i];
       if (!r) break;
       const n = Number(lines[i].replace(/[,，¥\s]/g, ""));
       if (!Number.isFinite(n) || n < 0) {
@@ -347,6 +356,25 @@ export function PrizeTable({
             + 添加列
           </button>
         )}
+        <span className="prize_filter" role="group" aria-label="按发放状态筛选">
+          {(
+            [
+              ["all", "全部", rows.length],
+              ["paid", "已发放", paidCount],
+              ["unpaid", "未发放", rows.length - paidCount],
+            ] as const
+          ).map(([k, label, n]) => (
+            <button
+              key={k}
+              type="button"
+              className={`prize_fbtn${paidFilter === k ? " on" : ""}`}
+              onClick={() => setPaidFilter(k)}
+            >
+              {label}
+              <i>{n}</i>
+            </button>
+          ))}
+        </span>
         <span className="prize_hint">
           回车跳下一行 · 从 Excel 复制一列后粘贴可整列填入 · 总奖金 <b style={{ color: "#fdc61a" }}>¥{prizeTotal.toLocaleString("en-US")}</b>
         </span>
@@ -380,7 +408,7 @@ export function PrizeTable({
             </tr>
           </thead>
           <tbody>
-            {rows.map((r) => {
+            {viewRows.map((r) => {
               const u = uidByName.get(r.uid);
               const total = Object.values(r.amounts).reduce((a, b) => a + b, 0);
               return (
@@ -463,7 +491,7 @@ export function PrizeTable({
                 {fmtAmt(Math.round(grand * 100) / 100)}
               </td>
               <td className="c sub">
-                {rows.filter((r) => r.paid).length}/{rows.length}
+                {viewRows.filter((r) => r.paid).length}/{viewRows.length}
               </td>
             </tr>
           </tfoot>

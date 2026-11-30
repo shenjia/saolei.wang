@@ -1987,6 +1987,43 @@ a.cheat_uid:hover .pt_bubble {
   font-size: 12px;
   color: #75715e;
 }
+/* 发放状态筛选（全部/已发放/未发放）：分段式，计数角标 */
+.prize_filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: #1c1c17;
+  border: 1px solid #49483e;
+  border-radius: 6px;
+}
+.prize_fbtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #8a877a;
+  font-size: 12px;
+  cursor: pointer;
+}
+.prize_fbtn i {
+  font-style: normal;
+  font-size: 11px;
+  color: #6c6c61;
+}
+.prize_fbtn:hover {
+  color: #d6d2c4;
+}
+.prize_fbtn.on {
+  background: #3a392f;
+  color: #f0eee3;
+}
+.prize_fbtn.on i {
+  color: #fdc61a;
+}
 table.admin_table.prize_table th.prize_col,
 table.admin_table.prize_table td.prize_cell {
   text-align: right;
