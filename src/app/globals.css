@@ -1852,12 +1852,18 @@ span.reltime[data-tip] {
 span.reltime[data-tip]::after {
   content: attr(data-tip);
   position: absolute;
-  bottom: 150%;
+  /* 间隙改固定 6px（11:36 张老师「日期的 hover 气泡能加三角不」）：原 bottom:150% 是
+     宿主高度的一半——行内文字 17px 高时约 8.5px、不同行高下不定，固定尺寸的三角接不上
+     源头。改 calc(100% + 6px) 后间隙恒定，::before 三角（6px）尖端恰好落在文字下沿 */
+  bottom: calc(100% + 6px);
   left: 50%;
   transform: translateX(-50%);
   background: #1e1f1c;
   color: #f8f8f2;
-  border: 1px solid #49483e;
+  /* 边框提亮 #49483e → #656355（11:5x 张老师定）：表格行 hover 背景 #49483e 与原边框色相同，
+     气泡边框与三角描边在 hover 行上物理隐形（像素采样实证）；提亮到练习页 .gicon .tip 同款
+     边框色，hover 行上边框与三角描边均可辨。与 .pt_bubble 同步改 */
+  border: 1px solid #656355;
   border-radius: 3px;
   padding: 1px 7px;
   font-size: 12px;
@@ -1868,7 +1874,36 @@ span.reltime[data-tip]::after {
   transition: opacity 0.08s;
   z-index: 9999;
 }
-span.reltime[data-tip]:hover::after {
+/* 下指小三角——实心底色 + drop-shadow 叠描边（12:12 张老师定「底色填充三角、边框保留」）。
+   ⚠️ 三角与气泡是同一宿主的两个伪元素，定位基准都是宿主：气泡 box 底边在
+   calc(100% + 6px)，三角 box 要「顶边贴气泡底、尖端落在宿主顶」→ bottom:100%
+   （box 底边＝宿主顶，高 6px 向上到气泡底边），border-top 实心 → 尖端朝下。
+   .reltime 的 ::after 被气泡本体占用、做不了 .pt_bubble 那种双层真描边——用双向水平
+   1px drop-shadow 给底色三角叠出斜边描边（drop-shadow 按 alpha 形状投影、透明 border 不参与）。
+   效果略糙于双层，正常倍率可辨 */
+span.reltime[data-tip]::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  /* 宽 12 / 高 7（12:16 张老师「三角上面多了一条线」）：高 7 使三角上端多伸 1px 盖住
+     气泡底边框在三角宽度内那段，三角内部与气泡内部连通；尖端仍落宿主文字顶 */
+  border: 6px solid transparent;
+  border-bottom: 0;
+  border-top: 7px solid #1e1f1c; /* 填气泡底色＝实心尖 */
+  filter: drop-shadow(1px 0 0 #656355) drop-shadow(-1px 0 0 #656355);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.08s;
+  /* z 10000 > 气泡 ::after 的 9999（12:25 张老师「日期三角顶部还是有条线」）：两伪元素同 z 时
+     ::after 按 DOM 序画在上，三角上伸盖底边框的那 1px 被气泡本体压回——横线复现。
+     提到 10000 让三角压过气泡本体，根部 1px 才真正盖住底边框。drop-shadow 只水平偏移，
+     影落在斜边外侧、不在三角内部成线 */
+  z-index: 10000;
+}
+span.reltime[data-tip]:hover::after,
+span.reltime[data-tip]:hover::before {
   opacity: 1;
 }
 /* 玩家名气泡（2026-10-29 张老师要求，二轮改版）：可点击玩家名 hover 显示
@@ -1884,11 +1919,14 @@ a.avatar_link:has(.pt_bubble),
 a.avatar_link .pt_bubble,
 .ranking_table td.name .ranking_name a .pt_bubble {
   position: absolute;
-  bottom: 150%;
+  /* 间隙改固定 6px（11:36 张老师「姓名的 hover 气泡能加三角不」）：原 bottom:150% 间隙随
+     宿主行高变，固定尺寸三角接不上源头。改 calc(100% + 6px) 后下指三角尖端恰好落在姓名文字顶 */
+  bottom: calc(100% + 6px);
   left: 50%;
   transform: translateX(-50%) translateY(4px);
   background: #1e1f1c;
-  border: 1px solid #49483e;
+  /* 边框提亮 #49483e → #656355（11:5x 张老师定，同 span.reltime 注），admin.css 须同步 */
+  border: 1px solid #656355;
   border-radius: 3px;
   padding: 1px 7px;
   font-size: 12px;
@@ -1899,6 +1937,38 @@ a.avatar_link .pt_bubble,
   opacity: 0;
   transition: opacity 0.08s, transform 0.08s;
   z-index: 9999;
+}
+/* 下指小三角——双层实心 + 描边（12:12 张老师定「底色填充三角、边框保留」，同 .nav_bubble）：
+   ::before 外层边框色（宽 12 / 高 7）+ ::after 内层底色（宽 10 / 高 7），::after 画在外层之上，
+   外层露 1px 斜边＝描边、内层填满＝实心。
+   ⚠️ 内层 top:100%（12:16 张老师「三角上面多了一条线」）：从 padding-box 底边起、高 7px
+   ——上 1px 盖住气泡底边框在三角宽度内的那一段，三角内部与气泡内部连通；下 6px 伸出
+   气泡，尖端落在宿主文字顶。外层 calc(100% + 1px) 跨过边框、高 7px：底边与内层尖端齐平
+   （两层尖端同点收口），斜边露出 1px 描边。上指的 .nav_bubble 没这问题——内层 top:-6px
+   底边恰在 border-box 顶边 y=0，天然盖住边框 */
+a.avatar_link .pt_bubble::before,
+.ranking_table td.name .ranking_name a .pt_bubble::before,
+a.avatar_link .pt_bubble::after,
+.ranking_table td.name .ranking_name a .pt_bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-bottom: 0;
+}
+a.avatar_link .pt_bubble::before,
+.ranking_table td.name .ranking_name a .pt_bubble::before {
+  top: calc(100% + 1px);
+  border-top: 7px solid #656355; /* 外层：边框色描边 */
+}
+a.avatar_link .pt_bubble::after,
+.ranking_table td.name .ranking_name a .pt_bubble::after {
+  top: 100%;
+  border-left-width: 5px;
+  border-right-width: 5px;
+  border-top: 7px solid #1e1f1c; /* 内层：气泡底色，填满三角（上 1px 盖底边框） */
 }
 a.avatar_link .pt_bubble .pt_id,
 a.avatar_link .pt_bubble .pt_en,
@@ -1930,6 +2000,13 @@ a.avatar_link:hover .pt_bubble,
     left: 0;
     transform: none;
     transition: opacity 0.08s;
+  }
+  /* 左对齐变体的三角（11:36 加三角）：气泡左缘贴宿主左缘、向右展开，三角居中会偏离
+     窄姓名——改贴气泡左起 10px（≈padding 7px + 半个字），仍指向宿主姓名。双层同移 */
+  #video_view .video_cell .meta_area .pt_bubble::before,
+  #video_view .video_cell .meta_area .pt_bubble::after {
+    left: 10px;
+    transform: none;
   }
   #video_view .video_cell .meta_area a:hover .pt_bubble {
     transform: none;
@@ -17948,23 +18025,45 @@ body #header .nav li a.nav_practice_live,
   pointer-events: none; /* 气泡不接鼠标：移入气泡不触发宿主 mouseleave 闪烁 */
   opacity: 0;
   transition: opacity 0.08s;
+  /* 投影（11:36 张老师「要加点阴影，否则和下面的文字重叠后看不清楚」）：气泡朝下盖在
+     「今日练习」等深色内容上，暗底 #1e1f1c 与页面底色对比不足——投影把气泡托出层次。
+     同练习页 .gicon .tip 的 0 4px 12px rgba(0,0,0,.45) */
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
   /* 顶层：压过吸顶 header(900) 与全站任何层（首页 UpdateNotice/EmailBindNotice 遮罩除外——
      它们是模态，盖住气泡是对的） */
   z-index: 9999;
 }
-/* 上指小三角：钉在气泡顶边、水平居中，尖端指向宿主。
-   高 6px（top:-6px）：尖端恰好落在宿主 border-box 下沿（像素级扫描实证：导航三角尖 y=44
-   ＝顶栏底 y=44，间隙 0）。三角与气泡边框同色，视觉上就是气泡顶边「长出」一个尖 */
+/* 上指小三角——**实心 + 描边**（12:12 张老师定「气泡内底色也填充三角，只是边框保留」）。
+   双层：::before 外层＝边框色三角（宽 12 / 高 7，top:-7px 尖端落在宿主 border-box 下沿），
+   ::after 内层＝气泡底色三角（宽 10 / 高 6，top:-6px）。::after 文档序在后画在外层之上，
+   外层只露出 1px 的两条斜边＝描边，内层填满三角内部＝与气泡同底色的实心尖。
+   ⚠️ 单层底色三角会把气泡顶边框线切断、看着像缺口（11:46 判例）；单层边框色三角在浅色
+   背景上看着像空心（12:12 判例）——两种单层都不对，必须双层。
+   像素级扫描实证：外层尖端 y=44＝顶栏底，间隙 0 */
 .nav_bubble::before,
-.entry_bubble::before {
+.entry_bubble::before,
+.nav_bubble::after,
+.entry_bubble::after {
   content: "";
   position: absolute;
-  top: -6px;
   left: 50%;
   transform: translateX(-50%);
-  border: 5px solid transparent;
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
   border-top: 0;
-  border-bottom: 6px solid #49483e;
+  pointer-events: none;
+}
+.nav_bubble::before,
+.entry_bubble::before {
+  top: -7px;
+  border-bottom: 7px solid #49483e; /* 外层：边框色描边 */
+}
+.nav_bubble::after,
+.entry_bubble::after {
+  top: -6px;
+  border-left-width: 5px;
+  border-right-width: 5px;
+  border-bottom: 6px solid #1e1f1c; /* 内层：气泡底色，填满三角 */
 }
 /* 数字 X：亮灰（站点次级标题同灰）加粗，与 BV 动态 .bv_num 同色 */
 .nav_bubble .bt_num,

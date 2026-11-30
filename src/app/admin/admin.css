@@ -1520,11 +1520,14 @@ a.link .pt_bubble,
 a.avatar_link .pt_bubble,
 a.cheat_uid .pt_bubble {
   position: absolute;
-  bottom: 150%;
+  /* 间隙改固定 6px + 实心描边三角（2026-11-30 张老师「姓名的 hover 气泡能加三角」+
+     「底色填充三角、边框保留」）：同主站 globals.css .pt_bubble 改法，两处须同步 */
+  bottom: calc(100% + 6px);
   left: 50%;
   transform: translateX(-50%) translateY(4px);
   background: #1e1f1c;
-  border: 1px solid #49483e;
+  /* 边框提亮 #49483e → #656355（11:5x 张老师定，同主站） */
+  border: 1px solid #656355;
   border-radius: 3px;
   padding: 1px 7px;
   font-size: 12px;
@@ -1535,6 +1538,37 @@ a.cheat_uid .pt_bubble {
   opacity: 0;
   transition: opacity 0.08s, transform 0.08s;
   z-index: 9999;
+}
+/* 下指小三角——双层实心 + 描边（同主站）：::before 外层边框色 + ::after 内层底色。
+   内层 top:100% 高 7px（上 1px 盖住气泡底边框那段，三角与气泡内部连通——12:16 张老师
+   「三角上面多了一条线」修正），外层 calc(100%+1px) 高 7px */
+a.link .pt_bubble::before,
+a.avatar_link .pt_bubble::before,
+a.cheat_uid .pt_bubble::before,
+a.link .pt_bubble::after,
+a.avatar_link .pt_bubble::after,
+a.cheat_uid .pt_bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-bottom: 0;
+}
+a.link .pt_bubble::before,
+a.avatar_link .pt_bubble::before,
+a.cheat_uid .pt_bubble::before {
+  top: calc(100% + 1px);
+  border-top: 7px solid #656355; /* 外层：边框色描边 */
+}
+a.link .pt_bubble::after,
+a.avatar_link .pt_bubble::after,
+a.cheat_uid .pt_bubble::after {
+  top: 100%;
+  border-left-width: 5px;
+  border-right-width: 5px;
+  border-top: 7px solid #1e1f1c; /* 内层：气泡底色，填满三角（上 1px 盖底边框） */
 }
 a.link .pt_bubble .pt_id,
 a.link .pt_bubble .pt_en,
