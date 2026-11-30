@@ -138,10 +138,9 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                     比赛
                   </Link>
                 </li>
-                {/* 练习（2026-11-30 张老师定「已登录用户开始游戏就变绿，提升参与感；游客
-                    走整页缓存不变」）：登录态挂 PracticeNavLink 监听 #gboard[data-started]
-                    ——首开即绿并锁存（重开/切级别不回灰），离开练习页回灰；游客渲染普通
-                    Link，零客户端 JS、不破缓存 */}
+                {/* 练习（2026-11-30 张老师定「全站有人练习就绿，所有登录用户可见；游客走
+                    整页缓存不变」）：登录态挂 PracticeNavLink 轮询 /api/watch/online-count，
+                    count>0 即绿；游客渲染普通 Link，零客户端 JS、不破缓存 */}
                 <li>
                   {session ? <PracticeNavLink /> : <Link prefetch={false} href="/online">练习</Link>}
                 </li>

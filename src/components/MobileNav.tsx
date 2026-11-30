@@ -86,11 +86,11 @@ export function MobileNav({
   // 显示 active 绿；移动端无 hover，点进对决页时计入 localStorage 后不再变绿。
   // 2026-11-19 上线满一周整体下线——详见 VsNewHint.tsx
   const [vsNew, dismissVsNew] = useVsNewHint();
-  // 「练习」绿字（2026-11-30 张老师定「已登录用户开始游戏就变绿」）：自己首开即挂
-  // .nav_practice_live 并锁存——局内重开/切级别不回灰，离开练习页才回灰；纯 DOM 监听
-  // #gboard[data-started]，零网络请求。游客 enabled=false 不装监听（整页缓存页不为本
-  // 指示器引入客户端行为）
-  const practiceLive = usePracticeLive(user !== null);
+  // 「练习」绿字（2026-11-30 张老师定「全站有人练习就绿，所有登录用户可见」）：轮询
+  // /api/watch/online-count，count>0 挂 .nav_practice_live。桌面导航（>960）隐藏本组件时
+  // 不重复轮询——usePracticeLive 接受 matchMedia 谓词，只有半移动/移动断点才真正发请求。
+  // 游客 enabled=false 不轮询（整页缓存页不为本指示器引入客户端行为）
+  const practiceLive = usePracticeLive(user !== null, pollWhenMobile);
   // 路由切换后收起菜单：渲染期对比上次 pathname（软导航即视为已离开菜单，
   // 不用 useEffect——项目 react-hooks/set-state-in-effect 规则禁止 effect 内同步 setState）
   const pathname = usePathname();
@@ -129,7 +129,7 @@ export function MobileNav({
                 {/* /titles 文案随观看者称号体系切换（军衔/称号）；
                     /vs「对决」未看过时挂绿字 class，点击计入 localStorage（移动端无 hover）。
                     /tournaments「比赛」2026-11-28 起不再按状态变色，与其他项同色。
-                    /online「练习」自己开始游戏时挂 .nav_practice_live（2026-11-30，仅登录态） */}
+                    /online「练习」全站有人练习时挂 .nav_practice_live（2026-11-30，仅登录态） */}
                 <Link
                   prefetch={false}
                   href={l.href}
