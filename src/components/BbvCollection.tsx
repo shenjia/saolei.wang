@@ -1,6 +1,7 @@
 // 个人主页侧栏「收集墙」版块（2026-10-13 张老师方案，设计稿 design/3bv-collection.html v3；
 // 2026-10-27 改「收集墙」：3BV / PB 两个筛选器 + 两种配色，选择记在 localStorage；
-// 2026-11-30 张老师定：标题改「BV收集墙」、筛选器下线——全 PB 已在「纪录」板块体现，
+// 2026-11-30 张老师定：标题改「BV收集」（02:40 首定「BV收集墙」，10:14 去掉「墙」字）、
+// 筛选器下线——全 PB 已在「纪录」板块体现，
 // 收集墙只保留级别三色一档；旧链接 ?bbv=pb / ?bbv=3bv 参数被忽略，落地同为级别三色）。
 // 每个级别一行：级别名 + 已收集/总数 + 3px 进度条（同筛选器高亮线粗细）+ 方格墙。
 // 方格区间 = level_3bv_range 表的站内统计区间（2026-10-14 张老师：下限按现行排行规则
@@ -69,7 +70,7 @@ export function BbvCollection({
 }) {
   return (
     <div className="box" id="user_3bv">
-      <h2 className="bbv_title">BV收集墙</h2>
+      <h2 className="bbv_title">BV收集</h2>
       {VIDEO_LEVELS.map((level) => {
         const range = ranges[level];
         if (!range) return null;
