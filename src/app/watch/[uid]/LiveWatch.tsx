@@ -1882,6 +1882,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         count={viewerCount}
         viewerList={viewerList}
         watchUid={uid}
+        ownUid={viewerId}
         fullscreen={webFs || fsNative}
       />
       {/* 关注引导（2026-11-29 张老师需求）：看完三局且未关注 → 下一局起播时弹
