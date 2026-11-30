@@ -47,16 +47,24 @@ export const LIVE_STALE_MS = 12_000;
 /* ---- 观众计数（2026-11-27 14:12 张老师需求）----
  * feed 路由每次被粉丝拉取时上报（feedViewerTouch）；心跳响应带回
  * viewers（练习页「自定义」tab 变「x人旁观」）。内存单例（dev 单进程
- * 足够，不落盘）：key＝`<被旁观玩家uid>:<观众uid>` → 最近活跃时刻，
- * 超过 VIEWER_TTL_MS 的对子视为离场；viewerCount 按被旁观玩家聚合去重。
+ * 足够，不落盘）：key＝`<被旁观玩家uid>:<观众uid>` → { first, last }，
+ * 超过 VIEWER_TTL_MS 的对子视为离场（名单/计数口径不变）；离场后宽限
+ * VIEWER_GRACE_MS 内回来沿用原 first（气泡「真实旁观时长」，2026-11-30），
+ * 超宽限才清档；viewerCount 按被旁观玩家聚合去重。
  * ⚠️ 单例必须挂 globalThis（2026-11-27 15:15 实证）：Turbopack dev 下
  * page bundle 与 API route bundle 各自实例化本模块，模块级变量不互通
  * （feed touch 写入、user page SSR 读到 0）——globalThis 强制跨 bundle
  * 共享同一 Map。 */
 const VIEWER_TTL_MS = 15_000;
+/** 断档宽限（2026-11-30 张老师定「气泡改成真实旁观时长」）：心跳断档超 VIEWER_TTL_MS
+ *  即离场（名单/人数不再含他，判活口径不变），但**宽限期内回来沿用原 first**——
+ *  后台标签页被浏览器节流、网络抖动、短暂离开页面都不算「重新旁观」，气泡里的
+ *  「已旁观 N 分钟」不归 1 重走；断档超宽限才真正清档，再看算新一轮 */
+const VIEWER_GRACE_MS = 5 * 60_000;
 /** 观众在场记录：last＝最近一次拉 feed 的时刻（TTL 判活），first＝本轮连续
- *  在场的起始时刻（旁观时长口径，2026-11-28 张老师定）。离场超过 TTL 后
- *  对子被清掉，再看算新一轮——时长从重新进入起算 */
+ *  在场的起始时刻（旁观时长口径，2026-11-28 张老师定）。离场超 TTL 即出名单，
+ *  宽限期内回来沿用 first（2026-11-30「真实旁观时长」）；超宽限对子才被清掉，
+ *  再看算新一轮——时长从重新进入起算 */
 type LiveViewerSeen = { first: number; last: number };
 type LiveViewerGlobal = { __liveViewers?: Map<string, LiveViewerSeen>; __liveViewersSweep?: number };
 const viewerG = globalThis as typeof globalThis & LiveViewerGlobal;
@@ -69,13 +77,17 @@ export function feedViewerTouch(streamerUid: number, viewerUid: number): void {
   const now = Date.now();
   const key = `${streamerUid}:${viewerUid}`;
   const prev = viewerLastSeen.get(key);
-  /* 已在册只刷新 last，first 保持首次进入时刻；连续在场不重置计时 */
-  viewerLastSeen.set(key, prev ? { first: prev.first, last: now } : { first: now, last: now });
-  /* 惰性清理：整表 15s 扫一次，过期对子离场 */
+  /* 在册（含宽限期内断档的）只刷新 last，first 保持首次进入时刻；宽限期内回来
+     沿用原计时（2026-11-30「真实旁观时长」），超宽限才算新一轮 */
+  viewerLastSeen.set(
+    key,
+    prev && now - prev.last <= VIEWER_GRACE_MS ? { first: prev.first, last: now } : { first: now, last: now },
+  );
+  /* 惰性清理：整表 15s 扫一次，断档超宽限的对子才真正离场清档 */
   if (now - lastSweepBox.get() < VIEWER_TTL_MS) return;
   lastSweepBox.set(now);
   for (const [k, v] of viewerLastSeen) {
-    if (now - v.last <= VIEWER_TTL_MS) continue;
+    if (now - v.last <= VIEWER_GRACE_MS) continue;
     viewerLastSeen.delete(k);
   }
 }
