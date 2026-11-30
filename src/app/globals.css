@@ -20316,7 +20316,9 @@ html.op-fakefs #online_play .op_root .owb_fs,
   position: absolute;
   left: 0;
   bottom: calc(100% + 6px);
-  min-width: 200px;
+  /* 宽度按最长行自适应（2026-11-30 09:16 张老师截图「气泡应自适应宽度，右边不要留那么多空」）：
+     此前 min-width:200px 在名单短时把卡撑宽、右侧留一大块空白。去掉下限，width:max-content
+     贴最长行；max-width 仍兜长名单/窄屏（超长人名/称号在行内省略） */
   width: max-content;
   max-width: min(360px, calc(100vw - 24px));
   max-height: min(420px, 70vh);
