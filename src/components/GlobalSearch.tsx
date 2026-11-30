@@ -13,6 +13,8 @@
 // · 防抖 250ms 调 /api/global-search（与排行/录像搜索下拉同节奏）
 // · ↑↓ 选择、Enter 打开、Esc/点遮罩关闭；输入框聚焦时按 / 正常输入不触发本浮窗
 // · 底部操作提示只在输入了内容开始搜索后显示（2026-11-30 二轮）
+// · # 玩家搜索无结果 → 「没有找到符合条件的玩家，试试全局搜索？」（金色可点，
+//   点击切回全量模式用相同关键字重查，2026-11-30 张老师需求）
 // · 样式复用登录浮窗的暗玻璃语言（Monokai 色 #272822/#49483e/#f8f8f2）
 
 import { useEffect, useRef, useState } from "react";
@@ -353,7 +355,23 @@ export function GlobalSearch() {
           {loading && <span className="gsearch_loading">搜索中…</span>}
         </div>
         {hasQuery && !loading && results.length === 0 && (
-          <div className="gsearch_empty">无匹配结果</div>
+          // # 玩家搜索空态（2026-11-30 张老师需求）：引导切到全局搜索（金色可点），
+          // 关键字保留原样——mode 变化触发同一个查询 effect，自动带相同关键字重查
+          mode === "user" ? (
+            <div className="gsearch_empty">
+              没有找到符合条件的玩家，试试
+              <button
+                type="button"
+                className="gs_empty_switch"
+                onClick={() => setMode("all")}
+              >
+                全局搜索
+              </button>
+              ？
+            </div>
+          ) : (
+            <div className="gsearch_empty">无匹配结果</div>
+          )
         )}
         {results.length > 0 && (
           <ul className="gsearch_list">

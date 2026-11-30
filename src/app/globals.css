@@ -21145,6 +21145,21 @@ html.op-fakefs #online_play .op_root .owb_fs,
   font-size: 13px;
   color: #939387;
 }
+/* # 玩家搜索空态「全局搜索」切换链接（2026-11-30 张老师需求）：金色同 NF 标记，
+   button 重置为行内文本，hover 提亮 */
+.gs_empty_switch {
+  background: none;
+  border: 0;
+  padding: 0;
+  margin: 0 2px;
+  font: inherit;
+  color: #e6db74;
+  cursor: pointer;
+}
+.gs_empty_switch:hover {
+  color: #f6ecab;
+  text-decoration: underline;
+}
 .gsearch_foot {
   display: flex;
   justify-content: space-between;
