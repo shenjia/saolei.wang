@@ -42,6 +42,16 @@ export interface PracticeToday {
 const N = (v: bigint | number | null | undefined): number => Number(v ?? 0);
 
 /**
+ * 渲染日序号（+08:00 切天，与 practice_daily.day 同式）。SSR 页面下发给
+ * StaleDayGuard 做「跨天旧页自愈」：浏览器退出再进/标签恢复（bfcache）会还原
+ * 跨天前渲染的旧页面且不重新请求，SSR 注入的「今日」统计快照（今日已完成/
+ * 已收集 BV/PB/活跃）即成旧一日数据（2026-12-01 用户 27228 实锤：11-29 回前台
+ * 显示的是 11-28 快照，刷新自愈）。客户端侧同式计算本地日序号比对即可，
+ * 与客户端时区无关（+28800 抵消）。
+ */
+export const todayDayIdx = (): number => Math.floor((dayStart(0) + 28800) / 86400);
+
+/**
  * 近 7 天我的分日活跃值（不含今天；2026-11-11 张老师要求首页趋势曲线改画自己活跃值，
  * 同日二轮定 7 天窗口——act_points 11-08 起记，30 天窗口前段全是 0）。
  * 口径与 getRankedToday 的今日活跃值（活跃榜 active_points 单日口径）严格一致，五源分日聚合：

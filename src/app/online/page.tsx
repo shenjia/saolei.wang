@@ -13,8 +13,10 @@ import type { Metadata } from "next";
 import { unstable_cache } from "next/cache";
 import CoreOnlinePage from "@/core/src/app/online/page";
 import SignupInvite from "@/components/SignupInvite";
+import StaleDayGuard from "@/components/StaleDayGuard";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { todayDayIdx } from "@/lib/practice";
 import { getMyScoreSnapshot } from "@/lib/tournament";
 import { parseTourMetric, type TourMetricKey } from "@/lib/tour-metric";
 
@@ -178,6 +180,9 @@ export default async function OnlinePage({
   const players = await getSignupPlayers();
   return (
     <>
+      {/* 跨天旧页自愈守卫（2026-12-01）：退出浏览器再进/标签恢复还原跨天前 SSR
+          快照时回前台自动 reload 一次吃新数据；对局进行中延迟到局间空档（零 DOM） */}
+      <StaleDayGuard day={todayDayIdx()} />
       <CoreOnlinePage comp={comp} compError={compError} />
       <SignupInvite logged={!!session} players={players} />
     </>

@@ -60,9 +60,10 @@ import { SiteStats } from "@/components/SiteStats";
 import { FlopSprites } from "@/components/FlopSprites";
 import { VideoHot } from "@/components/VideoHot";
 import { PracticeToday } from "@/components/PracticeToday";
+import StaleDayGuard from "@/components/StaleDayGuard";
 import { ReviewEntry } from "@/components/ReviewEntry";
 import { PracticeEntryTip, UploadEntryTip } from "@/components/HomeEntryTips";
-import { getPracticeToday, getRankedToday } from "@/lib/practice";
+import { getPracticeToday, getRankedToday, todayDayIdx } from "@/lib/practice";
 import { getSiteUpdates } from "@/lib/site-updates";
 import { getFeedSalts } from "@/lib/feedsalt";
 import { title as assessTitle, recordNewsExpTime } from "@/lib/assess";
@@ -158,6 +159,9 @@ export default async function HomePage() {
         + 「···加载更多」递增 +10、五轮起未登录也弹——uid=0 组件内只给登录提示）：
         有更新历史才挂载；渲染在 #page 外同邮箱提醒口径 */}
     {updates.length > 0 && <UpdateNotice updates={updates} uid={session?.uid ?? 0} />}
+    {/* 跨天旧页自愈守卫（2026-12-01）：「今日练习」同为 SSR 快照，退出浏览器再进/
+        标签恢复还原跨天前旧页面时回前台自动 reload 一次吃新数据（零 DOM） */}
+    <StaleDayGuard day={todayDayIdx()} />
     <div id="page" className="two_columns">
     <ul id="home">
       <li className="main">
