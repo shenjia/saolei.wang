@@ -2,19 +2,51 @@
 
 // 全局快捷搜索浮窗（2026-11-30 张老师需求）：任意页面按 / 弹出半透明遮罩 +
 // 居中搜索框，可搜玩家、录像、帖子、比赛；条目前带类型徽标「玩家/录像/帖子/比赛」。
+// · / → 全量搜索；# → 只搜玩家（Placeholder「按ID/姓名搜索玩家」，2026-11-30 二轮）
+//   两键都只在焦点不在输入类元素时生效（输入框里打 / 或 # 是正常输入）
 // · 汉字 → 玩家 / 帖子标题 / 比赛名；纯数字 → 用户ID + 录像ID（玩家永远在前，API 序保证）
+// · 行内身份（2026-11-30 二轮）：玩家=#ID 中文名（英文名）+性别标记+军衔（称号）；
+//   录像=#ID 级别 成绩 NF +上传者姓名+性别+军衔；帖子=标题 +右侧作者姓名+性别+军衔。
+//   称号对 {m,c} 由 TitleBadge 按观看者体系渲染，与全站行内口径一致
 // · 防抖 250ms 调 /api/global-search（与排行/录像搜索下拉同节奏）
 // · ↑↓ 选择、Enter 打开、Esc/点遮罩关闭；输入框聚焦时按 / 正常输入不触发本浮窗
+// · 底部操作提示只在输入了内容开始搜索后显示（2026-11-30 二轮）
 // · 样式复用登录浮窗的暗玻璃语言（Monokai 色 #272822/#49483e/#f8f8f2）
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LEVEL_NAMES } from "@/lib/config";
+import { TitleBadge } from "./TitleBadge";
+
+type TitlePair = { m: string; c: { name: string; color: string } | null };
 
 type GsResult =
-  | { type: "player"; id: number; name: string; englishName: string | null }
-  | { type: "video"; id: number; name: string; level: string; realTime: number | null }
-  | { type: "post"; id: number; title: string }
+  | {
+      type: "player";
+      id: number;
+      name: string;
+      englishName: string | null;
+      sex: number;
+      title: TitlePair;
+    }
+  | {
+      type: "video";
+      id: number;
+      level: string;
+      realTime: number | null;
+      nf: boolean;
+      uname: string;
+      usex: number;
+      title: TitlePair;
+    }
+  | {
+      type: "post";
+      id: number;
+      title: string;
+      uname: string;
+      usex: number;
+      atitle: TitlePair;
+    }
   | { type: "tour"; id: number; name: string; start: number; end: number };
 
 const TYPE_LABELS: Record<GsResult["type"], string> = {
@@ -31,20 +63,14 @@ function tourStatus(start: number, end: number): string {
   return "已结束";
 }
 
-function rowSub(r: GsResult): string {
-  switch (r.type) {
-    case "player":
-      return r.englishName ? `#${r.id} ${r.englishName}` : `#${r.id}`;
-    case "video": {
-      const lv = LEVEL_NAMES[r.level as keyof typeof LEVEL_NAMES] ?? r.level;
-      const t = r.realTime != null ? `${(r.realTime / 1000).toFixed(2)}秒` : "";
-      return [lv, t, r.name].filter(Boolean).join(" · ");
-    }
-    case "post":
-      return "";
-    case "tour":
-      return tourStatus(r.start, r.end);
-  }
+/** 性别标记（全站 .gender 精灵图：legacy-2013.css 14x14） */
+function Gender({ sex }: { sex: number }) {
+  return <span className={`gender ${sex ? "male" : "female"}`} aria-label={sex ? "男" : "女"} />;
+}
+
+/** 军衔（称号）徽章：TitleBadge 按观看者体系渲染军衔制/旧版称号 */
+function Rank({ pair }: { pair: TitlePair }) {
+  return <TitleBadge title={pair.m} classic={pair.c} badgeSize={16} />;
 }
 
 function rowHref(r: GsResult): string {
@@ -60,8 +86,68 @@ function rowHref(r: GsResult): string {
   }
 }
 
+function RowMain({ r }: { r: GsResult }) {
+  switch (r.type) {
+    case "player":
+      // #ID（暗灰） 中文名 + 性别标记 + 军衔（称号）；英文名最右侧暗灰
+      return (
+        <>
+          <span className="gsearch_main">
+            <span className="gs_id">#{r.id}</span> {r.name}
+          </span>
+          <Gender sex={r.sex} />
+          <Rank pair={r.title} />
+          <span className="gsearch_spacer" />
+          {r.englishName && <span className="gs_en">{r.englishName}</span>}
+        </>
+      );
+    case "video": {
+      // #ID（暗灰） 级别（绿橙金） 成绩（亮灰加粗无秒） NF（金色）+右侧上传者身份
+      const lvKey = ["beg", "int", "exp"].includes(r.level) ? r.level : "";
+      const lv = LEVEL_NAMES[r.level as keyof typeof LEVEL_NAMES] ?? r.level;
+      return (
+        <>
+          <span className="gsearch_main">
+            <span className="gs_id">#{r.id}</span>{" "}
+            <span className={lvKey ? `gs_lv gs_lv_${lvKey}` : undefined}>{lv}</span>
+            {r.realTime != null && <span className="gs_time"> {(r.realTime / 1000).toFixed(2)}</span>}
+            {r.nf && <span className="gs_nf"> NF</span>}
+          </span>
+          <span className="gsearch_spacer" />
+          <span className="gsearch_author">{r.uname}</span>
+          <Gender sex={r.usex} />
+          <Rank pair={r.title} />
+        </>
+      );
+    }
+    case "post":
+      // 标题 + 右侧作者身份（玩家姓名、性别标记、军衔（称号））
+      return (
+        <>
+          <span className="gsearch_main">{r.title}</span>
+          <span className="gsearch_spacer" />
+          <span className="gsearch_sub">
+            {r.uname}
+            <Gender sex={r.usex} />
+            <Rank pair={r.atitle} />
+          </span>
+        </>
+      );
+    case "tour":
+      return (
+        <>
+          <span className="gsearch_main">{r.name}</span>
+          <span className="gsearch_spacer" />
+          <span className="gsearch_sub">{tourStatus(r.start, r.end)}</span>
+        </>
+      );
+  }
+}
+
 export function GlobalSearch() {
   const [open, setOpen] = useState(false);
+  /** all=全量（/ 键）；user=只搜玩家（# 键，API scope=user） */
+  const [mode, setMode] = useState<"all" | "user">("all");
   const [q, setQ] = useState("");
   const [results, setResults] = useState<GsResult[]>([]);
   const [loading, setLoading] = useState(false);
@@ -69,10 +155,11 @@ export function GlobalSearch() {
   const inputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
 
-  // 全站监听 /：焦点不在输入类元素时按下才弹出（输入框里打 / 是正常输入）
+  // 全站监听 / 与 #：焦点不在输入类元素时按下才弹出（输入框里打 / 或 # 是正常输入）
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      if ((e.key !== "/" && e.key !== "#") || e.ctrlKey || e.metaKey || e.altKey || e.isComposing)
+        return;
       const t = e.target as HTMLElement | null;
       if (
         t &&
@@ -82,6 +169,7 @@ export function GlobalSearch() {
       )
         return;
       e.preventDefault();
+      setMode(e.key === "#" ? "user" : "all");
       setOpen(true);
     }
     window.addEventListener("keydown", onKey);
@@ -107,6 +195,7 @@ export function GlobalSearch() {
     setResults([]);
     setActive(0);
     setLoading(false);
+    setMode("all");
   }
 
   // 输入防抖 250ms 查询
@@ -121,7 +210,8 @@ export function GlobalSearch() {
     setLoading(true);
     const ctl = new AbortController();
     const timer = setTimeout(() => {
-      fetch(`/api/global-search?q=${encodeURIComponent(kw)}`, { signal: ctl.signal })
+      const scope = mode === "user" ? "&scope=user" : "";
+      fetch(`/api/global-search?q=${encodeURIComponent(kw)}${scope}`, { signal: ctl.signal })
         .then((res) => res.json())
         .then((data) => {
           setResults((data.results ?? []) as GsResult[]);
@@ -135,7 +225,7 @@ export function GlobalSearch() {
       clearTimeout(timer);
       ctl.abort();
     };
-  }, [q, open]);
+  }, [q, open, mode]);
 
   // 结果变化重置选中项
   useEffect(() => setActive(0), [results]);
@@ -171,14 +261,19 @@ export function GlobalSearch() {
     <div className="gsearch_overlay" onMouseDown={close}>
       <div className="gsearch_panel" onMouseDown={(e) => e.stopPropagation()}>
         <div className="gsearch_head">
-          <span className="gsearch_icon">⌕</span>
+          <span className="gsearch_icon">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <circle cx="11" cy="11" r="7" />
+              <path d="M21 21l-4.35-4.35" />
+            </svg>
+          </span>
           <input
             ref={inputRef}
             className="gsearch_input"
             type="text"
             value={q}
             maxLength={12}
-            placeholder="搜索玩家、录像、帖子、比赛…"
+            placeholder={mode === "user" ? "按ID/姓名搜索玩家" : "搜索玩家、录像、帖子、比赛…"}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={onPanelKey}
           />
@@ -186,11 +281,6 @@ export function GlobalSearch() {
         </div>
         {hasQuery && !loading && results.length === 0 && (
           <div className="gsearch_empty">无匹配结果</div>
-        )}
-        {!hasQuery && (
-          <div className="gsearch_empty">
-            输入汉字搜玩家、帖子、比赛；输入数字 ID 直达玩家 / 录像
-          </div>
         )}
         {results.length > 0 && (
           <ul className="gsearch_list">
@@ -205,16 +295,17 @@ export function GlobalSearch() {
                 }}
               >
                 <span className={`gsearch_badge gs_b_${r.type}`}>{TYPE_LABELS[r.type]}</span>
-                <span className="gsearch_main">{r.type === "post" ? r.title : r.name}</span>
-                {rowSub(r) && <span className="gsearch_sub">{rowSub(r)}</span>}
+                <RowMain r={r} />
               </li>
             ))}
           </ul>
         )}
-        <div className="gsearch_foot">
-          <span>↑↓ 选择 · Enter 打开</span>
-          <span>Esc 关闭</span>
-        </div>
+        {hasQuery && (
+          <div className="gsearch_foot">
+            <span>↑↓ 选择 · Enter 打开</span>
+            <span>Esc 关闭</span>
+          </div>
+        )}
       </div>
     </div>
   );
