@@ -9,10 +9,13 @@
 
 import { prisma } from "./db";
 import { usersByIds, type UserBrief } from "./queries";
-import { TITLE_THRESHOLDS } from "./config";
+import { TITLE_THRESHOLDS, USER_ROLE } from "./config";
 
 const nowSec = () => BigInt(Math.floor(Date.now() / 1000));
 const N = (v: bigint | number | null | undefined): number => Number(v ?? 0);
+/** 管理员判定（2026-11-30 张老师定：感言踩数仅管理员可见） */
+const isManagerRole = (role?: number): boolean =>
+  role === USER_ROLE.MANAGER || role === USER_ROLE.ADMINISTRATOR;
 
 function todayStr(): string {
   const d = new Date();
@@ -83,11 +86,15 @@ export interface StarInfo {
   speech: string;
   /** 感言被管理员删除次数（原 star 行口径；后台历史展示用） */
   speechDel: number;
-  /** 感言赞/踩计数（2026-10-27 张老师定：登录用户可投，star_vote 明细按人硬去重） */
+  /** 感言赞/踩计数（2026-10-27 张老师定：登录用户可投，star_vote 明细按人硬去重）。
+   *  speechDown 仅管理员为真实值（2026-11-30 张老师定：踩的数量只有管理员可见），
+   *  非管理员/未登录恒为 0——前端据 isManager 决定是否渲染踩数 */
   speechUp: number;
   speechDown: number;
   /** 当前登录用户的已投票向（"up"/"down"/null 未投；SSR 带出，跨设备一致） */
   myVote: "up" | "down" | null;
+  /** 观看者是否管理员（2026-11-30：踩数仅管理员可见的前端渲染闸） */
+  isManager: boolean;
   /** 当前登录者自己预写的感言（2026-11-11 预写制；非空=已写过，图标转灰不可再点） */
   mySpeech: string;
   /** 当前登录者感言被删次数（≥2 = 永久不能再写，图标灰死） */
@@ -166,9 +173,13 @@ export async function hasStarSpeech(userId: number): Promise<boolean> {
  * 高级 SUB50 且 7 日内登录者固定 1 份；近 30 日破纪录且在进步榜者按榜内名次、
  * 当前全国排名线性计份。有照片总份数翻倍，排除近 30 日已当选者与 7 日内未登录者；
  * 同一天多次请求结果一致（日期哈希），无候选返回 null。
- * viewerUid：当前登录用户（用于带出 myVote；可不传）。
+ * viewerUid：当前登录用户（用于带出 myVote；可不传）；
+ * viewerRole：当前登录用户角色（管理员才下发真实踩数；可不传）。
  */
-export async function getTodayStar(viewerUid?: number): Promise<StarInfo | null> {
+export async function getTodayStar(
+  viewerUid?: number,
+  viewerRole?: number
+): Promise<StarInfo | null> {
   const today = todayStr();
   const existing = await prisma.star.findUnique({ where: { date: today } });
   if (existing) {
@@ -197,8 +208,10 @@ export async function getTodayStar(viewerUid?: number): Promise<StarInfo | null>
       speech,
       speechDel: existing.speechDel,
       speechUp: existing.speechUp,
-      speechDown: existing.speechDown,
+      // 踩数仅管理员可见（2026-11-30 张老师定）：非管理员一律下发 0
+      speechDown: isManagerRole(viewerRole) ? existing.speechDown : 0,
       myVote,
+      isManager: isManagerRole(viewerRole),
       ...vs,
     };
   }
@@ -326,8 +339,10 @@ export async function getTodayStar(viewerUid?: number): Promise<StarInfo | null>
     speech: row.speech,
     speechDel: row.speechDel,
     speechUp: row.speechUp,
-    speechDown: row.speechDown,
+    // 踩数仅管理员可见（2026-11-30 张老师定）：非管理员一律下发 0
+    speechDown: isManagerRole(viewerRole) ? row.speechDown : 0,
     myVote,
+    isManager: isManagerRole(viewerRole),
     ...vs,
   };
 }

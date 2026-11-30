@@ -6,6 +6,8 @@
 // 预写制（2026-11-11 张老师定）：标题 h2 右上角「撰写当选感言」图标入口
 //   （StarSpeechIcon，替代原板块底部本人「发表感言」按钮）——感言改存 user 表
 //   每人一份，当选当日提取展示；管理员登录态感言旁「删除」入口不变。
+// 踩数仅管理员可见（2026-11-30 张老师定）：非管理员看不到踩的数量，
+//   只有自己踩过时踩图标才亮起（红）；管理员照常显示踩数。
 
 import Link from "next/link";
 import { getTodayStar } from "@/lib/star";
@@ -30,9 +32,10 @@ import { TITLE_THRESHOLDS } from "@/lib/config";
 import { DeltaArrow } from "@/components/RankingRows";
 
 export async function DailyStar() {
-  // 先取 session（getTodayStar 带上 viewer，SSR 顺带查出 myVote——跨设备一致的已投态）
+  // 先取 session（getTodayStar 带上 viewer，SSR 顺带查出 myVote——跨设备一致的已投态；
+  // 带 role：踩数仅管理员下发真实值）
   const session = await getSession();
-  const star = await getTodayStar(session?.uid);
+  const star = await getTodayStar(session?.uid, session?.role);
   if (!star?.user) return null;
   // 卡片展示计人气（十五轮；2026-11-09 剥离到客户端 ClickTracker 异步上报，
   // 服务端 recordClick 闸门不变——首页也要挂 nginx 整页缓存，渲染期计数会被缓存吞掉）
@@ -69,6 +72,7 @@ export async function DailyStar() {
         up={star.speechUp}
         down={star.speechDown}
         myVote={star.myVote}
+        showDown={star.isManager}
         loggedIn={!!session}
       />
       {manager && <StarSpeechDeleteButton />}

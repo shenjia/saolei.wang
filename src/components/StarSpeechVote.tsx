@@ -4,6 +4,9 @@
 // 视觉（张老师二轮口径）：
 //   默认：空心图标 + 深灰数字；领先一方（计数超过对方）实心图标 + 亮灰数字；
 //   我投过：赞=绿（图标+数字）、踩=红（图标+数字）。
+// 踩数仅管理员可见（2026-11-30 张老师定）：showDown=false 时非管理员不渲染踩数，
+//   踩图标只有自己投过才亮起（红 mine-down）；「领先实心」只对赞生效——
+//   非管理员拿不到真实踩数（服务端下发 0），不得据此点亮踩图标。
 
 "use client";
 
@@ -35,11 +38,14 @@ export function StarSpeechVote({
   up,
   down,
   myVote,
+  showDown,
   loggedIn,
 }: {
   up: number;
   down: number;
   myVote: "up" | "down" | null;
+  /** 是否渲染踩数（2026-11-30 张老师定：踩的数量只有管理员可见；非管理员仅自己踩过时图标亮起） */
+  showDown: boolean;
   loggedIn: boolean;
 }) {
   const [counts, setCounts] = useState({ up, down });
@@ -72,7 +78,8 @@ export function StarSpeechVote({
         return;
       }
       if (typeof data.up === "number" && typeof data.down === "number") {
-        setCounts({ up: data.up, down: data.down });
+        // 非管理员不展示踩数：本地仍记一份仅供我投态判断，渲染层按 showDown 隐藏
+        setCounts({ up: data.up, down: showDown ? data.down : 0 });
       }
       setVoted(data.myVote ?? dir);
     } finally {
@@ -81,9 +88,11 @@ export function StarSpeechVote({
   }
 
   const done = voted !== null;
-  // 领先方（严格大于才实心；0:0 都空心）
-  const upLeading = counts.up > counts.down;
-  const downLeading = counts.down > counts.up;
+  // 领先方（严格大于才实心；0:0 都空心）——仅管理员（拿得到真实踩数）参与比较；
+  // 非管理员踩数恒 0，踩侧永无「领先」态，只有自己投过才亮
+  const comparable = showDown && counts.down > 0;
+  const upLeading = comparable && counts.up > counts.down;
+  const downLeading = comparable && counts.down > counts.up;
   // 我投的方位
   const iVotedUp = done && voted === "up";
   const iVotedDown = done && voted === "down";
@@ -120,7 +129,8 @@ export function StarSpeechVote({
         aria-disabled={done || busy}
         title={!loggedIn ? "登录后投票" : iVotedDown ? "我投的踩" : done ? "今天已投过票" : "踩"}
       >
-        <ThumbIcon down filled={iVotedDown || downLeading} /> {counts.down}
+        <ThumbIcon down filled={iVotedDown || downLeading} />
+        {showDown ? ` ${counts.down}` : ""}
       </a>
     </span>
   );
