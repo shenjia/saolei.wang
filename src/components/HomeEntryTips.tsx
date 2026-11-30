@@ -29,10 +29,12 @@ function EntryBubble({ children }: { children: ReactNode }) {
   );
 }
 
-/** 「开始练习」气泡：全站正在练习人数（含自己） */
+/** 「开始练习」气泡：全站正在练习人数（含自己）。
+ *  数据未到（null）或 **没人练习（0）** 都不渲染（2026-11-30 11:5x 张老师定：hover 出个
+ *  「0人正在练习」很奇怪，与导航「练习」气泡同闸）——轮询照常，有人了自然出。 */
 export function PracticeEntryTip() {
   const count = usePracticeCount();
-  if (count === null) return null;
+  if (!count) return null;
   return (
     <EntryBubble>
       <PracticeCountText count={count} />

@@ -21,6 +21,9 @@
 // usePracticeLive 保留原 boolean 签名（MobileNav 零改动），内部改调 usePracticeCount。
 // 气泡是 <a> 内的实元素 span.nav_bubble（data-tip::after 的 content 是纯文本没法分色），
 // hover/focus-visible 才显；数据未到（count===null）时不渲染气泡——宁可晚 10s 也不显空文案。
+// 2026-11-30 11:5x 张老师定：**没人练习（count===0）时同样不渲染气泡**——hover 出个
+// 「0人正在练习」很奇怪。与绿字同闸（live＝count>0）：有人＝绿字+气泡，没人＝灰字无气泡。
+// 定位锚类 has_nav_bubble 一并只在有人时挂（无气泡就不需要锚，<a> 保持原样）。
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -85,7 +88,7 @@ export function usePracticeLive(enabled = true, active?: () => boolean): boolean
 export function PracticeCountText({ count }: { count: number }) {
   return (
     <>
-      <b className="bt_num">{count}</b>人正在练习
+      <b className="bt_num">{count}</b> 人正在练习
     </>
   );
 }
@@ -95,14 +98,12 @@ export function PracticeCountText({ count }: { count: number }) {
 export function PracticeNavLink() {
   const count = usePracticeCount();
   const live = count !== null && count > 0;
-  /* has_nav_bubble：有数据时给 <a> 加定位锚（CSS ① 块），无数据不加、<a> 保持原样 */
-  const cls = [live ? "nav_practice_live" : "", count !== null ? "has_nav_bubble" : ""]
-    .filter(Boolean)
-    .join(" ") || undefined;
+  /* has_nav_bubble：有人练习时才给 <a> 加定位锚（CSS ① 块）——与气泡同闸，无气泡不需锚 */
+  const cls = live ? "nav_practice_live has_nav_bubble" : undefined;
   return (
     <Link prefetch={false} href="/online" className={cls}>
       练习
-      {count !== null && (
+      {live && (
         <span className="nav_bubble" aria-hidden="true">
           <PracticeCountText count={count} />
         </span>
