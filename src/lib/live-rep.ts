@@ -44,6 +44,42 @@ const KEEP_MS = 24 * 60 * 60 * 1000;
 /** state 超过此时时长未心跳＝玩家已断线，观众轮询时触发封口（3s 心跳 × 4 倍余量） */
 export const LIVE_STALE_MS = 12_000;
 
+/** 无观众快照降频间隔（2026-11-30 旁观快照减负方案①）：零观众是常态，原实现
+ *  每 3s 全量拉快照——事件流含鼠标轨迹随局长膨胀到 MB 级，权威端 sort+stringify
+ *  阻塞单线程事件循环、跨地域走公网占带宽，玩家反馈「开旁观后右键/双击延迟严重」
+ *  （11-30 排查结论：权威进程的快照导出尖峰把 WS 输入 patch 顶到秒级）。
+ *  有观众或 final 心跳不降频；零观众时距上次成功快照不足此间隔的心跳只轻量刷
+ *  state（判活），跳过拉取 */
+const SNAP_IDLE_INTERVAL_MS = 30_000;
+
+/** 增量快照缓存（2026-11-30 方案③）：key=`<uid>:<gameId>`，lastSeq=已拿到的
+ *  服务端事件流末端 seq，events=本局全量事件流（无 seq，保持 seq 序）。下个
+ *  心跳带 sinceSeq=lastSeq 只拉新增；衔接校验（新增每条 seq > lastSeq）通过
+ *  后按序追加——权威端只导出增量，不再每 3s 全量 sort+stringify。缓存条目
+ *  挂 globalThis（Turbopack dev 多 bundle 实例化，同 __liveViewers 口径）；
+ *  封口/换局/超时摘除时清理（dropSnapCache），上限 200 条防膨胀（活跃条目≈
+ *  有观众的玩家数，现实远小于上限） */
+type LiveSnapEvent = { mouse: number; x: number; y: number; sec: number; hun: number; ms?: number };
+type SnapCacheEntry = { lastSeq: number; events: LiveSnapEvent[] };
+type SnapCacheGlobal = { __liveSnapCache?: Map<string, SnapCacheEntry> };
+const snapG = globalThis as typeof globalThis & SnapCacheGlobal;
+const snapCache: Map<string, SnapCacheEntry> = snapG.__liveSnapCache ?? (snapG.__liveSnapCache = new Map());
+
+function setSnapCache(key: string, entry: SnapCacheEntry) {
+  while (snapCache.size >= 200) {
+    const first = snapCache.keys().next().value;
+    if (first === undefined) break;
+    snapCache.delete(first);
+  }
+  snapCache.set(key, entry);
+}
+
+/** 封口/换局/超时摘除时清增量缓存：局已终，缓存留着只会被换局后的新 gameId
+ *  挤掉，主动删防 Map 膨胀 */
+function dropSnapCache(uid: number, gameId: string) {
+  snapCache.delete(`${uid}:${gameId}`);
+}
+
 /* ---- 观众计数（2026-11-27 14:12 张老师需求）----
  * feed 路由每次被粉丝拉取时上报（feedViewerTouch）；心跳响应带回
  * viewers（练习页「自定义」tab 变「x人旁观」）。内存单例（dev 单进程
@@ -229,6 +265,9 @@ export interface LiveRepState {
    *  剩余时间括号显示）——窗口赛=个人窗口结束、集体赛=比赛结束（练习页
    *  comp.end 原值透传） */
   compEnd?: number;
+  /** 上次成功快照时刻（2026-11-30 无观众降频用）：换局即作废（按 gameId 采信）；
+   *  0/缺省＝本局尚未拉过快照（下一心跳立即拉） */
+  snapAt?: number;
 }
 
 export interface LiveRepMeta {
@@ -422,6 +461,7 @@ export async function heartbeat(uid: number, gameId: string, level: VideoLevel, 
     /* 换局封口＝玩家放弃（重开/切级别，未发 final）→ abandoned=true */
     const done = seal(uid, prev.gameId, true);
     if (done) sealed.push(prev.gameId);
+    dropSnapCache(uid, prev.gameId); // 旧局增量缓存作废（防 Map 膨胀）
   }
   /* 旁观会话（2026-11-28 张老师定「停止后 feed 不应再下发录像，开新一场只下
    * 新录像」）——开新会话的判据，三条任一成立：
@@ -444,50 +484,105 @@ export async function heartbeat(uid: number, gameId: string, level: VideoLevel, 
   /* 权威快照：/snapshot 不要求 over/won，进行中局可取（反作弊举报同通道）。
      失败不覆盖 pending——保留上一次成功快照，断线/首击前也不会丢。
      won（2026-11-27 18:54 张老师定）：随手记进 state——封口时 meta 用来
-     让观众端优先放已完成局 */
-  let snapWon: boolean | undefined;
-  let snapProgress: number | undefined;
-  let snapScoreMs: number | undefined;
+     让观众端优先放已完成局。
+
+     快照减负三件套（2026-11-30，玩家反馈「开旁观右键/双击延迟严重」排查后落地）：
+     ① 无观众降频——viewerCount==0 且非 final 的心跳，距上次成功快照不足
+        SNAP_IDLE_INTERVAL_MS 的只轻量刷 state（判活），跳过拉取；跳过时
+        won/progress/scoreMs 沿用本局上次值（换局则为空）。final 心跳永远拉
+        （封口完整性优先，成本一局一次可忽略）。
+     ② 传输 gzip——权威端按 Accept-Encoding 压缩响应，本侧 undici fetch 自动
+        解压（见 server.mjs sendJson）。
+     ③ 增量拉取——本模块缓存本局已拿到的全量事件流（snapCache），请求带
+        sinceSeq 只让权威导出新增事件；衔接校验不过即丢缓存放弃本次，下个
+        心跳不带 sinceSeq 重拉全量自愈。旧权威不识 sinceSeq 回全量且无 lastSeq
+        ＝恒走全量分支（部署时差双向兼容） */
+  const sameGame = !!prev && prev.gameId === gameId;
+  const hasViewers = allow && viewerCount(uid) > 0;
+  const prevSnapAt = sameGame ? prev!.snapAt ?? 0 : 0;
+  const snapDue = hasViewers || final || now - prevSnapAt >= SNAP_IDLE_INTERVAL_MS;
+  let snapWon: boolean | undefined = sameGame ? prev!.won : undefined;
+  let snapProgress: number | undefined = sameGame ? prev!.progress : undefined;
+  let snapScoreMs: number | undefined = sameGame ? prev!.scoreMs : undefined;
+  let snapAt = prevSnapAt;
   const label = await playerLabel(uid); // EVF 玩家标识（见 snapshotToEvf 注释），自带缓存
-  try {
-    const res = await fetch(`${authorityBaseFor(gameId)}/snapshot`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", ...authorityAuthHeaders(gameId) },
-      body: JSON.stringify({ uid, gameId }),
-      signal: AbortSignal.timeout(3000),
-    });
-    if (res.ok) {
-      const g = await res.json() as {
-        width: number; height: number; mines: number; board: number[];
-        bbbv: number; scoreCsec: number; scoreMs?: number;
-        nf: boolean; questionMarks: boolean; startedAt?: number; overAt?: number; won?: boolean;
-        state?: number[];
-        events: { mouse: number; x: number; y: number; sec: number; hun: number; ms?: number }[];
-      };
-      if (Number.isInteger(g.width) && Number.isInteger(g.height)
-        && g.width > 0 && g.height > 0 && g.width <= 40 && g.height <= 40
-        && Array.isArray(g.board) && g.board.length === g.width * g.height
-        && Array.isArray(g.events)) {
-        snapWon = g.won === true;
-        snapScoreMs = typeof g.scoreMs === "number" && g.scoreMs >= 0 ? g.scoreMs : undefined;
-        /* 完成百分比（2026-11-27 19:21 张老师定；22:11 张老师定终稿＝盘面进度）：
-           已开安全格 ÷ 总安全格——权威快照 state 数组（0=未开 1=已开 2/3=旗/问号）
-           单遍可算。曾试改 3BV 口径（opening+孤岛数字现算），张老师拍板撤销：
-           心跳 3s 一次每次 flood fill 太慢，回到盘面进度 */
-        if (Array.isArray(g.state) && g.state.length === g.width * g.height) {
-          const safeTotal = g.width * g.height - g.mines;
-          if (safeTotal > 0) {
-            let opened = 0;
-            for (const v of g.state) { if (v === 1) opened++; }
-            snapProgress = Math.min(100, Math.max(0, Math.round((opened / safeTotal) * 100)));
+  if (snapDue) {
+    const cacheKey = `${uid}:${gameId}`;
+    const cached = snapCache.get(cacheKey);
+    try {
+      const res = await fetch(`${authorityBaseFor(gameId)}/snapshot`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...authorityAuthHeaders(gameId) },
+        body: JSON.stringify(cached ? { uid, gameId, sinceSeq: cached.lastSeq } : { uid, gameId }),
+        signal: AbortSignal.timeout(3000),
+      });
+      if (res.ok) {
+        const g = await res.json() as {
+          incremental?: boolean;
+          width: number; height: number; mines: number; board: number[];
+          bbbv: number; scoreCsec: number; scoreMs?: number;
+          nf: boolean; questionMarks: boolean; startedAt?: number; overAt?: number; won?: boolean;
+          state?: number[];
+          lastSeq?: number;
+          events: { seq?: number; mouse: number; x: number; y: number; sec: number; hun: number; ms?: number }[];
+        };
+        const shapeOk = Number.isInteger(g.width) && Number.isInteger(g.height)
+          && g.width > 0 && g.height > 0 && g.width <= 40 && g.height <= 40
+          && Array.isArray(g.board) && g.board.length === g.width * g.height
+          && Array.isArray(g.events);
+        let fullEvents: LiveSnapEvent[] | null = null;
+        if (shapeOk && g.incremental === true) {
+          /* 增量形态：必须有缓存、lastSeq 单调不回退、且新增事件全部晚于缓存
+             末端 seq 才可衔接——任一不满足即丢缓存放弃本次（下个心跳不带
+             sinceSeq 全量自愈），绝不带着缺口拼 EVF（丢事件＝录像断头） */
+          if (!cached || !Number.isInteger(g.lastSeq) || (g.lastSeq as number) < cached.lastSeq
+            || !g.events.every((e) => Number.isInteger(e.seq) && (e.seq as number) > cached.lastSeq)) {
+            dropSnapCache(uid, gameId);
+          } else {
+            const incSorted = g.events.slice().sort((a, b) => (a.seq as number) - (b.seq as number));
+            /* 缓存内 events 本就保持 seq 序、新增 seq 恒大于缓存末端——顺序拼接
+               即全量，无需整体重排 */
+            fullEvents = [...cached.events, ...incSorted.map(({ seq: _seq, ...rest }) => rest as LiveSnapEvent)];
+            setSnapCache(cacheKey, { lastSeq: g.lastSeq as number, events: fullEvents });
+          }
+        } else if (shapeOk) {
+          /* 全量形态：响应带 lastSeq（新权威）才建增量缓存——旧权威/磁盘回退
+             无此字段＝不建缓存恒全量（兼容） */
+          fullEvents = g.events as LiveSnapEvent[];
+          if (Number.isInteger(g.lastSeq) && (g.lastSeq as number) >= 0) {
+            setSnapCache(cacheKey, { lastSeq: g.lastSeq as number, events: fullEvents });
           }
         }
-        const evf = snapshotToEvf(g, label);
-        if (evf.length > 0 && evf.length <= 500_000) atomicWrite(pendingFile(uid, gameId), evf);
+        if (shapeOk && fullEvents) {
+          snapWon = g.won === true;
+          snapScoreMs = typeof g.scoreMs === "number" && g.scoreMs >= 0 ? g.scoreMs : undefined;
+          /* 完成百分比（2026-11-27 19:21 张老师定；22:11 张老师定终稿＝盘面进度）：
+             已开安全格 ÷ 总安全格——权威快照 state 数组（0=未开 1=已开 2/3=旗/问号）
+             单遍可算。曾试改 3BV 口径（opening+孤岛数字现算），张老师拍板撤销：
+             心跳 3s 一次每次 flood fill 太慢，回到盘面进度 */
+          if (Array.isArray(g.state) && g.state.length === g.width * g.height) {
+            const safeTotal = g.width * g.height - g.mines;
+            if (safeTotal > 0) {
+              let opened = 0;
+              for (const v of g.state) { if (v === 1) opened++; }
+              snapProgress = Math.min(100, Math.max(0, Math.round((opened / safeTotal) * 100)));
+            }
+          }
+          const evf = snapshotToEvf({
+            width: g.width, height: g.height, mines: g.mines, board: g.board,
+            bbbv: g.bbbv, scoreCsec: g.scoreCsec, scoreMs: g.scoreMs,
+            nf: g.nf, questionMarks: g.questionMarks,
+            startedAt: g.startedAt, overAt: g.overAt, won: g.won,
+            events: fullEvents,
+          }, label);
+          if (evf.length > 0 && evf.length <= 500_000) atomicWrite(pendingFile(uid, gameId), evf);
+          snapAt = Date.now();
+        }
       }
+    } catch {
+      /* 权威取数失败：保留旧 pending（若有）；snapAt 不前移——下个心跳按
+         降频窗口外重试（首拉未成功时 prevSnapAt=0，恒 3s 重试不受降频影响） */
     }
-  } catch {
-    /* 权威取数失败：保留旧 pending（若有） */
   }
 
   const compIdN = Number.isInteger(compId) && (compId as number) > 0 ? (compId as number) : undefined;
@@ -500,7 +595,7 @@ export async function heartbeat(uid: number, gameId: string, level: VideoLevel, 
       : undefined;
   atomicWrite(stateFile(uid), JSON.stringify({
     gameId, lastAt: Date.now(), level, allow, sessionId,
-    won: snapWon, progress: snapProgress, scoreMs: snapScoreMs,
+    won: snapWon, progress: snapProgress, scoreMs: snapScoreMs, snapAt,
     /* 比赛字段（20:30 张老师定）：非比赛局心跳不带 compId → 不写（state 清空）；
        compName 查库失败时只存 id（观众端降级显示「正在比赛」无链接）；
        compEnd 倒计时终点（21:25 张老师定） */
@@ -509,6 +604,7 @@ export async function heartbeat(uid: number, gameId: string, level: VideoLevel, 
   if (final) {
     const done = seal(uid, gameId);
     if (done) sealed.push(gameId);
+    dropSnapCache(uid, gameId); // 局终封口：增量缓存随局作废（新局新缓存）
   }
   return { ok: true, sealed };
 }
@@ -579,6 +675,7 @@ export function sealIfStale(uid: number): boolean {
   if (Date.now() - s.lastAt < LIVE_STALE_MS) return false;
   if (seal(uid, s.gameId)) {
     try { unlinkSync(stateFile(uid)); } catch { /* 幂等 */ }
+    dropSnapCache(uid, s.gameId); // 局已超时封口：增量缓存随局作废
     return true;
   }
   return false;
