@@ -14,10 +14,15 @@
 //   左侧数据统计面板受「数据统计」开关控制（练习页同口径：showStats 只管
 //   paintStatPanel，gresult 从不看它——2026-11-30 00:17 张老师定，此前两面板
 //   绑在同一开关上是首版理解偏差）。
-// · 结算面板唯一按钮「下一局」：队列有未看录像＝金色可点（亮起时开始
+// · 结算面板「下一局」按钮：队列有未看录像＝金色可点（亮起时开始
 //   倒计时）；倒计时内嵌按钮文本「下一局(3)」——统一 N=3 秒（21:44 张老师定，
 //   原「短踩雷局<15% 3 秒、其余 5 秒」两档收并）；hover 后倒计时停止并从文本
 //   消失，只能手动点击。ended 态下玩家新完一局＝按钮再亮再计时。
+//   2026-12-01 扩：鼠标在结算面板区域内移动（不止按钮）即停倒计时，本轮
+//   只能手动进下一局；「下一局」态按钮文案前加 [空格] 键帽，按空格＝点下一局。
+//   主按钮下一行新增「试玩本局」（S）/「下载录像」（D）：试玩＝当前局 EVF 经
+//   sessionStorage 交接（键 online_play_import）后新标签打开 /online 导入试玩；
+//   下载＝直接保存本局 rep 原始 EVF 文件。
 // · 播完定格终局（14:23/14:24 张老师定）：踩雷局保留已标旗+炸雷 bmb、
 //   胜局保留自动补旗（引擎 stop(keepFinal)），与练习页终局一致。
 // · 多条待看录像：跳到时长最长的一条，中间跳过的不播。
@@ -396,6 +401,11 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   const [level, setLevel] = useState<VideoLevel>(initialLevel ?? "beg");
   const [stats, setStats] = useState<ReplayStats | null>(null);
   const [countdown, setCountdown] = useState<number | null>(null); // null=不倒计时（hover 或无下一局）
+  /* 最近起播过的一局（2026-12-01 张老师需求「试玩本局/下载录像」）：playNext
+     起播时登记，结算面板按钮行（试玩/下载）的数据源；raw EVF 字节缓存在
+     lastRepBytesRef（仅保留最近一局，试玩/下载命中缓存免二次拉取） */
+  const [lastGame, setLastGame] = useState<{ gameId: string; url: string; level: VideoLevel } | null>(null);
+  const lastRepBytesRef = useRef<{ gameId: string; buf: Uint8Array } | null>(null);
   const [settings, setSettings] = useState<LiveSettings | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [zoom, setZoom] = useState(1);
@@ -907,6 +917,8 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     const tbody = boardEl.querySelector("tbody");
     if (!tbody) { playBusyRef.current = false; return; }
     setLevel(next.level);
+    /* 试玩/下载按钮行数据源（2026-12-01）：起播即登记本局 */
+    setLastGame({ gameId: next.gameId, url: next.url, level: next.level });
     setLastPlayedId(next.gameId); /* 最近看完的局（22:29 张老师定：与 curGameId 对比判「等待玩家开始」） */
     setPhase("loading");
     /* 面板隐藏（19:06 张老师定：播放过程中统计/结算面板都不显示；
@@ -919,10 +931,12 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
       if (!data) {
         const res = await fetch(next.url, { cache: "no-store" });
         if (!res.ok) throw new Error("rep 加载失败");
-        const parsed = parseReplayData(new Uint8Array(await res.arrayBuffer()), "evf");
+        const raw = new Uint8Array(await res.arrayBuffer());
+        const parsed = parseReplayData(raw, "evf");
         if (!parsed) throw new Error("rep 解析失败");
         data = parsed;
         dataCache.current.set(next.gameId, data);
+        lastRepBytesRef.current = { gameId: next.gameId, buf: raw }; /* 试玩/下载免二次拉取 */
       }
       if (seq !== fetchSeq.current || !wrap.isConnected) return;
       await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
@@ -1038,6 +1052,63 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
       setCountdown(null);
     }
   }, []);
+
+  /* ---- 试玩本局 / 下载录像（2026-12-01 张老师需求）----
+     「试玩本局」＝把本局原始 EVF base64 写进 sessionStorage（键 online_play_import）
+     后新标签打开练习页：window.open 复制 opener 的 sessionStorage，/online 的
+     OnlinePlay 挂载时读到交接数据即按「拖入录像」同路导入试玩（读后立删）。
+     「下载录像」＝直接保存本局 rep 原始 EVF 文件（a[download]）。
+     字节源优先 lastRepBytesRef 缓存（起播拉取时已存），未命中按 url 现拉。 */
+  const repFileName = useCallback((g: { gameId: string; level: VideoLevel }) => {
+    const lv = (LEVEL_NAMES as Record<string, string>)[g.level] ?? g.level;
+    const safe = host.name.replace(/[\\/:*?"<>|\s]+/g, "_");
+    return `旁观_${safe}_${lv}_${g.gameId}.evf`;
+  }, [host.name]);
+
+  const repBytesOf = useCallback(async (g: { gameId: string; url: string }): Promise<Uint8Array | null> => {
+    if (lastRepBytesRef.current?.gameId === g.gameId) return lastRepBytesRef.current.buf;
+    try {
+      const res = await fetch(g.url, { cache: "no-store" });
+      if (!res.ok) return null;
+      const buf = new Uint8Array(await res.arrayBuffer());
+      lastRepBytesRef.current = { gameId: g.gameId, buf };
+      return buf;
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const onTryPlay = useCallback(async () => {
+    const g = lastGame;
+    if (!g) return;
+    const buf = await repBytesOf(g);
+    if (!buf) return;
+    let bin = "";
+    const CH = 0x8000; /* 分块避开 String.fromCharCode 参数上限 */
+    for (let i = 0; i < buf.length; i += CH) {
+      bin += String.fromCharCode.apply(null, Array.from(buf.subarray(i, i + CH)) as unknown as number[]);
+    }
+    try {
+      sessionStorage.setItem("online_play_import", JSON.stringify({ ext: "evf", b64: btoa(bin), name: repFileName(g) }));
+    } catch { /* 写不进（配额/隐私模式）＝只开页不交接 */ }
+    window.open("/online", "_blank");
+  }, [lastGame, repBytesOf, repFileName]);
+
+  const onDownloadRep = useCallback(async () => {
+    const g = lastGame;
+    if (!g) return;
+    const buf = await repBytesOf(g);
+    if (!buf) return;
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([buf as unknown as BlobPart], { type: "application/octet-stream" }));
+    a.download = repFileName(g);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }, [lastGame, repBytesOf, repFileName]);
+
+  /* 快捷键的具体绑定在下方 showEnd/canNext 声明之后（TDZ：依赖数组渲染期即求值） */
 
   useEffect(() => () => {
     fetchSeq.current++;
@@ -1533,6 +1604,11 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   /* 下一局亮起计时的辅助 ref（见下方 effect：hover 保持/新一轮判定） */
   const prevPendingRef = useRef(false);
   const hoverHoldRef = useRef(false);
+  /* 鼠标此刻是否在结算面板区域内（2026-12-01 张老师定「鼠标在结算面板区域内
+     移动就停止倒计时，只能手动进入下一局」）：panel 内 enter/move 置 true、
+     leave 置 false——计数启动 effect 里据此拦住「hover 期间候选到达」的自动
+     重启；配合 hoverHoldRef（本计过一轮停过即整轮手动） */
+  const panelHoverRef = useRef(false);
   /* ended 态下候选到达（2026-11-27 14:54 张老师报：玩家打完新一局「下一局」
      亮起但没有倒计时）。口径：**按钮亮起即开始计时**——统一 N=3 秒
      （21:44 张老师定：原「短踩雷局<15% 3 秒、其余 5 秒」的两档收并，5 秒偏长）；
@@ -1544,6 +1620,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     prevPendingRef.current = hasPending;
     if (!hasPending) return;
     if (hoverHoldRef.current) return; /* hover 保持手动 */
+    if (panelHoverRef.current) return; /* 鼠标仍在结算面板内＝手动模式（2026-12-01 张老师定） */
     if (countdown !== null) return; /* 已在计时 */
     /* 倒计时窗口规则（2026-11-27 22:29 张老师定）：上一录像放完 ≤3s 内候选
        到达 → 照常 3 秒倒计时；>3s 才到 → 不再显示倒计时直接连播（观众等了
@@ -1635,6 +1712,34 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   const newGameOn = newGameOnTip;
   const waitingStart = onDuty && !newGameOn;
   const nextLabel = canNext ? "下一局" : waitingStart ? "等待玩家开始" : onDuty ? "对局中" : "未开始下一局";
+
+  /* 结算面板快捷键（2026-12-01 张老师需求）：空格＝下一局（仅按钮为「下一局」
+     可点态；其他文案态不响应）；S＝试玩本局；D＝下载录像（面板可见时生效）。
+     输入控件聚焦不劫持；焦点在按钮上时空格＝浏览器原生点击，不再叠加一次。
+     ⚠️ 本 effect 必须在 showEnd/canNext 声明之后（依赖数组渲染期即求值），
+     又必须在 stopped 早退 return 之前（hooks 顺序稳定） */
+  useEffect(() => {
+    if (!(showEnd && stats)) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
+      const t = e.target;
+      if (t instanceof HTMLElement && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || t.isContentEditable)) return;
+      if (e.code === "Space") {
+        if (!canNext) return;
+        if (document.activeElement instanceof HTMLButtonElement) return;
+        e.preventDefault();
+        onNextClick();
+      } else if (e.code === "KeyS") {
+        e.preventDefault();
+        void onTryPlay();
+      } else if (e.code === "KeyD") {
+        e.preventDefault();
+        void onDownloadRep();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showEnd, stats, canNext, onNextClick, onTryPlay, onDownloadRep]);
 
   /* 中途被拉黑（2026-11-27 20:23 张老师定）：整页提示——与 SSR
      入口面板同文案「由于该玩家的隐私设置，你无法旁观」（feed 403 下发）；
@@ -1824,8 +1929,16 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           )}
         </div>
         {/* 右：结算面板（练习页 .gresult 同款悬浮：标题评级 + 雷达 + 下一局按钮；
-            仅 ended 态显示——播放中隐藏，19:06 张老师定） */}
-        <div className={`gresult live_result${showEnd && stats ? " show" : ""}`} ref={resultRef}>
+            仅 ended 态显示——播放中隐藏，19:06 张老师定）。
+            鼠标在面板区域内移动即停倒计时（2026-12-01 张老师定：不止按钮，整块
+            面板——enter/move 都停、本轮只手动；鼠标停留期间候选到达也不自动重启） */}
+        <div
+          className={`gresult live_result${showEnd && stats ? " show" : ""}`}
+          ref={resultRef}
+          onMouseEnter={() => { panelHoverRef.current = true; onNextHover(true); }}
+          onMouseMove={() => { panelHoverRef.current = true; onNextHover(true); }}
+          onMouseLeave={() => { panelHoverRef.current = false; }}
+        >
           {showEnd && stats && (
             <>
               <div className="gr_title">
@@ -1842,15 +1955,16 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
                 {radarPts && <VideoAnalysisRadar data={radarPts} fill />}
               </div>
               {/* 下一局按钮三态（18:39/19:06 张老师定）：下一局（金色可点+
-                  倒计时）/ 对局中（金降亮度+转圈禁用）/ 未开始下一局（灰禁用） */}
+                  倒计时）/ 对局中（金降亮度+转圈禁用）/ 未开始下一局（灰禁用）。
+                  「下一局」态文案前挂 [空格] 键帽（2026-12-01 张老师定，其他文案
+                  不加）；按空格＝点下一局（键盘 effect） */}
               <button
                 type="button"
                 className={`grb grb_new_game${canNext || onDuty ? " grb_gold" : ""}${onDuty ? " grb_dim" : ""}`}
                 disabled={!canNext}
-                onMouseEnter={() => onNextHover(true)}
-                onMouseLeave={() => onNextHover(false)}
                 onClick={() => { if (canNext) onNextClick(); }}
               >
+                {canNext && <kbd>空格</kbd>}
                 {/* 文字包 grb_txt：转圈图标 absolute 锚其右缘（20:54 张老师定）
                     ——图标不占 flex 流宽，「对局中」文字与无图标时完全同位居中 */}
                 <span className="grb_txt">
@@ -1862,6 +1976,16 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
                   {onDuty && <span className="grb_spin" aria-hidden="true" />}
                 </span>
               </button>
+              {/* 试玩本局（S）/ 下载录像（D）按钮行（2026-12-01 张老师需求）：
+                  主按钮下方一行两颗，复用练习页 .gr_btns 2 列 grid + .grb + 键帽
+                  样式（键帽走既有 container query 宽度自适应）。试玩＝新标签打开
+                  /online 导入本局试玩；下载＝保存本局 rep 原始 EVF 文件 */}
+              {lastGame && (
+                <div className="gr_btns">
+                  <button type="button" className="grb" onClick={() => void onTryPlay()}>试玩本局<kbd>S</kbd></button>
+                  <button type="button" className="grb" onClick={() => void onDownloadRep()}>下载录像<kbd>D</kbd></button>
+                </div>
+              )}
             </>
           )}
         </div>
