@@ -20927,3 +20927,130 @@ html.op-fakefs #online_play .op_root .owb_fs,
 .video_skeleton_row:nth-child(3n) {
   width: 78%;
 }
+
+/* ---------- 全局快捷搜索浮窗（2026-11-30 张老师需求）：任意页按 / 弹出，
+   样式沿用登录浮窗的暗玻璃语言（Monokai：#272822 底 / #49483e 边 / #f8f8f2 字） ---------- */
+.gsearch_overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10030; /* 与 .login_overlay 同级：搜索浮窗与登录浮窗互斥使用，不存在叠压场景 */
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.5);
+}
+.gsearch_panel {
+  margin-top: 12vh;
+  width: min(560px, calc(100vw - 32px));
+  background: #272822;
+  border: 1px solid #49483e;
+  border-radius: 8px;
+  box-shadow:
+    0 32px 64px -16px rgba(0, 0, 0, 0.8),
+    0 2px 8px rgba(0, 0, 0, 0.4);
+  color: #f8f8f2;
+  overflow: hidden;
+}
+.gsearch_head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid #49483e;
+}
+.gsearch_icon {
+  flex: none;
+  font-size: 18px;
+  line-height: 1;
+  color: #75715e;
+}
+.gsearch_input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  font-size: 15px;
+  color: #f8f8f2;
+}
+.gsearch_input::placeholder {
+  color: #75715e;
+}
+.gsearch_loading {
+  flex: none;
+  font-size: 12px;
+  color: #75715e;
+}
+.gsearch_list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  max-height: 46vh;
+  overflow-y: auto;
+}
+.gsearch_row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  cursor: pointer;
+}
+.gsearch_row.on {
+  background: rgba(248, 248, 242, 0.08);
+}
+/* 类型徽标：玩家/录像/帖子/比赛 各占一色（Monokai 四色） */
+.gsearch_badge {
+  flex: none;
+  font-size: 12px;
+  line-height: 1;
+  padding: 4px 7px;
+  border-radius: 4px;
+  border: 1px solid;
+}
+.gs_b_player {
+  color: #66d9ef;
+  border-color: rgba(102, 217, 239, 0.45);
+}
+.gs_b_video {
+  color: #a6e22e;
+  border-color: rgba(166, 226, 46, 0.45);
+}
+.gs_b_post {
+  color: #e6db74;
+  border-color: rgba(230, 219, 116, 0.45);
+}
+.gs_b_tour {
+  color: #f92672;
+  border-color: rgba(249, 38, 114, 0.45);
+}
+.gsearch_main {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.gsearch_sub {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #939387;
+}
+.gsearch_empty {
+  padding: 22px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: #939387;
+}
+.gsearch_foot {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 14px;
+  border-top: 1px solid #49483e;
+  font-size: 12px;
+  color: #75715e;
+}
