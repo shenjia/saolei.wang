@@ -440,20 +440,25 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     return () => { setReplaySndForLive(true); };
   }, []);
 
-  const stopEngine = useCallback((keepFinal = true) => {
-    /* keepFinal（2026-11-27 14:23 张老师定）：定格终局盘面——踩雷局保留
-       已标旗+炸雷 bmb 标记、胜局保留自动补旗，与练习页终局一致（旧 stop
-       恢复静态封面＝「重置」观感）。下一局起播由引擎 resetReplay 全清。
-       keepFinal=false（玩家停止切引导页 / AFK 切局时）：完整重置——返回后空白地图。
-       ⚠️ false 走的「恢复静态封面」在旁观页实际是**全盘翻开**：本页不传
-       coverBoard，引擎回退 data.board（解析器原始盘面：雷+全部数字），数字格
-       全映射成已开面——玩家重开切断残局那一路因此必须传 true（2026-11-30） */
+  /* 停引擎＝**恒定格**（2026-11-30 11:47 张老师定「应该都是定格。玩家没有打开的
+     格子，我们不能代劳」）：本函数**没有** keepFinal 参数——旁观页任何路径都不
+     允许「恢复静态封面」。原因：引擎 stop(false) 的封面恢复是
+     `cover = coverBoard ?? data.board`，本页从不传 coverBoard，回退的 data.board
+     是解析器原始盘面串（雷 + 全部数字），VEC_SYM_CHAR 把数字映射成已开格 →
+     非雷格全部翻开＝替玩家翻了整个盘（11:01 修前的「玩家已重新开始」全盘翻开
+     即此）。观众能看到的盘面只能是玩家自己下出来的，结构上把这条路堵死。
+     · 定格语义（2026-11-27 14:23 张老师定）：踩雷局保留已标旗+炸雷 bmb、胜局
+       保留自动补旗，与练习页终局一致；残局切断（重开/AFK）同样定格在切断瞬间。
+     · 引擎内部清理（rAF/interval/监听/光标/续播存档）不受影响，照常释放。
+     · 真正的「空白盘」只有两个来源，都不是引擎的事：下一局起播由引擎
+       resetReplay 全清重画；玩家停止/恢复后观看树重建，<Board> 重新渲染空白。 */
+  const stopEngine = useCallback(() => {
     /* 续播存档随引擎一起清：引擎不在＝没有「看到一半」的局可续（终局定格/
        AFK 切局/停止引导页都是这一局的终点，刷新后不该再回到中途）。
        ⚠️ 只在引擎**真的在**时清：dev StrictMode 首挂载的假卸载也会调到这里
        （engineRef 为 null），无条件清会把刷新带来的存档清掉（见下方注释） */
     if (engineRef.current) clearResume(uid);
-    engineRef.current?.stop(keepFinal);
+    engineRef.current?.stop(true);
     engineRef.current = null;
     cursorRef.current?.remove();
     cursorRef.current = null;
@@ -570,7 +575,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
       const p = document.exitFullscreen();
       if (p && typeof p.catch === "function") p.catch(() => {});
     }
-    stopEngine(false);
+    stopEngine();
     lastStatsRef.current = null;
     setStats(null);
     setCountdown(null);
@@ -628,10 +633,11 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         /* 比赛模式（20:30 张老师定）：练习中随心跳 state 刷新（进出比赛即时切换） */
         setComp(j.comp && j.comp.name ? j.comp : null);
         /* 播放中切局两路（都中断当前录像、标已播、清候选、停引擎回 waiting）：
-           ① 玩家放弃的残局 + 已换局 → **立即**切（2026-11-29 22:50，硬事实），
-              **盘面定格**在重开前那一刻（2026-11-30 张老师定；见分支内注释）；
+           ① 玩家放弃的残局 + 已换局 → **立即**切（2026-11-29 22:50，硬事实）；
            ② 玩家 AFK 切局 → 录像 5 秒无事件且有新封口局才切（2026-11-27 21:03，
-              软规则），盘面硬重置（AFK 局不算终局画面）。①优先于②判定 */
+              软规则）。**两路盘面一律定格**在切断瞬间（2026-11-30 11:47 张老师定
+              「应该都是定格。玩家没有打开的格子，我们不能代劳」）——stopEngine
+              已无 keepFinal 参数，结构上不存在「恢复封面」。①优先于②判定 */
         if (engineRef.current && playingGameIdRef.current) {
           const curGame = playingGameIdRef.current;
           /* ① 玩家放弃的残局 + 已换局 → 立即切断（2026-11-29 22:50 张老师报「玩家
@@ -640,7 +646,10 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
              curGameId 已是别的局——观众在看玩家自己都不要的残局，不等 AFK
              5 秒阈值。另置 skippedAbandoned 让气泡文案「玩家已重新开始，
              对局中（xx%）」。正常打完的局（abandoned=false）不受影响：玩家
-             打完 A 立刻开 B 时 A 照常播完（连播语义不变） */
+             打完 A 立刻开 B 时 A 照常播完（连播语义不变）。
+             盘面定格在重开前那一刻（2026-11-30 张老师定「维持玩家重开前的局面」）
+             ——此前传 false 走「恢复静态封面」，在旁观页等于按雷位全盘翻开（根因
+             见 stopEngine 头注） */
           const curGid = typeof j.curGameId === "string" ? j.curGameId : null;
           if (playingAbandonedRef.current && curGid && curGid !== curGame) {
             playedRef.current.add(curGame);
@@ -649,15 +658,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
             skippedRef.current = [];
             setSkipped([]);
             setCountdown(null);
-            /* keepFinal=true（2026-11-30 张老师定「不应把所有格子打开，而是维持玩家
-               重开前的局面」）：定格切断瞬间的盘面（已开格/旗原样保留）。此前传
-               false 走「恢复静态封面」——引擎 stop(false) 拿 data.board 刷覆盖层，
-               而旁观页没传 coverBoard，回退的 data.board 是解析器原始盘面串
-               （雷 + 全部数字），VEC_SYM_CHAR 把数字映射成已开格 → 非雷格瞬间
-               全部翻开，观感就是「所有格子被打开」。旁观页本就没有「封面」语义，
-               残局切断只能是定格。引擎内部清理（rAF/interval/监听/光标）不受
-               keepFinal 影响，照常释放 */
-            stopEngine(true);
+            stopEngine();
             setPhase("waiting");
             playingGameIdRef.current = null;
             setSkippedAbandoned(true);
@@ -670,7 +671,10 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
              （rep.gameId 不同，won 优先时），要么落在 skipped 里。
              检测口径：录像时间轴上距最近已应用事件 ≥500 百分秒（5 秒无任何
              鼠标事件）；中断动作＝当前局标已播（不回看）+清候选+停引擎回
-             waiting——AFK 局不算终局画面，盘面硬重置 */
+             waiting。盘面**定格**在切断瞬间（2026-11-30 11:47 张老师定「应该都是
+             定格。玩家没有打开的格子，我们不能代劳」）——原「盘面硬重置」口径
+             撤销：此前 stopEngine(false) 实际既不是空白也不是定格，而是按雷位
+             全盘翻开（根因见 stopEngine 头注），与「不代劳」直接相悖 */
           const newGame = j.rep && j.rep.gameId !== curGame
             ? j.rep.gameId
             : (j.skipped ?? []).find((g) => g !== curGame);
@@ -681,7 +685,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
             skippedRef.current = [];
             setSkipped([]);
             setCountdown(null);
-            stopEngine(false);
+            stopEngine();
             setPhase("waiting");
             playingGameIdRef.current = null;
           }
@@ -728,8 +732,8 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
    * 首次挂载即 mount→unmount→mount 一轮，卸载清理会在 playNext 跑之前把刚刷新
    * 带过来的存档清掉（removeItem 在 t≈168ms 命中两次）——续播永远失效。生产
    * 无 StrictMode 不受影响，但代码不该依赖构建模式。存档的收口改为三处**业务
-   * 终点**：①自然播完 onEnd→stopEngine 清；②AFK 切局/玩家停止 stopEngine(false)
-   * 清；③下次进页首候选≠存档局即作废（playNext armed 分支）。软导航离开留下的
+   * 终点**：①自然播完 onEnd→stopEngine 清；②残局切断/AFK 切局/玩家停止
+   * stopEngine 清；③下次进页首候选≠存档局即作废（playNext armed 分支）。软导航离开留下的
    * 存档因此无害：sessionStorage 标签页级，且只对同一局生效 */
 
   /* 起播：消费服务端选局结果（nextRepRef）——选中局 + 同批跳过局全部标
