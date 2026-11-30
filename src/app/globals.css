@@ -8164,7 +8164,10 @@ body #video_list .score_3bvs a:hover em {
   margin-bottom: 2px; /* 与 tabs/post 按钮同款基线微调（legacy .tabs margin-bottom:2px 对齐） */
 }
 @media (max-width: 1289px) {
-  #page .bbs_old .page_head .bbs_head_nav .nf_toggle {
+  /* ⚠️ 选择器必须写 `#page.bbs_old`（同一元素）——.bbs_old 是 #page 自身的 class，
+     2026-11-30 前误写成后代形式 `#page .bbs_old` 永不匹配：★ 钮 order 停在 0，
+     两行式下排到分类 tabs 左边（张老师截图「精华标记应该永远在筛选器后面」） */
+  body #page.bbs_old .page_head .bbs_head_nav .nf_toggle {
     order: 3;
     align-self: flex-end;
     margin-bottom: 0; /* 两行式 tabs 贴底线坐底，钮随 flex-end 自然对齐，去桌面基线微调 */
