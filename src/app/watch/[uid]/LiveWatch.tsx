@@ -264,7 +264,7 @@ function liveRadarPoints(
   );
 }
 
-export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, initialLevel, following, loggedIn }: {
+export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, initialLevel, following: followingProp, loggedIn }: {
   uid: number;
   host: LiveHost;
   initiallyLive: boolean;
@@ -278,13 +278,24 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
    *  轮询随 feed.curLevel 刷新；离线 null */
   initialLevel: VideoLevel | null;
   /** 观看者是否已关注该玩家（2026-11-29：关注不再是旁观前提，停止引导页的关注按钮
-   *  要如实显示初始态——此前能进本页的必是已关注，写死 following 不再成立） */
+   *  要如实显示初始态——此前能进本页的必是已关注，写死 following 不再成立）。
+   *  SSR 快照只做 state 初值，页内弹窗关注成功后由 onFollowed 更新（2026-11-30） */
   following: boolean;
   loggedIn: boolean;
 }) {
   const [phase, setPhase] = useState<Phase>("waiting");
   const [err, setErr] = useState<string | null>(null);
   const [live, setLive] = useState(initiallyLive);
+  /* 关注态 state（2026-11-30 张老师报「弹窗点了关注已成功，玩家退出练习后引导页
+   * 仍显示 +关注他」根修）：prop following 只是 SSR 进页时的一次性快照，此前整页
+   * 没有任何地方更新它——弹窗关注成功后玩家退出，引导页 LiveGateAction /
+   * AvatarFollowBtn 按过期快照重新挂载＝未关注态。改为 state：SSR 值做初值，
+   * LiveFollowPrompt 关注成功回调置 true。引导页按钮自己点关注/取关不经此处
+   * （AvatarFollowBtn 内部 state 自管），本 state 只保证「弹窗关注过」的事实
+   * 能传到稍后挂载的引导页 */
+  const [following, setFollowing] = useState(followingProp);
+  /* 弹窗关注成功（LiveFollowPrompt onFollowed） */
+  const onFollowed = useCallback(() => setFollowing(true), []);
   /* 旁观数（2026-11-27 14:18 张老师需求）：红点后「x人正在旁观」 */
   const [viewerCount, setViewerCount] = useState(0);
   /* 玩家当前局完成百分比（2026-11-27 19:21 张老师定）：已开安全格占比，
@@ -1651,6 +1662,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         following={following}
         endedCount={endedCount}
         nextGameStarted={phase === "playing"}
+        onFollowed={onFollowed}
       />
     </div>
   );

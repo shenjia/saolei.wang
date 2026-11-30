@@ -78,6 +78,7 @@ export function LiveFollowPrompt({
   following,
   endedCount,
   nextGameStarted,
+  onFollowed,
 }: {
   uid: number;
   name: string;
@@ -90,6 +91,10 @@ export function LiveFollowPrompt({
   endedCount: number;
   /** 玩家是否已开下一局（true＝起播那一刻） */
   nextGameStarted: boolean;
+  /** 关注成功回调（2026-11-30 张老师报：弹窗点了「关注他」已成功，玩家退出练习后
+   *  引导页仍显示「+关注他」——此前成功结果只弹气泡不通知父组件，父组件的
+   *  following 是 SSR 一次性快照，稍后挂载的引导页按钮按过期值初始化） */
+  onFollowed?: () => void;
 }) {
   const firedRef = useRef(false);
   /* 防重入：弹窗打开期间父组件轮询/重渲染不改闸 */
@@ -127,12 +132,18 @@ export function LiveFollowPrompt({
     if (ok) {
       const err = await requestFollow(uid);
       if (err) toast(err, "error");
-      else toast("关注成功", "success");
+      else {
+        toast("关注成功", "success");
+        /* 关注成功通知父组件（2026-11-30）：父组件据此把 following 置 true，
+           玩家退出练习后引导页的关注按钮/文案才是已关注态。失败不回调——
+           关注态没变，父组件仍按未关注显示，弹窗本页生命周期也只弹一次 */
+        onFollowed?.();
+      }
     } else {
       writeSnooze(uid);
     }
     showingRef.current = false;
-  }, [uid, name, title, titleColor, sex]);
+  }, [uid, name, title, titleColor, sex, onFollowed]);
 
   useEffect(() => {
     /* 本页生命周期内只弹一次；已关注/被静默的不弹 */
