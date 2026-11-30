@@ -18,6 +18,7 @@ import { unstable_cache } from "next/cache";
 import { dayStart } from "@/lib/admin/stats";
 import { LEVEL_MIN_3BV, REVALIDATE_HOME_CACHE, VIDEO_STATUS } from "@/lib/config";
 import { registerPreheat } from "@/lib/preheat";
+import { LIVE_WATCH_DAILY_CAP } from "@/lib/livewatch";
 
 export interface PracticeToday {
   /** 今日全网尝试盘数（含踩雷局、游客局；后台 KPI 同口径） */
@@ -212,13 +213,14 @@ export async function getRankedToday(
       select: { modeRanked: true, actPoints: true },
     }),
     // 观看点：当日观看毫秒每满 1 分钟记 1 + 当日旁观分钟桶行数（2026-11-30 张老师定旁观
-    // 并入「观看」且同时多开只记一次；与活跃快照 watch_points 同口径，两源 UNION ALL 相加）
+    // 并入「观看」且同时多开只记一次；与活跃快照 watch_points 同口径，两源 UNION ALL 相加；
+    // 旁观每日 LEAST 封顶 LIVE_WATCH_DAILY_CAP，防挂机刷）
     prisma.$queryRaw<{ wp: bigint | null }[]>`
       SELECT SUM(w) AS wp FROM (
         SELECT ROUND(SUM(watch_ms) / 60000) AS w FROM user_watch_daily
         WHERE user_id = ${uidBig} AND day = ${todayIdx}
         UNION ALL
-        SELECT COUNT(*) AS w FROM user_live_watch_minute
+        SELECT LEAST(COUNT(*), ${LIVE_WATCH_DAILY_CAP}) AS w FROM user_live_watch_minute
         WHERE user_id = ${uidBig} AND day = ${todayIdx}
       ) t
     `,

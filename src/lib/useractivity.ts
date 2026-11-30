@@ -29,12 +29,16 @@
 // localStorage 跨标签页去重 + 服务端 INSERT IGNORE 双保险，/api/track/live-watch 上报）。
 // 旁观点 = 近 7 日分钟行数 COUNT(*)，**并入 watch_points**（不另开列：榜上「观看」列
 // 即「录像观看 + 旁观」合计，hover 文案「7日内观看录像+旁观时长（分钟）」，张老师定）。
+// **每日封顶 LIVE_WATCH_DAILY_CAP（300）**（2026-11-30 张老师定，防挂机刷）：按日 SUM 后
+// 每日 LEAST(…, 上限) 再相加——7 日窗口内旁观点理论上限 = 7 × 300 = 2100。
+// 路由层前置闸（lib/livewatch.ts）只是省存储，**此处才是计分权威**。
 //
 // 每分钟全量重算并单事务替换快照。审核、屏蔽、恢复、删除、数据修复均在下一轮
 // 自动纠正，避免逐事件增量冲正漂移。读取方由 MVCC 看到完整旧版或新版；
 // 刷新失败回滚并保留旧快照，不在页面请求里回退实时聚合。
 
 import { prisma } from "./db";
+import { LIVE_WATCH_DAILY_CAP } from "./livewatch";
 
 /** 七源分别按用户聚合后再合并；参数依次为 dayW、tsW、tsW、tsW、dayW、dayW、dayW（登录/观看/旁观窗口同练习自然日）。 */
 function unionSql(): string {
@@ -88,11 +92,15 @@ function unionSql(): string {
         GROUP BY t.user_id
         UNION ALL
         SELECT m.user_id uid, 0 cb, 0 ci, 0 ce, 0 cc, 0 pts, 0 vs, 0 lp,
-               COUNT(*) wp,
+               SUM(LEAST(m.c, ${LIVE_WATCH_DAILY_CAP})) wp,
                0 pb, 0 pi, 0 pe, 0 vb, 0 vi, 0 ve
-        FROM user_live_watch_minute m FORCE INDEX (user_live_watch_minute_day_user_id_idx)
+        FROM (
+          SELECT user_id, day, COUNT(*) c
+          FROM user_live_watch_minute FORCE INDEX (user_live_watch_minute_day_user_id_idx)
+          WHERE day >= ?
+          GROUP BY user_id, day
+        ) m
         JOIN user u ON u.id = m.user_id AND u.status = 0
-        WHERE m.day >= ?
         GROUP BY m.user_id
       ) g
       GROUP BY g.uid

@@ -8,6 +8,8 @@
 //   即便客户端被绕过/多设备同账号，同一用户同一分钟永远只落 1 行
 // **自己旁观自己不计**（2026-11-30 张老师定）：客户端闸为主（旁观页 host===本人根本不挂计时器），
 // 服务端 host===session.uid 同样拒记兜底（客户端传的 host 不可信，但诚实客户端必传）
+// **每日封顶**（2026-11-30 张老师定，防挂机刷）：当日已记 ≥ LIVE_WATCH_DAILY_CAP（300）→ `{capped:true}`
+// 拒记；计分权威在聚合层每日 LEAST 封顶（lib/livewatch.ts 单一来源），本闸只是省存储前置
 // 其他：
 // · 只认登录态（getSession），未登录不计（与录像观看同口径）
 // · minute 只接受 ±10 分钟内的值（防伪造历史/未来分钟批量刷点）；
@@ -16,6 +18,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { LIVE_WATCH_DAILY_CAP, getLiveWatchTodayCount } from "@/lib/livewatch";
 
 export const dynamic = "force-dynamic";
 
@@ -55,6 +58,14 @@ export async function POST(request: NextRequest) {
 
   // 跨零点边界按服务端收到时刻切天（+08:00，与 practice_daily / user_watch_daily 同口径）
   const day = Math.floor((nowSec + 28800) / 86400);
+
+  // 每日封顶（2026-11-30 张老师定：每天最多靠旁观获得 LIVE_WATCH_DAILY_CAP 点，防挂机刷）。
+  // 前置闸省存储；计分权威在聚合层（每日 LEAST 封顶），即便并发绕过本闸多落行也不多计分
+  const todayCount = await getLiveWatchTodayCount(uid, day).catch(() => 0);
+  if (todayCount >= LIVE_WATCH_DAILY_CAP) {
+    return NextResponse.json({ ok: true, skipped: true, capped: true, cap: LIVE_WATCH_DAILY_CAP });
+  }
+
   try {
     const affected = await prisma.$executeRawUnsafe(
       `INSERT IGNORE INTO user_live_watch_minute (user_id, minute, day, create_time)
@@ -64,7 +75,7 @@ export async function POST(request: NextRequest) {
       day,
       nowSec,
     );
-    return NextResponse.json({ ok: true, inserted: affected > 0 });
+    return NextResponse.json({ ok: true, inserted: affected > 0, today: todayCount + (affected > 0 ? 1 : 0) });
   } catch {
     // 落库失败静默（尽力而为的统计，不值得重试拖累请求）
     return NextResponse.json({ ok: true, failed: true });
