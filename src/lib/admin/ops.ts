@@ -230,6 +230,7 @@ export const OP_LEVELS: Record<string, AdminLevel> = {
   "apikey.create": "administrator",
   "apikey.revoke": "administrator",
   "apikey.restore": "administrator",
+  "apikey.delete": "administrator",
   "apikey.setRateLimit": "administrator",
 };
 
@@ -2343,13 +2344,13 @@ async function dispatch(
       if (!id) return { ok: false, error: "参数错误：缺少 key ID" };
       const row = await prisma.apiKey.findUnique({ where: { id: BigInt(id) } });
       if (!row) return { ok: false, error: "key 不存在" };
-      if (row.status === 0) return { ok: false, error: "该 key 已是吊销状态" };
+      if (row.status === 0) return { ok: false, error: "该 key 已是禁用状态" };
       await prisma.apiKey.update({
         where: { id: BigInt(id) },
         data: { status: 0, updateTime: BigInt(now()) },
       });
       invalidateApiKeyCache();
-      return { ok: true, message: `已吊销「${row.name}」的 API key（#${id}），最迟 30 秒内生效` };
+      return { ok: true, message: `已禁用「${row.name}」的 API key（#${id}），最迟 30 秒内生效` };
     }
 
     case "apikey.restore": {
@@ -2364,6 +2365,25 @@ async function dispatch(
       });
       invalidateApiKeyCache();
       return { ok: true, message: `已恢复「${row.name}」的 API key（#${id}）` };
+    }
+
+    // 彻底删除（2026-12-01 张老师需求）：硬删 key 行，不可恢复；行没了，审计轨迹只剩 admin_log
+    // 分时用量一并清掉——留着会在走势图上出「key #N」孤儿聚合行（env 草案 key 记 0，不在本表，天然防误删）
+    case "apikey.delete": {
+      const id = toId(p.id);
+      if (!id) return { ok: false, error: "参数错误：缺少 key ID" };
+      const row = await prisma.apiKey.findUnique({ where: { id: BigInt(id) } });
+      if (!row) return { ok: false, error: "key 不存在" };
+      await prisma.$transaction([
+        prisma.apiKeyUsage.deleteMany({ where: { key: BigInt(id) } }),
+        prisma.apiKey.delete({ where: { id: BigInt(id) } }),
+      ]);
+      invalidateApiKeyCache();
+      return {
+        ok: true,
+        logDetail: `已彻底删除「${row.name}」的 API key（#${id}）及其分时用量记录`,
+        message: `已彻底删除「${row.name}」的 API key（#${id}），不可恢复`,
+      };
     }
 
     // 手动个别限速（2026-11-07）：每分钟请求上限，0=不限速；变更最迟 30 秒生效（鉴权缓存）

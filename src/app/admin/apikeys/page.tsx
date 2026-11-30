@@ -1,5 +1,5 @@
 // 管理后台 · 公开 API key 管理（2026-10-24）
-// 对外 API（/api/public/v1/*）的调用凭据：签发/吊销/恢复。
+// 对外 API（/api/public/v1/*）的调用凭据：签发/禁用/恢复/彻底删除。
 // key 只存 sha256 哈希——明文仅在签发成功的 toast 里出现一次，关闭即不可再查
 //（操作日志里留档签发记录，与「重置密码回显」同款先例，后台是超管可见面）。
 
@@ -79,7 +79,7 @@ export default async function AdminApiKeysPage() {
     <>
       <div className="admin_page_head">
         <h1>API Key 管理</h1>
-        <span className="sub">对外公开 API（/api/public/v1/*）调用凭据的签发与吊销</span>
+        <span className="sub">对外公开 API（/api/public/v1/*）调用凭据的签发与禁用</span>
       </div>
 
       <AdminCard title="签发新 key">
@@ -117,7 +117,7 @@ export default async function AdminApiKeysPage() {
                   <Link href={`/admin/apikeys/${Number(k.id)}`}>{k.name}</Link>
                 </td>
                 <td>
-                  {k.status === 1 ? <span className="admin_tag ok">启用</span> : <span className="admin_tag bad">已吊销</span>}
+                  {k.status === 1 ? <span className="admin_tag ok">启用</span> : <span className="admin_tag bad">已禁用</span>}
                 </td>
                 <td className="sub" style={{ whiteSpace: "nowrap" }}>
                   {k.ratePerMin === 0 ? "不限" : `${k.ratePerMin}/分`}
@@ -135,13 +135,20 @@ export default async function AdminApiKeysPage() {
                     <AdminAction
                       op="apikey.revoke"
                       params={{ id: Number(k.id) }}
-                      label="吊销"
+                      label="禁用"
                       variant="danger"
-                      confirm={`确定吊销「${k.name}」的 key 吗？\n\n吊销后对方所有 API 调用立即（最迟 30 秒）返回 401。`}
+                      confirm={`确定禁用「${k.name}」的 key 吗？\n\n禁用后对方所有 API 调用立即（最迟 30 秒）返回 401。`}
                     />
                   ) : (
                     <AdminAction op="apikey.restore" params={{ id: Number(k.id) }} label="恢复" />
-                  )}
+                  )}{" "}
+                  <AdminAction
+                    op="apikey.delete"
+                    params={{ id: Number(k.id) }}
+                    label="删除"
+                    variant="danger"
+                    confirm={`确定彻底删除「${k.name}」的 key（#${Number(k.id)}）吗？\n\n此操作不可恢复：key 行与其全部分时用量记录一并删除，删除后合作方所有 API 调用永久返回 401。若只是想临时停用，请用「${k.status === 1 ? "禁用" : "恢复"}」。`}
+                  />
                 </td>
               </tr>
             ))}
@@ -160,7 +167,7 @@ export default async function AdminApiKeysPage() {
         <ul className="admin_tips">
           <li>接口清单与字段文档见 <code>docs/partner-api-openms.md</code>；接口基础路径 <code>/api/public/v1/</code>。</li>
           <li>限速为进程内滑动窗口，每 key 每分钟上限可单独设置（默认 60，0=不限速，key 详情页可改，最迟 30 秒生效）；nginx 侧另有全站兜底限速。</li>
-          <li>吊销为软删（保留审计轨迹），可随时恢复；明文不可找回，丢失只能重新签发。</li>
+          <li>禁用为软删（保留审计轨迹），可随时恢复；删除为彻底删除（含分时用量记录，仅操作日志留档），不可恢复；明文不可找回，丢失只能重新签发。</li>
           <li>历史 .env 里的 PARTNER_API_KEYS 草案 key 在过渡期仍可用（查库优先），建议尽快迁到本表管理；草案 key 的调用以「草案 key（env）」计入走势图。</li>
           <li>走势图数据来自 2026-10-25 新增的分时用量表（api_key_usage，按小时累加），此前的历史调用无分时记录。</li>
         </ul>

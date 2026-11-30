@@ -91,7 +91,7 @@ export default async function ApiKeyDetailPage({ params }: { params: Promise<{ i
         <h1>
           {row.name}
           <span className="sub" style={{ marginLeft: 8 }}>
-            {keyId === 0 ? "env 草案 key" : `#${keyId}`} · {row.status === 1 ? "启用" : "已吊销"}
+            {keyId === 0 ? "env 草案 key" : `#${keyId}`} · {row.status === 1 ? "启用" : "已禁用"}
           </span>
         </h1>
         <div className="right">
@@ -203,13 +203,20 @@ export default async function ApiKeyDetailPage({ params }: { params: Promise<{ i
                     <AdminAction
                       op="apikey.revoke"
                       params={{ id: keyId }}
-                      label="吊销"
+                      label="禁用"
                       variant="danger"
-                      confirm={`确定吊销「${row.name}」的 key 吗？\n\n吊销后对方所有 API 调用立即（最迟 30 秒）返回 401。`}
+                      confirm={`确定禁用「${row.name}」的 key 吗？\n\n禁用后对方所有 API 调用立即（最迟 30 秒）返回 401。`}
                     />
                   ) : (
                     <AdminAction op="apikey.restore" params={{ id: keyId }} label="恢复" />
-                  )}
+                  )}{" "}
+                  <AdminAction
+                    op="apikey.delete"
+                    params={{ id: keyId }}
+                    label="删除"
+                    variant="danger"
+                    confirm={`确定彻底删除「${row.name}」的 key（#${keyId}）吗？\n\n此操作不可恢复：key 行与其全部分时用量记录一并删除，删除后合作方所有 API 调用永久返回 401。若只是想临时停用，请用「${row.status === 1 ? "禁用" : "恢复"}」。`}
+                  />
                 </td>
               </tr>
             </tbody>

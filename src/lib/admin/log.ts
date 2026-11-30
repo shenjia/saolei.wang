@@ -49,8 +49,9 @@ export const OP_LABELS: Record<string, string> = {
   "avatar.review": "审核玩家头像",
   "site.setMaintenance": "维护模式开关",
   "apikey.create": "签发 API key",
-  "apikey.revoke": "吊销 API key",
+  "apikey.revoke": "禁用 API key",
   "apikey.restore": "恢复 API key",
+  "apikey.delete": "删除 API key",
 };
 
 export function opLabel(action: string): string {
