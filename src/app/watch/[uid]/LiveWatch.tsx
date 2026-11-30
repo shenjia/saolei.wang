@@ -38,6 +38,7 @@
 // online_play_settings，独立落 live_watch_settings / live_watch_zoom_<lv>。
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { Board } from "@/components/Board";
 import { FlopSprites } from "@/components/FlopSprites";
@@ -1064,6 +1065,12 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
      字节源优先 lastRepBytesRef 缓存（起播拉取时已存），未命中按 url 现拉。 */
   const [tryPlay, setTryPlay] = useState<{ id: string; data: ReplayData } | null>(null);
   const [wpNonce, setWpNonce] = useState(0); /* 弹层笑脸重开：+1 触发装配 effect 销毁重建 */
+  /* 试玩弹层倍率（2026-12-01 张老师需求「1:1 复刻旁观时的尺寸」）：打开时取当前
+     旁观棋盘的实时 zoom（zoomRef），滚轮可调（见下方 wpWheel effect）。
+     之前按录像页全屏层口径（beg 2.6/int 1.15/exp 1）定死＋视口钳制——与旁观
+     尺寸脱节，且 Safari 下弹层不居中（见 JSX 处 portal 注释）一并废弃 */
+  const [wpZoom, setWpZoom] = useState(1);
+  const wpAccRef = useRef(0); /* 滚轮滚动量累加（100px 一档，与旁观棋盘 wheelZoom 同口径） */
 
   const repFileName = useCallback((g: { gameId: string; level: VideoLevel }) => {
     const lv = (LEVEL_NAMES as Record<string, string>)[g.level] ?? g.level;
@@ -1098,6 +1105,9 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
       data = parsed;
       dataCache.current.set(g.gameId, data);
     }
+    /* 默认倍率＝当前旁观棋盘 zoom（1:1 复刻，张老师 05:1x 定）；重开同一弹层
+       （wpNonce）不动倍率，滚轮调过的保持 */
+    if (!tryPlay) setWpZoom(+Math.max(0.5, Math.min(3, zoomRef.current || 1)).toFixed(2));
     setTryPlay({ id: g.gameId, data });
   }, [lastGame, repBytesOf]);
 
@@ -1818,6 +1828,28 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     };
   }, [tryPlay, wpNonce]);
 
+  /* 试玩弹层滚轮缩放（2026-12-01 张老师需求）：上滚放大/下滚缩小，0.1 一档、
+     [0.5, 3] 限界，滚动量 100px 一档累加——与旁观棋盘 wheelZoom 同口径。
+     React 的 onWheel 挂根容器是被动监听、preventDefault 无效 → 原生监听
+     { passive: false }。盖满视口的 mask 接管滚轮：旁观棋盘的 document 捕获
+     缩放对 mask 内目标早退（target 不在 root），两条链路互不干扰 */
+  const wpMaskRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!tryPlay) return;
+    const mask = wpMaskRef.current;
+    if (!mask) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      wpAccRef.current += e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1);
+      const steps = Math.trunc(wpAccRef.current / 100);
+      if (steps === 0) return;
+      wpAccRef.current -= steps * 100;
+      setWpZoom((z) => +Math.max(0.5, Math.min(3, z - steps * 0.1)).toFixed(2));
+    };
+    mask.addEventListener("wheel", onWheel, { passive: false });
+    return () => mask.removeEventListener("wheel", onWheel);
+  }, [tryPlay]);
+
   /* 中途被拉黑（2026-11-27 20:23 张老师定）：整页提示——与 SSR
      入口面板同文案「由于该玩家的隐私设置，你无法旁观」（feed 403 下发）；
      排在 stopped 引导页前——拒绝态下不显示「没有在练习」引导页 */
@@ -2082,22 +2114,23 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
       {/* 试玩本局弹层（2026-12-01 张老师定「不要跳页面」）：录像页全屏层试玩引擎
           runPlayGame 原地复用——盘面锁死为本局布雷，纯娱乐局不录不传。
           DOM 结构镜像练习页 gwrap/gbar/gframe：计数条 id 沿用 #fs_led_*（引擎
-          led() 直写目标）、boardHost=#wplay_board（closest(".gwrap") 命中弹层）。
-          zoom 按录像页全屏层口径（beg 2.6 / int 1.15 / exp·自定义 1）再按视口钳制 */}
-      {tryPlay && (() => {
-        const d = tryPlay.data;
-        const bw = d.w * 16;
-        const bh = d.h * 16;
-        const def = bw === 128 ? 2.6 : bw === 256 ? 1.15 : 1;
-        const z = Math.max(0.5, Math.min(def, (window.innerWidth - 80) / (bw + 30), (window.innerHeight - 200) / (bh + 90)));
-        return (
-          <div className="wplay_mask" role="dialog" aria-label="试玩本局">
+          led() 直写目标）、boardHost=#wplay_wrap（closest(".gwrap") 命中弹层）。
+          ⚠️ 必须 createPortal 到 body：Safari 下挂在 .op_root 子树里 fixed 弹层
+          不相对视口定位（05:1x 实报「不居中」，被文档流祖先吃掉包含块）——
+          portal 后 CSS 作用域同步去 .live_watch 前缀（globals.css .wplay_* 直挂）。
+          倍率 wpZoom：默认＝当前旁观棋盘 zoom（1:1 复刻），mask 上滚轮可调 */}
+      {tryPlay &&
+        createPortal(
+          (() => {
+            const d = tryPlay.data;
+            return (
+          <div className="wplay_mask" role="dialog" aria-label="试玩本局" ref={wpMaskRef}>
             <div className="wplay_box">
               <div className="wplay_head">
                 <span className="wplay_title">试玩本局 · 盘面锁定</span>
                 <button type="button" className="wplay_close" onClick={closeTryPlay} aria-label="关闭试玩">✕</button>
               </div>
-              <div className="gwrap wplay_gwrap" style={{ zoom: z }}>
+              <div className="gwrap wplay_gwrap" style={{ zoom: wpZoom }}>
                 <div className="gbar">
                   <svg className="ledc" id="fs_led_mines" viewBox="0 0 410 250" role="img" aria-label="剩余雷数">
                     <use href="#top-counters" />
@@ -2142,11 +2175,13 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
                   </div>
                 </div>
               </div>
-              <div className="wplay_hint">笑脸重开 · Esc 或 ✕ 退出 · 试玩不计入任何成绩</div>
+              <div className="wplay_hint">笑脸重开 · Esc 或 ✕ 退出 · 滚轮缩放 · 试玩不计入任何成绩</div>
             </div>
           </div>
-        );
-      })()}
+            );
+          })(),
+          document.body
+        )}
       <LiveViewersBadge
         className="lvb"
         count={viewerCount}

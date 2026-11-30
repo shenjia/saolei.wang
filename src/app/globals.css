@@ -19626,35 +19626,41 @@ body #header .nav li a.has_nav_bubble {
    gwrap/gbar/gframe：计数条 id 沿用 #fs_led_mines / #fs_led_time（引擎内部
    led() 按 boardHost.closest(".gwrap") 下这两 id 直写，弹层按同 id 提供即免接线）；
    盘面 .board.size16.vec 走全局矢量规则（td min-width 16 / .vecboard 覆盖层）。
-   zoom 由 JSX 内联在 .wplay_gwrap（beg 2.6 / int 1.15 / exp·自定义 1 按视口钳制） */
-.live_watch .wplay_mask {
+   zoom 由 JSX 内联在 .wplay_gwrap（默认＝旁观棋盘实时 zoom 1:1，mask 上滚轮可调）。
+   ⚠️ 弹层经 createPortal 挂 body（Safari 下 .op_root 子树内 fixed 不相对视口定位，
+   05:1x 张老师实报「不居中」）——作用域不带 .live_watch，直挂 .wplay_* 全局类；
+   fixed 用显式 top/right/bottom/left（不用 inset 简写，老 Safari 不识别） */
+.wplay_mask {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 300;
   background: rgba(0, 0, 0, 0.55);
   display: flex;
   align-items: center;
   justify-content: center;
 }
-.live_watch .wplay_box {
+.wplay_box {
   background: #272822;
   border: 1px solid #49483e;
   border-radius: 10px;
   padding: 14px 16px 10px;
   box-shadow: 0 8px 40px rgba(0, 0, 0, 0.5);
 }
-.live_watch .wplay_head {
+.wplay_head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 24px;
   margin-bottom: 10px;
 }
-.live_watch .wplay_title {
+.wplay_title {
   font-size: 13px;
   color: #939387;
 }
-.live_watch .wplay_close {
+.wplay_close {
   width: 26px;
   height: 26px;
   border: 1px solid #49483e;
@@ -19666,11 +19672,11 @@ body #header .nav li a.has_nav_bubble {
   line-height: 1;
   padding: 0;
 }
-.live_watch .wplay_close:hover {
+.wplay_close:hover {
   color: #a6e22e;
   border-color: #a6e22e;
 }
-.live_watch .wplay_gwrap {
+.wplay_gwrap {
   display: inline-block;
   padding: 9px;
   background: silver;
@@ -19678,7 +19684,7 @@ body #header .nav li a.has_nav_bubble {
   border-color: #fff #7b7b7b #7b7b7b #fff;
   text-shadow: none;
 }
-.live_watch .wplay_gwrap .gbar {
+.wplay_gwrap .gbar {
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -19691,13 +19697,13 @@ body #header .nav li a.has_nav_bubble {
   min-width: 100%;
   box-sizing: border-box;
 }
-.live_watch .wplay_gwrap .ledc {
+.wplay_gwrap .ledc {
   display: block;
   width: 41px;
   height: 25px;
   flex: 0 0 auto;
 }
-.live_watch .wplay_gwrap .face {
+.wplay_gwrap .face {
   width: 26px;
   height: 26px;
   margin: 0;
@@ -19708,27 +19714,27 @@ body #header .nav li a.has_nav_bubble {
   line-height: 0;
   flex: 0 0 auto;
 }
-.live_watch .wplay_gwrap .face svg {
+.wplay_gwrap .face svg {
   pointer-events: none;
 }
-.live_watch .wplay_gwrap .gframe {
+.wplay_gwrap .gframe {
   display: inline-block;
 }
-.live_watch .wplay_gwrap .gboard_wrap {
+.wplay_gwrap .gboard_wrap {
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
 }
-.live_watch .wplay_gwrap .gboard_wrap::-webkit-scrollbar {
+.wplay_gwrap .gboard_wrap::-webkit-scrollbar {
   display: none;
 }
-.live_watch .wplay_gwrap .board {
+.wplay_gwrap .board {
   position: relative;
   touch-action: manipulation;
   -webkit-touch-callout: none;
   background: #808080;
 }
-.live_watch .wplay_hint {
+.wplay_hint {
   margin-top: 8px;
   font-size: 12px;
   color: #75715e;
