@@ -1704,3 +1704,25 @@ model TournamentPrize {
 
   @@map("tournament_prize")
 }
+
+// 全局搜索落盘（2026-12-01 张老师需求）：GlobalSearch 每次搜索收敛为一行。
+// 口径：
+// · 一行 = 一次「搜索动作」。前端在输入停止 1.5s（settle 防抖）后落行——连续输入
+//   「173」时中间态 1/17 因键间间隔短永远等不到 settle，只落最终的 173；
+//   关闭浮窗 / 点击结果跳转时立即 flush（未 settle 的词也不丢）
+// · target = 搜索后实际跳转的站内路径（点击结果行时回填；未跳转 NULL）
+// · scope：all=全量搜索（/ 键） user=只搜玩家（# 键）
+// · 登录闸：全局搜索仅登录可用（2026-12-01），故 userId 恒有值，无游客行
+model SearchLog {
+  id         BigInt  @id @default(autoincrement()) @db.BigInt
+  userId     BigInt  @map("user_id") @db.BigInt // 搜索者
+  keyword    String  @db.VarChar(64) // 关键词（trim 后，与 global-search 同截 12 字符）
+  scope      String  @default("") @db.VarChar(8) // all=全量 user=只搜玩家
+  target     String? @db.VarChar(128) // 跳转目标页（站内路径；NULL=未跳转）
+  createTime BigInt  @default(0) @map("create_time") @db.BigInt // 搜索时刻 Unix 秒
+
+  @@index([createTime]) // KPI 趋势 / 最近搜索列表
+  @@index([keyword, createTime]) // 热门关键词 Top10
+  @@index([userId, createTime]) // 用户 Top10 / 按人分页
+  @@map("search_log")
+}

@@ -20,6 +20,11 @@
 //   恒挂根布局，与感言赞/踩、比赛报名同口径）；loggedIn 由根布局 RSC 传入，
 //   登录成功 LoginModal router.refresh() 后自动翻转为 true。浮窗打开后服务端
 //   401（会话过期等）兜底同样转弹登录浮窗
+// · 搜索落盘（2026-12-01 张老师需求）：每次搜索动作收敛为一行 search_log——
+//   settle 防抖 1.5s（输入停止 1.5s 才落行，连续输入「173」只统计 173，中间态
+//   1/17 等不到 settle 不落）；点击结果跳转时回填 target（已落行 updateMany 补
+//   target / 未落行直接带 target 插入）；关闭浮窗时未落行的词补落（无跳转）。
+//   查询防抖（250ms）照旧打 /api/global-search，与落盘互不影响
 // · 样式复用登录浮窗的暗玻璃语言（Monokai 色 #272822/#49483e/#f8f8f2）
 
 import { useEffect, useRef, useState } from "react";
@@ -186,6 +191,64 @@ export function GlobalSearch({ loggedIn }: { loggedIn: boolean }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
 
+  // ---------- 搜索落盘（2026-12-01，口径见文件头注） ----------
+  const settleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** 当前关键词已落行的 id（settle 落行后才有；跳转时据此回填 target） */
+  const logIdRef = useRef<number | null>(null);
+  /** go() 已自行落盘并跳转，随后的 close() 不再 flush（防同词落两行） */
+  const skipFlushRef = useRef(false);
+
+  function clearSettle() {
+    if (settleTimerRef.current) {
+      clearTimeout(settleTimerRef.current);
+      settleTimerRef.current = null;
+    }
+  }
+
+  /** settle 落行：输入停止 1.5s 后记一次搜索（连续输入只统计最后一次） */
+  function scheduleLog(kw: string, m: "all" | "user") {
+    settleTimerRef.current = setTimeout(() => {
+      settleTimerRef.current = null;
+      fetch("/api/search-log", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ q: kw, scope: m }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.id) logIdRef.current = d.id;
+        })
+        .catch(() => {});
+    }, 1500);
+  }
+
+  /** 关键词/模式变化：重置落盘状态，重新等 settle */
+  useEffect(() => {
+    if (!open) return;
+    logIdRef.current = null;
+    clearSettle();
+    const kw = q.trim();
+    if (kw) scheduleLog(kw, mode);
+    return clearSettle; // q/mode 再变或组件卸载时撤销未触发的落行
+  }, [q, open, mode]);
+
+  /** 关浮窗 flush：未 settle 的词补落一行（无跳转）；已落行/空词/跳转路径不动 */
+  function flushPendingLog() {
+    clearSettle();
+    if (skipFlushRef.current) {
+      skipFlushRef.current = false;
+      return;
+    }
+    const kw = q.trim();
+    if (!kw || logIdRef.current != null) return;
+    fetch("/api/search-log", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ q: kw, scope: mode }),
+      keepalive: true,
+    }).catch(() => {});
+  }
+
   // 全站监听 / 与 #：焦点不在输入类元素时按下才弹出（输入框里打 / 或 # 是正常输入）。
   // 登录闸（2026-12-01 张老师需求）：未登录一律转弹登录浮窗，不打搜索接口
   useEffect(() => {
@@ -260,8 +323,9 @@ export function GlobalSearch({ loggedIn }: { loggedIn: boolean }) {
     };
   }, [open]);
 
-  // 关闭时清空状态，下次打开是干净面板
+  // 关闭时清空状态，下次打开是干净面板；关前 flush 未落行的搜索（无跳转）
   function close() {
+    flushPendingLog();
     setOpen(false);
     setQ("");
     setResults([]);
@@ -325,8 +389,28 @@ export function GlobalSearch({ loggedIn }: { loggedIn: boolean }) {
       activateTerm(i);
       return;
     }
+    // 跳转落盘（2026-12-01）：把 target 回填到本次搜索行——已 settle 落行 →
+    // updateMany 补 target；未 settle → 直接带 target 插入。keepalive 防
+    // router.push 导航打断请求。落完置 skipFlush，close() 不再重复补行
+    const kw = q.trim();
+    const target = rowHref(r);
+    clearSettle();
+    if (kw) {
+      const body =
+        logIdRef.current != null
+          ? { id: logIdRef.current, target }
+          : { q: kw, scope: mode, target };
+      logIdRef.current = null;
+      skipFlushRef.current = true;
+      fetch("/api/search-log", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        keepalive: true,
+      }).catch(() => {});
+    }
     close();
-    router.push(rowHref(r));
+    router.push(target);
   }
 
   // 浮窗内键盘导航（挂在输入框上，面板开着时必然聚焦于此）

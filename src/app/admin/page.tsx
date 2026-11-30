@@ -7,7 +7,9 @@
 // 2026-11-30 张老师定：「活跃玩家」与「注册玩家」交换位置（活跃在前）；「今日练习」后加
 // 「今日旁观」卡「X局 / Y人观看」——X=看完局数、Y=去重观众，数据源 watch_daily；
 // foot 同比下方追加「总计N分钟 / 平均N分钟」两行时长口径（user_live_watch_minute 分钟桶，
-// 2026-11-30 张老师定：16:39 曾改主值为时长，16:45 回退——主值仍局数，时长只在 foot 显示，不用小时））
+// 2026-11-30 张老师定：16:39 曾改主值为时长，16:45 回退——主值仍局数，时长只在 foot 显示，不用小时）；
+// 2026-12-01 张老师定：「今日胜负」右侧加「今日搜索」卡「X次 / Y人搜索」——search_log 口径，
+// 点击进 /admin/search 搜索数据页
 // 一屏掌握：规模指标（KPI）→ 30 天趋势 → 流量统计 → 待办与分布 → 最新动态。
 
 import Link from "next/link";
@@ -18,6 +20,7 @@ import { practiceCusClean } from "@/lib/admin/practice";
 import { getDashboardDistributionsSoftwares, getCachedAnomalies, getCachedOverview, getCachedTrend30, getCachedIpGroupSummary } from "@/lib/admin/cache";
 import { getPendingOverview } from "@/lib/admin/stats";
 import { getVsDuelsOverview } from "@/lib/admin/vsstats";
+import { getSearchOverview } from "@/lib/admin/searchstats";
 import { getWatchedOverview } from "@/lib/admin/watchstats";
 import { getOpenmsSyncStatus } from "@/lib/admin/openms-sync";
 import { OpenmsSyncCard } from "@/components/admin/OpenmsSyncCard";
@@ -38,7 +41,7 @@ export default async function AdminDashboard() {
   // 与分布/流量/API/异常一致；轻量「最新注册/最新上传」仍实时
   // 2026-11-06 张老师定：待审类「审核即消费」的数字（录像/评论/论坛/头像待审 + 最老积压）
   // 不进缓存，getPendingOverview 实时取后与缓存核心合并——审完回页数字立即消
-  const [core, trend, dist, traffic, api, pending, vsDuels, openmsSync, watched] = await Promise.all([
+  const [core, trend, dist, traffic, api, pending, vsDuels, openmsSync, watched, searchOv] = await Promise.all([
     getCachedOverview(),
     getCachedTrend30(),
     getDashboardDistributionsSoftwares(),
@@ -51,6 +54,8 @@ export default async function AdminDashboard() {
     getOpenmsSyncStatus(),
     // 旁观 KPI（2026-11-30 张老师定「今日旁观」）：watch_daily 日汇总口径，见 lib/admin/watchstats.ts
     getWatchedOverview(),
+    // 搜索 KPI（2026-12-01 张老师定「今日搜索」）：search_log 口径，见 lib/admin/searchstats.ts
+    getSearchOverview(),
   ]);
   const ov = { ...core, ...pending };
   const [anomalies, latestUsers, latestVideos, ipSummary] = await Promise.all([
@@ -253,6 +258,23 @@ export default async function AdminDashboard() {
           trend={vsDuels.trend}
           trendEstimate={vsDuels.todayEst}
           foot={cmpFoot(vsDuels.today, vsDuels.lastWeek)}
+        />
+        {/* 今日搜索（2026-12-01 张老师定）：全局搜索落盘口径——一次搜索动作 =
+            search_log 一行（settle 防抖收敛，连续输入只统计最后一次）；
+            使用人数 = 去重搜索者；点击进 /admin/search 搜索数据页 */}
+        <Kpi
+          label="今日搜索"
+          href="/admin/search"
+          value={
+            <>
+              {searchOv.today.toLocaleString("zh-CN")}
+              <small> 次 / {searchOv.todayUsers} 人搜索</small>
+            </>
+          }
+          tone="yellow"
+          trend={searchOv.trend}
+          trendEstimate={searchOv.todayEst}
+          foot={cmpFoot(searchOv.today, searchOv.lastWeek)}
         />
         <Kpi
           label="活跃玩家"
