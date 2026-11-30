@@ -17913,6 +17913,121 @@ body #header .nav li a.nav_practice_live,
   color: #a6e22e;
 }
 
+/* ==================== 入口按钮 hover 气泡（2026-11-30 张老师要求） ====================
+   三处，同一种暗底气泡语言（站内 data-tip 同款：#1e1f1c 底 / #49483e 边 / 圆角 3px / 12px），
+   **全部在宿主下方弹出、带上指小三角**（11:03 张老师二轮定：「按钮的 hover 气泡也改下面吧，
+   统一视觉」+「和练习页开关按钮的气泡一样拥有小三角，指向源头」）：
+   ① 导航「练习」（登录态 PracticeNavLink）——「X人正在练习」
+   ② 首页侧栏「开始练习」——「X人正在练习」
+   ③ 首页侧栏「传录像」（登录态）——「你还可以上传 X 个录像」
+   朝下＝全站「气泡朝上」铁律（ui-conventions）的本组例外，张老师 11:03 明确定。
+   配色：数字 X 亮灰 #b1b1a4（.bt_num），其余文字深灰 #939387（张老师 2026-11-30 定）。
+   实现是实元素 <span>（data-tip::after 的 content 是纯文本，数字没法单独分色）；
+   显隐走宿主 :hover / :focus-visible；触屏无 hover 由 @media (hover:none) 兜底不显。
+   小三角＝气泡自身的 ::before（5px 实心、色同边框 #49483e，照练习页 .gicon .tip::after 做法：
+   那里三角也是边框色 #656355），随父 opacity 一起显隐；top:-6px 恰好跨过 1px 边框。
+   ⚠️ 宿主必须 position:relative 作锚：#play_row a / #play_entry / #play_entry_top 原本
+   都没定位，下方显式补。 */
+.nav_bubble,
+.entry_bubble {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border: 1px solid #49483e;
+  border-radius: 3px;
+  background: #1e1f1c;
+  color: #939387; /* 其余文字：站点深灰 */
+  font-size: 12px;
+  font-weight: normal;
+  line-height: 1.6;
+  white-space: nowrap;
+  text-shadow: none;
+  letter-spacing: normal;
+  pointer-events: none; /* 气泡不接鼠标：移入气泡不触发宿主 mouseleave 闪烁 */
+  opacity: 0;
+  transition: opacity 0.08s;
+  /* 顶层：压过吸顶 header(900) 与全站任何层（首页 UpdateNotice/EmailBindNotice 遮罩除外——
+     它们是模态，盖住气泡是对的） */
+  z-index: 9999;
+}
+/* 上指小三角：钉在气泡顶边、水平居中，尖端指向宿主。
+   高 6px（top:-6px）：尖端恰好落在宿主 border-box 下沿（像素级扫描实证：导航三角尖 y=44
+   ＝顶栏底 y=44，间隙 0）。三角与气泡边框同色，视觉上就是气泡顶边「长出」一个尖 */
+.nav_bubble::before,
+.entry_bubble::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top: 0;
+  border-bottom: 6px solid #49483e;
+}
+/* 数字 X：亮灰（站点次级标题同灰）加粗，与 BV 动态 .bv_num 同色 */
+.nav_bubble .bt_num,
+.entry_bubble .bt_num {
+  color: #b1b1a4;
+  font-weight: bold;
+  font-style: normal;
+}
+/* 宿主 hover / 键盘聚焦才显 */
+a:hover > .nav_bubble,
+a:focus-visible > .nav_bubble,
+a:hover > .entry_bubble,
+a:focus-visible > .entry_bubble {
+  opacity: 1;
+}
+/* 触屏（无 hover 能力）永显不出来的气泡干脆不渲染盒子，避免占位/被读屏读到 */
+@media (hover: none) {
+  .nav_bubble,
+  .entry_bubble {
+    display: none;
+  }
+}
+
+/* ① 导航「练习」：<a> 改 inline-block 撑满 44px 顶栏高作定位锚，气泡 top:100%＋6px
+   起点恰在顶栏下沿之下。
+   ⚠️ 原 <a> 是 inline：包含块只是 17px 高的行内盒，top:100% 会让气泡「嵌」进顶栏
+   下沿贴着文字（无头截图实证，气泡顶 36px < 顶栏 44px）。inline-block 后盒高 44px，
+   line-height 44px 文字仍垂直居中；li 浮动排布、hover 配色全部不受影响。 */
+body #header .nav li a.has_nav_bubble {
+  position: relative;
+  display: inline-block;
+  height: 44px;
+  line-height: 44px;
+}
+
+/* ②③ 首页侧栏两钮：加定位锚（气泡朝下，与导航同向）。
+   #play_row a 是 flex 容器，气泡 absolute 脱离 flex 流不参与图标/文字排布。
+   气泡落在按钮下方——下方是「今日练习」板块（margin-top -6px 上提贴住按钮），
+   气泡 z 9999 盖在它上面，间隙 + 三角都在这段留白里。
+   ⚠️ 两钮有 3px 边框：absolute 的 top:100% 以 padding-box 为基（不含 border），
+   通用规则 +6px 对无边框宿主刚好 6px 间隙，对带边框按钮实际只余 3px——三角尖会插进
+   按钮边框（像素扫描实证 -1px）。此处补回 3px 边框宽，视觉间隙与其他处一致 */
+#play_row a,
+#play_entry,
+#play_entry_top {
+  position: relative;
+}
+#play_row a > .entry_bubble,
+#play_entry > .entry_bubble,
+#play_entry_top > .entry_bubble {
+  top: calc(100% + 9px);
+}
+/* 「传录像」额度未拉到时的哨兵 span（UploadEntryTip 用它找宿主 <a> 挂首次 hover 监听）：
+   必须 absolute 脱离 flex 流——#play_row a 是 flex 容器带 gap:7px，一个 0 宽的 static
+   子项照样吃掉一份 gap，导致图标+文字组 hover 前左偏 3.5px、数据到达后跳回（无头实测
+   1091→1098 多出 7px）。absolute 后零占位、零 gap */
+.entry_bubble_probe {
+  position: absolute;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
 /* ==================== 比赛页（2026-11-13 张老师需求） ====================
    版式：#page.two_columns 双栏壳。左=比赛列表（一比赛一 .box）+ Pager；
    右=玩家卡片 +「我的统计」（登录态）+「全网统计」。

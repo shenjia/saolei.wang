@@ -61,6 +61,7 @@ import { FlopSprites } from "@/components/FlopSprites";
 import { VideoHot } from "@/components/VideoHot";
 import { PracticeToday } from "@/components/PracticeToday";
 import { ReviewEntry } from "@/components/ReviewEntry";
+import { PracticeEntryTip, UploadEntryTip } from "@/components/HomeEntryTips";
 import { getPracticeToday, getRankedToday } from "@/lib/practice";
 import { getSiteUpdates } from "@/lib/site-updates";
 import { getFeedSalts } from "@/lib/feedsalt";
@@ -168,6 +169,9 @@ export default async function HomePage() {
             <use href="#face-flat" />
           </svg>
           <span>开始练习</span>
+          {/* hover 气泡「X人正在练习」（2026-11-30 张老师要求；移动端触屏无 hover，
+              气泡由 CSS @media (hover:hover) 兜底，触屏不显） */}
+          <PracticeEntryTip />
         </Link>
         {/* 今日练习（2026-10-22 五轮张老师要求）：移动端副本，置于置顶「开始练习」大按钮下方、
             管理员审核提醒行上方。完成/尝试双口径 + 胜率 + 我的活跃值曲线（2026-11-11 改版） */}
@@ -227,11 +231,15 @@ export default async function HomePage() {
                 <use href="#face-flat" />
               </svg>
               <span>开始练习</span>
+              {/* hover 气泡「X人正在练习」（2026-11-30 张老师要求，下方弹出+小三角） */}
+              <PracticeEntryTip />
             </Link>
             <Link id="upload_entry" href="/video/upload">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/images/upload-folder-icon.png" alt="" width={24} />
               <span>传录像</span>
+              {/* hover 气泡「你还可以上传 X 个录像」（2026-11-30 张老师要求，下方弹出+小三角） */}
+              <UploadEntryTip />
             </Link>
           </div>
         ) : (
@@ -240,6 +248,8 @@ export default async function HomePage() {
               <use href="#face-flat" />
             </svg>
             <span>开始练习</span>
+            {/* hover 气泡「X人正在练习」（2026-11-30 张老师要求；未登录同样出） */}
+            <PracticeEntryTip />
           </Link>
         )}
         {/* 今日练习（2026-10-22 五轮张老师要求）：桌面侧栏副本，置于「开始练习」按钮下方、

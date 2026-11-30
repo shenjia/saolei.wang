@@ -12,18 +12,28 @@
 // 校准」同模式。
 // 桌面 layout.tsx（PracticeNavLink，仅 session 存在时挂载）与移动 MobileNav（usePracticeLive
 // + enabled=登录态）共用本文件，逻辑只此一份；游客两处都不挂载本组件/不调 hook。
+//
+// 2026-11-30 二期（张老师要求）：hover 导航「练习」在**下方**出气泡「X人正在练习」——
+// X＝全站当前正在练习的玩家人数（含自己，张老师定与导航绿字同口径）、亮灰 #b1b1a4，
+// 其余文字深灰 #939387。方向朝下是张老师对导航的明确指定（全站铁律「气泡一律朝上」
+// 的例外：导航贴页顶，上方没有空间）。
+// 实现：轮询抽成通用 usePracticeCount（返回人数 number|null，null＝尚无数据）；
+// usePracticeLive 保留原 boolean 签名（MobileNav 零改动），内部改调 usePracticeCount。
+// 气泡是 <a> 内的实元素 span.nav_bubble（data-tip::after 的 content 是纯文本没法分色），
+// hover/focus-visible 才显；数据未到（count===null）时不渲染气泡——宁可晚 10s 也不显空文案。
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 const POLL_MS = 10_000;
 
-/** 「全站有人在练习」——轮询 /api/watch/online-count，count>0 即 true。
- *  enabled=false（游客）不轮询、恒 false——hook 不能条件调用，用参数关闸。
+/** 全站当前正在练习的玩家人数（含自己；不论是否可旁观）——轮询 /api/watch/online-count。
+ *  返回 number|null：null＝尚无数据（SSR 首帧 / enabled=false / 请求尚未返回）。
+ *  enabled=false（游客）不轮询、恒 null——hook 不能条件调用，用参数关闸。
  *  active：可选谓词（MobileNav 传 pollWhenMobile ≤960）——桌面断点下该组件被 CSS 隐藏，
  *  不重复轮询。失败/404 保持上一拍（增强链路，静默）。 */
-export function usePracticeLive(enabled = true, active?: () => boolean): boolean {
-  const [live, setLive] = useState(false);
+export function usePracticeCount(enabled = true, active?: () => boolean): number | null {
+  const [count, setCount] = useState<number | null>(null);
   /* 代次号：丢弃过期响应；卸载后不再 setState */
   const seqRef = useRef(0);
   const aliveRef = useRef(true);
@@ -38,7 +48,7 @@ export function usePracticeLive(enabled = true, active?: () => boolean): boolean
       if (!r.ok) return; /* 404 开关关闭：保持上一次状态 */
       const j = (await r.json()) as { ok?: boolean; count?: number };
       if (!aliveRef.current || seq !== seqRef.current || !j.ok) return;
-      setLive(typeof j.count === "number" && j.count > 0);
+      setCount(typeof j.count === "number" ? j.count : 0);
     } catch { /* 静默：增强链路，失败保持上一拍 */ }
   }, [enabled, active]);
 
@@ -60,16 +70,43 @@ export function usePracticeLive(enabled = true, active?: () => boolean): boolean
     };
   }, [enabled, poll]);
 
-  return enabled && live;
+  return enabled ? count : null;
+}
+
+/** 「全站有人在练习」——usePracticeCount 的 boolean 投影（count>0）。签名与一期一致，
+ *  MobileNav 的调用不动。 */
+export function usePracticeLive(enabled = true, active?: () => boolean): boolean {
+  const count = usePracticeCount(enabled, active);
+  return enabled && count !== null && count > 0;
+}
+
+/** 「X人正在练习」气泡文案的分色片段（导航「练习」与首页「开始练习」共用）：
+ *  数字亮灰 .bt_num，其余文字继承气泡默认深灰。 */
+export function PracticeCountText({ count }: { count: number }) {
+  return (
+    <>
+      <b className="bt_num">{count}</b>人正在练习
+    </>
+  );
 }
 
 /** 桌面导航「练习」入口（layout.tsx 是 RSC，轮询封装进本 client 组件）。
  *  只在登录态挂载——游客导航渲染普通 <Link>，零客户端 JS。 */
 export function PracticeNavLink() {
-  const live = usePracticeLive();
+  const count = usePracticeCount();
+  const live = count !== null && count > 0;
+  /* has_nav_bubble：有数据时给 <a> 加定位锚（CSS ① 块），无数据不加、<a> 保持原样 */
+  const cls = [live ? "nav_practice_live" : "", count !== null ? "has_nav_bubble" : ""]
+    .filter(Boolean)
+    .join(" ") || undefined;
   return (
-    <Link prefetch={false} href="/online" className={live ? "nav_practice_live" : undefined}>
+    <Link prefetch={false} href="/online" className={cls}>
       练习
+      {count !== null && (
+        <span className="nav_bubble" aria-hidden="true">
+          <PracticeCountText count={count} />
+        </span>
+      )}
     </Link>
   );
 }
