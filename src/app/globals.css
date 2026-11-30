@@ -9859,39 +9859,41 @@ button.msg_cancel:hover {
   pointer-events: none;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
 }
-/* 下指小三角——**双层实心 + 描边**，几何完全照首页 .nav_bubble（18043 起）：
-   ::before 外层＝边框色三角（宽 12 / 高 7，top:100%），::after 内层＝气泡底色三角
-   （宽 10 / 高 6，top:calc(100% + 1px)——比外层晚 1px 起、**尖端与外层同点收口**）。
-   内层下移 1px 后在同一像素行比外层窄 2px（左右各 1）→ 外层斜边稳定露出 1px 描边。
-   ⚠️ 11-30 像素图判例（两轮）：①两层**同起点**（内层也 top:100%）时每行只差
-     ~1px、被抗锯齿吃掉，只剩最底一行 B——斜边描边丢失；②单层底色三角会切断
-     气泡底边框线像缺口，单层边框色像空心——必须双层 + 同点收口。
-   ⚠️ 验证必须先断言 HMR 到位（before/after computed 值）再截图——Turbopack 热更新
-     有延迟，改完立刻截图会拿到旧 CSS 渲染结果（本轮两次误判皆源于此）。 */
+/* 下指小三角——**双层实心 + 描边**，完全照首页姓名气泡 .pt_bubble（1941 起，
+   同为「气泡在宿主上方、三角尖朝下指宿主」）：
+   ::before 外层边框色：宽 12 / 高 7，top:calc(100% + 1px) 跨过气泡底边框起
+   ::after  内层底色：  宽 10 / **高 7**（与外层同高，不是 6），top:100% 从 padding-box
+     底边起——上 1px 盖住气泡底边框在三角宽度内的那段，三角内部与气泡内部连通
+     （12:16 张老师「三角上面多了一条线」判例）；下 6px 伸出气泡。两层尖端同点收口，
+     斜边露 1px 描边。
+   ⚠️ 11-30 判例（张老师截图「三角方向反了」）：**border-top 着色＝顶宽底尖＝尖端
+     朝下**；border-bottom 着色＝尖端朝上。此前写成 border-bottom 画出了尖端顶着气泡
+     底边的倒插三角。方向只认这一条，别再推理。
+   ⚠️ 验证必须先断言 HMR 到位（computed 值）再截图——Turbopack 热更新有延迟。 */
 #online_play .gicon .tip::before,
 #online_play .op_ping .tip::before {
   content: "";
   position: absolute;
-  top: 100%;
+  top: calc(100% + 1px);
   left: 50%;
   transform: translateX(-50%);
   border-left: 6px solid transparent;
   border-right: 6px solid transparent;
-  border-top: 0;
-  border-bottom: 7px solid #49483e; /* 外层：边框色描边 */
+  border-bottom: 0;
+  border-top: 7px solid #49483e; /* 外层：边框色描边 */
   pointer-events: none;
 }
 #online_play .gicon .tip::after,
 #online_play .op_ping .tip::after {
   content: "";
   position: absolute;
-  top: calc(100% + 1px);
+  top: 100%;
   left: 50%;
   transform: translateX(-50%);
   border-left: 5px solid transparent;
   border-right: 5px solid transparent;
-  border-top: 0;
-  border-bottom: 6px solid #1e1f1c; /* 内层：气泡底色，填满三角 */
+  border-bottom: 0;
+  border-top: 7px solid #1e1f1c; /* 内层：气泡底色，高 7——上 1px 盖底边框 */
   pointer-events: none;
 }
 #online_play .gicon:hover .tip,
@@ -9913,27 +9915,27 @@ button.msg_cancel:hover {
   bottom: auto;
   top: calc(100% + 6px);
 }
-/* 双层三角同步翻成上指：border 换边（bottom→top 着色）+ 定位换边（top→bottom），
-   内层 bottom:calc(100% + 1px)＝比外层早 1px 收、**尖端与外层同点收口**（与默认态
-   「内层 top:calc(100% + 1px) 晚 1px 起、尖端同点」镜像）。
-   ⚠️ bottom 百分比从包含块**底边**量起，+1px 即往上挪 1px；不能写 px（见设置行判例） */
+/* 双层三角同步翻成上指（全屏态气泡在宿主下方，三角尖朝上指宿主）——.pt_bubble
+   的镜像：border 换边（top→bottom 着色＝尖端朝上）、定位换边（top→bottom）；
+   内层 bottom:100% 高 7（下 1px 盖气泡顶边框）、外层 bottom:calc(100% + 1px)。
+   ⚠️ bottom 百分比从包含块**底边**量起，+1px 即往上挪 1px；不能写 px */
 #online_play > div:fullscreen .gicon .tip::before,
 #online_play > div:fullscreen .op_ping .tip::before,
 #online_play > div.op-webfs .gicon .tip::before,
 #online_play > div.op-webfs .op_ping .tip::before {
   top: auto;
-  bottom: 100%;
-  border-bottom: 0;
-  border-top: 7px solid #49483e;
+  bottom: calc(100% + 1px);
+  border-top: 0;
+  border-bottom: 7px solid #49483e;
 }
 #online_play > div:fullscreen .gicon .tip::after,
 #online_play > div:fullscreen .op_ping .tip::after,
 #online_play > div.op-webfs .gicon .tip::after,
 #online_play > div.op-webfs .op_ping .tip::after {
   top: auto;
-  bottom: calc(100% + 1px);
-  border-bottom: 0;
-  border-top: 6px solid #1e1f1c;
+  bottom: 100%;
+  border-top: 0;
+  border-bottom: 7px solid #1e1f1c;
 }
 /* 悬停桥翻到宿主下缘（气泡在下方，间隙在宿主与气泡之间） */
 #online_play > div:fullscreen .op_ping::before,
@@ -9944,16 +9946,16 @@ button.msg_cancel:hover {
 #online_play > div:fullscreen .op_ping .ping_suggest::before,
 #online_play > div.op-webfs .op_ping .ping_suggest::before {
   top: auto;
-  bottom: 100%;
-  border-bottom: 0;
-  border-top: 7px solid #49483e;
+  bottom: calc(100% + 1px);
+  border-top: 0;
+  border-bottom: 7px solid #49483e;
 }
 #online_play > div:fullscreen .op_ping .ping_suggest::after,
 #online_play > div.op-webfs .op_ping .ping_suggest::after {
   top: auto;
-  bottom: calc(100% + 1px);
-  border-bottom: 0;
-  border-top: 6px solid #1e1f1c;
+  bottom: 100%;
+  border-top: 0;
+  border-bottom: 7px solid #1e1f1c;
 }
 /* 全屏引导（2026-11-02 张老师定）：比例已到顶仍尝试放大时，全屏钮抖动
    （gshake，见上）并强制弹出 hover 气泡引导全屏——JS 挂 gfs_hint，2.5s 后
@@ -10091,29 +10093,29 @@ button.msg_cancel:hover {
   pointer-events: none;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
 }
-/* 下指小三角——双层实心 + 描边，几何同 .gicon .tip::before/::after（同点收口） */
+/* 下指小三角——双层实心 + 描边，几何同 .gicon .tip::before/::after（照 .pt_bubble） */
 #online_play .op_ping .ping_suggest::before {
-  content: "";
-  position: absolute;
-  top: 100%;
-  left: 50%;
-  transform: translateX(-50%);
-  border-left: 6px solid transparent;
-  border-right: 6px solid transparent;
-  border-top: 0;
-  border-bottom: 7px solid #49483e;
-  pointer-events: none;
-}
-#online_play .op_ping .ping_suggest::after {
   content: "";
   position: absolute;
   top: calc(100% + 1px);
   left: 50%;
   transform: translateX(-50%);
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-bottom: 0;
+  border-top: 7px solid #49483e;
+  pointer-events: none;
+}
+#online_play .op_ping .ping_suggest::after {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
   border-left: 5px solid transparent;
   border-right: 5px solid transparent;
-  border-top: 0;
-  border-bottom: 6px solid #1e1f1c;
+  border-bottom: 0;
+  border-top: 7px solid #1e1f1c;
   pointer-events: none;
 }
 #online_play .op_ping .ping_suggest[hidden] {
@@ -10251,11 +10253,15 @@ button.msg_cancel:hover {
 /* 开关行 hover 气泡（2026-10-14 张老师定：开关名短、解释进气泡）：
    挂在行上（.gs_row），右对齐防溢出视口。
    2026-11-30 张老师定：观感统一首页入口按钮气泡（暗底 #1e1f1c / 边框 #49483e /
-   圆角 3px / 文字站点深灰 #939387），朝下弹 + 上指双层描边三角（同 .gicon .tip） */
+   圆角 3px / 文字站点深灰 #939387）；**改在行上方弹出**（14:25 张老师「设置中的
+   hover 气泡也应该在上面出现」，回归全站「气泡朝上」铁律）+ 下指双层描边三角，
+   几何照首页姓名气泡 .pt_bubble（1941 起），与 .gicon .tip 完全同构。
+   ⚠️ 第一行（旁观状态）上方是 Tab 行，气泡 z5 压在 Tab 文字上—— Tab 行高 30px、
+   气泡 28px + 6px 间隙，会盖住 Tab 名下半；可接受（hover 时才出现）。 */
 #online_play .gsettings .gs_row .tip {
   display: none;
   position: absolute;
-  top: calc(100% + 6px);
+  bottom: calc(100% + 6px);
   right: 0;
   white-space: nowrap;
   background: #1e1f1c;
@@ -10269,34 +10275,29 @@ button.msg_cancel:hover {
   pointer-events: none;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
 }
-/* 上指小三角——双层实心 + 描边，几何是 .gicon .tip 的镜像：
-   ::before 外层 border-top 着色（＝**上指**；border-bottom 着色＝下指）、宽 12 高 7、
-   bottom:100%；::after 内层底色、宽 10 高 6、bottom:calc(100% + 1px)——从包含块
-   **底边**量起、+1px 即往上挪 1px，尖端与外层同点收口，外层斜边稳定露 1px 描边。
-   ⚠️ 11-30 判例：①朝下弹不能用 px 写 bottom（-1px 实测解出 top:20px 把三角塞进
-     气泡内部——bottom 的参照是包含块底边不是顶边）；②两层同起点时斜边描边丢失
-     （同 .gicon .tip 判例）。
-   右对齐口径：外层 right:16px / 内层 right:17px 中轴对齐 */
+/* 下指小三角——双层实心 + 描边，照 .pt_bubble / .gicon .tip：
+   ::before 外层边框色 12×7、top:calc(100% + 1px)；::after 内层底色 10×**7**、top:100%
+   （上 1px 盖气泡底边框）。右对齐口径：外层 right:16px / 内层 right:17px 中轴对齐 */
 #online_play .gsettings .gs_row .tip::before {
   content: "";
   position: absolute;
-  bottom: 100%;
+  top: calc(100% + 1px);
   right: 16px;
   border-left: 6px solid transparent;
   border-right: 6px solid transparent;
-  border-top: 7px solid #49483e;
   border-bottom: 0;
+  border-top: 7px solid #49483e;
   pointer-events: none;
 }
 #online_play .gsettings .gs_row .tip::after {
   content: "";
   position: absolute;
-  bottom: calc(100% + 1px);
+  top: 100%;
   right: 17px;
   border-left: 5px solid transparent;
   border-right: 5px solid transparent;
-  border-top: 6px solid #1e1f1c;
   border-bottom: 0;
+  border-top: 7px solid #1e1f1c;
   pointer-events: none;
 }
 #online_play .gsettings .gs_row:hover .tip {
