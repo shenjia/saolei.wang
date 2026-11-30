@@ -110,9 +110,13 @@ export const getWorldTop100 = unstable_cache(fetchWorldTop, ["world-top100-v5"],
 
 // ==================== 世界地图 · 全量榜单按国籍聚合（2026-10-15 张老师需求） ====================
 // 地图悬停气泡需要「该国参与排行玩家人数 + 领军人物」——原站 ajax 可分页翻全量
-// （100/页，2026-10-13 实测 4412 名 / 93 国，45 页），与地区榜同公式按国籍聚合：
-//   power = Σ（世界总人数 − 个人世界名次）
-// 抓取策略（张老师定「一天一次」）：缓存 1 天；冷缓存重建时 5 并发拉全部分页。
+// （100/页，2026-11-30 实测 4420 名 / 83 国），与地区榜同思路按国籍聚合。
+// 指数口径（2026-11-30 张老师改定）：**只取该国进入世界 TOP100 的选手**，
+//   power = Σ（世界总人数 − 个人世界名次）（仅计 rank ≤ 100 的行）。
+//   起因：原口径（全员求和）下美国靠 1290 人的尾部堆量稳居第 1，而 TOP100 里
+//   美国仅 1 人、中国 74 人——张老师认为不能反映实力，改为只计 TOP100。
+// 抓取策略（张老师定「一天一次」）：缓存 1 天；冷缓存重建时 3 并发拉全部分页
+//   （人数统计仍需全量；power 只用其中 TOP100 部分）。
 // 中国口径：chinese-taipei 旗帜并入 CHN（我国标准口径，地图不单列台湾）。
 
 /** 国旗 slug → ISO A3（world-map-geo.ts 的国家以 ISO A3 为 key） */
@@ -150,9 +154,9 @@ export interface WorldCountryDatum {
   name: string;
   /** 综合排行名次（按指数降序） */
   rank: number;
-  /** 参与排行玩家人数 */
+  /** 参与排行玩家人数（全量） */
   players: number;
-  /** 综合排行指数：Σ（世界总人数 − 个人名次） */
+  /** 综合排行指数：仅计该国 TOP100 选手，Σ（世界总人数 − 个人名次） */
   power: number;
   /** 领军人物姓名 */
   bestName: string;
@@ -242,9 +246,10 @@ async function probeWorldTotal(): Promise<number | null> {
   return null; // 探边上限兜底
 }
 
-/** 全量国家统计：先探边定全榜总量，再 5 并发拉全部分页；聚合时同步记录每国
+/** 全量国家统计：先探边定全榜总量，再 3 并发拉全部分页；聚合时同步记录每国
     名次最靠前的行（领军人物姓名/总成绩直接可用）。
-    指数口径与地区榜同款：Power = Σ（全榜总人数 − 个人世界名次） */
+    指数口径（2026-11-30 张老师改定）：仅计该国 TOP100 选手，
+    Power = Σ（全榜总人数 − 个人世界名次） */
 async function fetchWorldCountryStats(): Promise<WorldCountryStats | null> {
   try {
     const first = await fetchPage(0);
@@ -259,13 +264,15 @@ async function fetchWorldCountryStats(): Promise<WorldCountryStats | null> {
       for (const r of rows) {
         const iso = FLAG_ISO[r.flag];
         if (!iso) continue; // 未知旗帜：不入聚合（几何图上也无对应国家）
+        // 指数只计 TOP100 选手（2026-11-30 张老师改定）；人数仍计全量
+        const inTop = r.rank <= WORLD_TOP_LIMIT;
         const cur = acc.get(iso);
         if (cur) {
           cur.players += 1;
-          cur.power += total - r.rank;
+          if (inTop) cur.power += total - r.rank;
           if (r.rank < cur.best.rank) cur.best = r;
         } else {
-          acc.set(iso, { players: 1, power: total - r.rank, best: r });
+          acc.set(iso, { players: 1, power: inTop ? total - r.rank : 0, best: r });
         }
       }
     };
@@ -322,8 +329,9 @@ async function fetchWorldCountryStats(): Promise<WorldCountryStats | null> {
     v2: 修聚合只覆盖 TOP100 的 bug——fetchPage 返回的 total 是「本页末名次」
     （满页恒 100），翻页循环永不执行；改为指数探边定全榜总量后再拉全量
     v3: 探边指数跳会跨过短页踩到空页（fetchPage 对空页返回 null），改为
-    越界后二分收缩找末页；v2 曾把探边失败 null 缓存一天，升键强制重建 */
-export const getWorldCountryStats = unstable_cache(fetchWorldCountryStats, ["world-country-stats-v6"], {
+    越界后二分收缩找末页；v2 曾把探边失败 null 缓存一天，升键强制重建
+    v7: 指数口径改为只计每国 TOP100 选手（2026-11-30 张老师改定）——升键丢弃旧口径缓存 */
+export const getWorldCountryStats = unstable_cache(fetchWorldCountryStats, ["world-country-stats-v7"], {
   revalidate: 86400,
   tags: ["world-country-stats"],
 });
