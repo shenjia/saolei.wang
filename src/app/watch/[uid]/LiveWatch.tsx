@@ -360,6 +360,9 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   const [fsNative, setFsNative] = useState(false);
   /* webFs 的 ref 镜像：feed 轮询回调（deps=[uid] 不含 state）里判网页全屏态 */
   const webFsRef = useRef(false);
+  /* 级别 ref（2026-11-30 上移）：convergeZoom 落盘读它——原声明在终局面板
+     effect 之后，那里渲染期拿不到。真实值仍由下方 [level] effect 每次起播写入 */
+  const levelRef = useRef<VideoLevel>("beg");
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -447,12 +450,86 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     setWebFs(onF);
   }, []);
 
-  /* 原生全屏态跟踪（金色按钮）：进入/退出都同步（含组件树外触发的 ESC） */
+
+  /* 全屏边界宿主（2026-11-30）：两种全屏态下 .box 已不在渲染约束链上
+     （原生全屏浏览器只渲染 fullscreenElement 子树；网页全屏 root 为 fixed
+     铺满），边界的量尺换成 root 本身；窗口态＝null（走文档流溢出口径，
+     见 overflowPx）。与滚轮缩放的 bound 取法同源，抽成一处免两条路径漂移 */
+  const boundHost = useCallback((): HTMLElement | null => {
+    const root = rootRef.current;
+    if (!root) return null;
+    if (document.fullscreenElement === root || webFsRef.current) return root;
+    return null;
+  }, []);
+
+  /* 溢出量（2026-11-30）：练习页 flowOverflowPx 同款「滚动溢出」口径——
+     容器 scrollWidth/Height − clientWidth/Height，即「内容把容器撑出了多少
+     可滚距离」。窗口态量 documentElement + body（＝页面是否出滚动条）；
+     全屏态量全屏宿主 root（overflow:auto，撑出即可滚）。
+     ⚠️ 不能拿 .box 的矩形量：.box 是 height:auto 的流式盒，会随 gwrap 放大
+     一起长高，相对它恒「不溢出」（2026-11-30 探查实证：zoom 2.4 时 .box
+     底 687 已越过视口 647，htmlH=812 出滚动条，而 gwrap 仍在 .box 内）。
+     这也是此前窗口态滚轮「限 .box 内」实际拦不住的根因 */
+  const overflowPx = useCallback((bound: HTMLElement | null): number => {
+    const measure = (el: Element) => Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight);
+    let ov = measure(document.documentElement);
+    if (document.body) ov = Math.max(ov, measure(document.body));
+    if (bound) ov = Math.max(ov, measure(bound));
+    return ov;
+  }, []);
+
+  /* 收敛到边界内（2026-11-30 张老师报「旁观页全屏后放大比例，然后退出全屏，
+     此时游戏区域应收敛到主板块内，现在超出了」根修）。
+     根因：全屏态下滚轮放大的边界是 root（铺满视口），可以放到 2.5x；退出全屏
+     后约束回到 .box，但 zoom 原样滞留——本页此前没有任何「退出全屏重收敛」
+     逻辑（练习页有 afterFsExit 收档，观看页漏移植）。
+     口径与练习页 afterFsExit 同款：从当前值逐档 -0.1 收到不溢出为止（不抬升
+     ——只收不放，窗口态本就放得下的比例不动）。⚠️ 练习页是「相对参照基线
+     的溢出」比较，本页简化为「相对 .box 的绝对溢出」——观看页滚轮的窗口态
+     判据本就是绝对溢出回滚（onWheel），两处同源才一致。结果落盘，否则刷新
+     页面又回到全屏级高倍率、bug 复发 */
+  const convergeZoom = useCallback(() => {
+    if (!gwrapRef.current) return;
+    /* 给浏览器一帧让退出全屏后的布局落位（.box 重新成为约束链），再量 */
+    requestAnimationFrame(() => {
+      const bound = boundHost();
+      const z0 = zoomRef.current;
+      let z = z0;
+      let guard = 0;
+      while (overflowPx(bound) > 0 && z > 0.51 && guard++ < 30) {
+        z = Math.max(0.5, +(z - 0.1).toFixed(2));
+        zoomRef.current = z;
+        gwrapRef.current!.style.zoom = String(z);
+      }
+      /* 只收不放：没溢出时 z===z0，下面整段不触发、state 不抖 */
+      if (z !== z0) { setZoom(z); writeZoom(levelRef.current, z); }
+    });
+  }, [boundHost, overflowPx]);
+
+  /* 原生全屏态跟踪（金色按钮）：进入/退出都同步（含组件树外触发的 ESC）。
+     退出时收敛比例（2026-11-30 张老师报「全屏后放大再退出，游戏区域超出主
+     板块」）：全屏态滚轮放大的高倍率以 root 为边界，退出后约束回到 .box，
+     必须逐档收回到主板块内——按钮退出与 ESC 退出都经此事件，一处收口 */
   useEffect(() => {
-    const onFs = () => setFsNative(document.fullscreenElement === rootRef.current && !!document.fullscreenElement);
+    const onFs = () => {
+      const entered = document.fullscreenElement === rootRef.current && !!document.fullscreenElement;
+      setFsNative(entered);
+      if (!entered) convergeZoom();
+    };
     document.addEventListener("fullscreenchange", onFs);
     return () => document.removeEventListener("fullscreenchange", onFs);
-  }, []);
+  }, [convergeZoom]);
+
+  /* 网页全屏退出同理收敛（2026-11-30，与原生全屏同口径）：op-webfs 没有浏览器
+     事件，以 webFs state 由 true→false 为信号（按钮退出 / 关开关 / 玩家停止
+     teardown 三路都经 applyWebFs 改 state，一处收口）。⚠️ 首帧 webFs 初值 false
+     不触发（只在「曾是 true」后变 false 时收），避免初次挂载误收 */
+  const webFsPrevRef = useRef(false);
+  useEffect(() => {
+    const was = webFsPrevRef.current;
+    webFsPrevRef.current = webFs;
+    if (was && !webFs) convergeZoom();
+  }, [webFs, convergeZoom]);
 
   /* 观看收尾（玩家离开 stopped / 中途被拒 denied 两路共用）：遮罩面板搬回
      React 树再摘、退两种全屏、引擎硬重置、终局状态清空——2026-11-27 20:23
@@ -829,7 +906,6 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   const dim = level === "exp" ? { x: 30, y: 16 } : level === "int" ? { x: 16, y: 16 } : { x: 8, y: 8 };
   const seed = "b".repeat(dim.x * dim.y);
 
-  const levelRef = useRef<VideoLevel>("beg");
   useEffect(() => {
     levelRef.current = level;
     const z = readZoom(level);
@@ -1051,9 +1127,10 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
        关统计后 syncReportZoom 同口径）；关→开：左面板回来重新 fit */
   }, [phase, stats, zoom, level, settings?.stats]);
 
-  /* 滚轮缩放：普通态受限在 .box 内；两种全屏改用全屏宿主做边界（.box
-     已退出全屏渲染树，继续拿它量尺寸会把放大恒回滚）。监听挂 document：
-     结算面板进遮罩后搬到 body，滚轮不再冒泡经过 root，也要能缩放 */
+  /* 滚轮缩放：放大以「不撑出可滚距离」为界（窗口态＝页面不出滚动条；两种
+     全屏＝不超出全屏宿主）。判据与「退出全屏收敛」convergeZoom 同源
+     （boundHost/overflowPx）。监听挂 document：结算面板进遮罩后搬到 body，
+     滚轮不再冒泡经过 root，也要能缩放 */
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -1077,14 +1154,14 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
       const prevZ = zoomRef.current;
       let nz = Math.max(0.5, Math.min(2.5, prevZ - steps * 0.1));
       const gwrap = gwrapRef.current;
-      const bound = nativeFs || webFsRef.current
-        ? root
-        : root.closest(".box") as HTMLElement | null;
-      if (nz > prevZ && gwrap && bound) {
-        const gr = screenRect(gwrap);
-        const br = screenRect(bound);
-        const pad = 2;
-        if (gr.bottom > br.bottom - pad || gr.right > br.right - pad || gr.left < br.left + pad) {
+      /* 放大试放回滚（2026-11-30 修正）：先把 nz 写进 DOM 再量——溢出是按
+         「应用后的布局」算的，先量当前态会恒放行（当前态本就不溢出），
+         老代码「先量后放」实际拦不住放大，正是窗口态滚轮一直能撑破的根因。
+         缩小恒放行不试 */
+      if (nz > prevZ && gwrap) {
+        gwrap.style.zoom = String(nz);
+        if (overflowPx(boundHost()) > 0) {
+          gwrap.style.zoom = String(prevZ);
           nz = prevZ;
         }
       }
@@ -1100,7 +1177,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
       document.removeEventListener("wheel", onWheel, true);
       if (wheelTimer.current !== null) clearTimeout(wheelTimer.current);
     };
-  }, []);
+  }, [boundHost, overflowPx]);
 
   /* 网页全屏形态切换（练习页 setWebFs 口径）：只管类开关，被全屏按钮/
      开关关闭路径调用——声明已上移至 feed 轮询前（stopped 分支调用） */
