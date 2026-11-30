@@ -20180,6 +20180,187 @@ html.op-fakefs .owb {
   }
 }
 
+/* ---- 全屏 / 低分辨率左下角「N人在练」徽标（2026-11-30 张老师定）----
+   「练习页如果在全屏模式下，或低分辨率非全屏的情况下，把底部的在线练习列表和人数
+   隐藏，改为在游戏区域左侧底部显示一个圆角矩形，里面显示 N人在练。鼠标 hover 的
+   时候，在上面显示气泡列出所有在练的人名性别和均衔。打开旁观开关的，在人名前面
+   加绿点，没打开的，在前面加灰点。」
+   宿主：OnlineWatchBar 用 createPortal 把 .owb_fs 挂进 .op_root（原生全屏只渲染
+   全屏元素子树，挂在 .box 外看不见；网页全屏/伪全屏同理）。
+   显隐全交 CSS——与底部 .owb 的隐藏规则**互补**：.owb 在 ≤880 / html.op-webfs /
+   html.op-fakefs 隐藏，.owb_fs 恰在这三种情形 + 原生 :fullscreen 显示；其余恒
+   display:none，两处永不同屏。
+   位置：全屏三形态宿主铺满视口 → fixed 贴**屏幕左下角**（与右下「x人正在旁观」
+   徽标 .live_viewers_badge 全屏 fixed 规则对称，12px 留白）；≤880 非全屏 →
+   absolute 贴 .op_root 左下角（#game_area text-align:center，.gwrap 居中，
+   .op_root 左下角即游戏区域左侧底部）。
+   气泡 .owb_fs_pop：朝上弹（bottom:100%+6px），hover 徽标即显；行＝ 绿/灰点 +
+   人名 + 性别 + 军衔徽章+称号，全量名单（不限 10 人）超出卡内滚动。
+   ⚠️ legacy 全局 button/div 规则会带背景/阴影——徽标不是 button（纯 hover 容器），
+   但 .op_root 后代有更高特异性的统一字体规则把继承链切断，字号/行高必须逐级显式写
+   （同 .live_viewers_foot 注）。 */
+.owb_fs {
+  display: none;
+}
+/* 全屏三形态：屏幕左下角（fixed 在 fullscreen 子树内仍相对视口） */
+html.op-webfs #online_play .op_root .owb_fs,
+html.op-fakefs #online_play .op_root .owb_fs,
+#online_play .op_root:fullscreen .owb_fs,
+#online_play > div:fullscreen .owb_fs {
+  display: flex;
+  position: fixed;
+  left: 12px;
+  bottom: 12px;
+}
+/* 低分辨率非全屏：.op_root 左下角（.owb 隐藏的同口径媒体查询） */
+@media (max-width: 880px) {
+  .owb_fs {
+    display: flex;
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+  }
+}
+/* 盒子形态：1px 深灰描边圆角矩形 + 深色底，与 .live_viewers_badge 同语言 */
+#online_play .op_root .owb_fs {
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border: 1px solid #656355;
+  border-radius: 6px;
+  background: #272822;
+  color: #b1b1a4;
+  font: 12px/18px Arial, Helvetica, sans-serif;
+  letter-spacing: normal;
+  text-shadow: none;
+  white-space: nowrap;
+  width: max-content;
+  z-index: 6;
+  cursor: default;
+  user-select: none;
+}
+/* N：亮灰加粗，与底部行 .owb_n 同色 */
+#online_play .op_root .owb_fs .owb_fs_n {
+  color: #b1b1a4;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+}
+/* hover：整体字变亮、描边变亮灰（与 .owb_item:hover 边框同色） */
+#online_play .op_root .owb_fs:hover {
+  border-color: #939387;
+  color: #f2f2ea;
+}
+#online_play .op_root .owb_fs:hover .owb_fs_n {
+  color: #fdc61d; /* hover 人数金色，与底部行 hover .owb_n 同口径 */
+}
+/* 气泡：朝上弹。悬停桥——徽标与气泡间 6px 缝隙用 ::before 铺满，鼠标斜移不断 hover */
+#online_play .op_root .owb_fs .owb_fs_pop {
+  display: none;
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 6px);
+  min-width: 200px;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 24px));
+  max-height: min(420px, 70vh);
+  overflow-y: auto;
+  padding: 6px 10px;
+  box-sizing: border-box;
+  border: 1px solid #656355;
+  border-radius: 6px;
+  background: #272822;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  color: #f8f8f2;
+  font: 12px/18px Arial, Helvetica, sans-serif;
+  letter-spacing: normal;
+  text-shadow: none;
+  white-space: nowrap;
+  z-index: 7;
+  cursor: default;
+}
+#online_play .op_root .owb_fs:hover .owb_fs_pop {
+  display: block;
+}
+/* 悬停桥（与 .op_ping .tip::before 同手法） */
+#online_play .op_root .owb_fs::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  height: 6px;
+}
+/* 行：点 + 人名 + 性别 + 军衔徽章 + 称号（紧凑单行） */
+#online_play .op_root .owb_fs_row {
+  display: flex;
+  align-items: center;
+  min-height: 24px;
+  white-space: nowrap;
+}
+/* 可旁观行可点（与底部卡片同行为：未开旁观不跳转） */
+#online_play .op_root .owb_fs-row-clickable,
+#online_play .op_root .owb_fs_row:not(.nowatch) {
+  cursor: pointer;
+}
+#online_play .op_root .owb_fs_row:hover .owb_fs_name {
+  color: #f2f2ea;
+}
+#online_play .op_root .owb_fs_row.nowatch:hover .owb_fs_name {
+  color: #939387;
+}
+/* 绿点（开旁观）/ 灰点（未开）：7px，与 .owb_dot 同尺寸同色；绿点脉冲 */
+#online_play .op_root .owb_fs_dot {
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #3aa65a;
+  box-shadow: 0 0 0 2px rgba(58, 166, 90, 0.22);
+  animation: live_pulse 1.4s ease-in-out infinite;
+}
+#online_play .op_root .owb_fs_dot.nowatch {
+  background: #636359;
+  box-shadow: none;
+  animation: none;
+}
+/* 人名：默认次级灰 #939387（与 .owb_name 同口径），hover 近白 */
+#online_play .op_root .owb_fs_name {
+  color: #939387;
+  font-weight: bold;
+  font-size: 13px;
+  max-width: 10em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* 性别：复用 legacy .gender.small 8px 雪碧图，人名右 3px */
+#online_play .op_root .owb_fs_row .gender.small {
+  margin: 0 0 0 3px;
+  flex: 0 0 auto;
+}
+/* 军衔：徽章 + 称号文字紧跟性别右侧（与旁观者名单 .live_viewer_rank 同口径） */
+#online_play .op_root .owb_fs_rank {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 5px;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+#online_play .op_root .owb_fs_rank .rank-badge {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+}
+#online_play .op_root .owb_fs_rank_name {
+  font-size: 13px;
+  font-weight: bold;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* ===== 加载骨架（2026-11-28）：ranking/loading.tsx 与 video/loading.tsx =====
  * 目的：让 <Link> 默认预取拿到「layout + 骨架」，点击后骨架即时上屏、真实内容流式替换。
  * 尺寸按 dev 实测对齐真实首屏（2026-11-28 无头浏览器量化）：
