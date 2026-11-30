@@ -264,7 +264,7 @@ function liveRadarPoints(
   );
 }
 
-export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, initialLevel, following: followingProp, loggedIn }: {
+export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, initialLevel, following: followingProp, loggedIn, viewerId }: {
   uid: number;
   host: LiveHost;
   initiallyLive: boolean;
@@ -282,6 +282,8 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
    *  SSR 快照只做 state 初值，页内弹窗关注成功后由 onFollowed 更新（2026-11-30） */
   following: boolean;
   loggedIn: boolean;
+  /** 观众 uid（2026-11-30：旁观活跃值采集用——localStorage 去重键按观众、自己旁观自己不计） */
+  viewerId?: number;
 }) {
   const [phase, setPhase] = useState<Phase>("waiting");
   const [err, setErr] = useState<string | null>(null);
@@ -935,6 +937,78 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     stopEngine();
     if (countdownTimerRef.current !== null) clearInterval(countdownTimerRef.current);
   }, [stopEngine]);
+
+  /* 旁观活跃值采集（2026-11-30 张老师定：旁观也和看录像一样记活跃值，但**需要去重**——
+     同时开 3 个直播一分钟也只记 1 点；自己旁观自己不计）。
+     口径：引擎真在播（phase=playing；loading/waiting/ended 定格/倒计时那几秒不计）且页面
+     前台可见并有焦点（visible && hasFocus()，被别的窗口盖住不算观看——与「正在练习」通知同口径）。
+     记账粒度＝全局分钟序号 minute=floor(unix_sec/60)：本分钟内有效观看累计 ≥ 45 秒
+     才算「看满了这一分钟」→ 记该 minute。阈值取 45 而非 55：旁观连播每局之间有
+     3s 倒计时 + 加载（短局 10~20s 一局时每分钟非播放时间可达 8~12s），按 55 会把正常
+     连续旁观卡在阈值之下永远记不满；45 仍能排除「挂后台/被遮挡/只瞟一眼」（无效时间>15s）。
+     ⚠️ 计时器**不随 phase 重建**：短局连播（初级 10~20s 一局）phase 每 ~20s 抖一次，若把 phase
+     放进依赖，accMs 永远归零、一分钟永远记不满。改为 phaseRef 镜像、tick 内实时判——跨局
+     连续累计，只有非 playing 的那几秒不计入（与录像观看「暂停不计、继续累计」同口径）。
+     去重两层（任一层失效另一层兜底）：
+     ① localStorage 键 live_watch_min_<观众uid> 存最近 3 个已记分钟序号——同一账号的别的
+        标签页/本页 StrictMode 双挂载先查到已记就不上报，跨标签页去重；
+     ② 服务端 (user_id, minute) 主键 INSERT IGNORE 幂等（多设备/绕过客户端也只落 1 行）。
+     只在登录态挂计时；viewerId===uid（自己旁观自己）不挂，零请求。 */
+  const phaseRef = useRef<Phase>(phase);
+  useEffect(() => { phaseRef.current = phase; }, [phase]);
+  useEffect(() => {
+    // 自己旁观自己不计（2026-11-30 张老师定）：主闸在此，不挂计时器零请求；服务端 host===uid 兜底
+    if (!loggedIn || !viewerId || viewerId === uid) return;
+    /* 跨标签页去重：读/写 localStorage 已记分钟集合（只保留最近 3 个，键值极小） */
+    const MIN_KEY = `live_watch_min_${viewerId}`;
+    const readSeen = (): number[] => {
+      try {
+        const v = JSON.parse(localStorage.getItem(MIN_KEY) ?? "[]") as unknown;
+        return Array.isArray(v) ? v.filter((x): x is number => Number.isSafeInteger(x) && x > 0) : [];
+      } catch { return []; }
+    };
+    const markSeen = (minute: number) => {
+      try {
+        const next = [...readSeen().filter((x) => x >= minute - 2), minute].sort((a, b) => a - b).slice(-3);
+        localStorage.setItem(MIN_KEY, JSON.stringify(next));
+      } catch { /* 隐私模式 */ }
+    };
+    let curMinute = 0; // 当前正在累计的分钟序号
+    let accMs = 0; // curMinute 内有效观看累计毫秒
+    let lastTs = 0; // 上次 tick 时间戳
+    const flushMinute = (minute: number) => {
+      if (minute <= 0 || accMs < 45_000) return;
+      if (readSeen().includes(minute)) return; // ① 别的标签页已记
+      markSeen(minute);
+      const payload = JSON.stringify({ minute, host: uid });
+      try {
+        navigator.sendBeacon("/api/track/live-watch", new Blob([payload], { type: "application/json" }));
+      } catch { /* 统计埋点尽力而为 */ }
+    };
+    /* 前台判定（与「正在练习」通知三件统一口径）：visible && document.hasFocus()。
+       每秒 tick 实时判，被别的窗口盖住/切后台/非播放态的那几秒不计入 accMs */
+    const isFront = () => document.visibilityState === "visible" && document.hasFocus();
+    const tick = () => {
+      const now = Date.now();
+      const dt = lastTs ? Math.min(now - lastTs, 1500) : 0; // 单次 tick 最多记 1.5s（休眠唤醒防跳变）
+      lastTs = now;
+      if (phaseRef.current !== "playing" || !isFront()) return;
+      const minute = Math.floor(now / 60000);
+      if (minute !== curMinute) {
+        // 分钟边界：先结算上一分钟（看满了才记），再开新桶
+        flushMinute(curMinute);
+        curMinute = minute;
+        accMs = 0;
+      }
+      accMs += dt;
+    };
+    curMinute = Math.floor(Date.now() / 60000);
+    const timer = window.setInterval(tick, 1000);
+    return () => {
+      // 卸载：本分钟未看满不记（与录像观看「不足 1 分钟不上报」同口径）
+      window.clearInterval(timer);
+    };
+  }, [loggedIn, uid, viewerId]);
 
   /* 级别状态（起播时随录像切换，见 playNext）：驱动棋盘尺寸/级别切换。
      空白棋盘跟随玩家当前所练级别（2026-11-30 张老师报）：引擎不在（从未起播 /

@@ -24,13 +24,19 @@
 // （user_watch_daily，/api/track/watch 上报，登录态才落库），每满 1 分钟记 1 点：
 // watch_points = ROUND(近 7 日 watch_ms 合计 / 60000)；HAVING 同步含观看点。
 //
+// 2026-11-30 张老师定：旁观练习也记活跃值，但**需要去重**——同时开 3 个直播一分钟也只记
+// 1 点。数据源 user_live_watch_minute（分钟桶：观众×全局分钟序号 主键幂等，客户端
+// localStorage 跨标签页去重 + 服务端 INSERT IGNORE 双保险，/api/track/live-watch 上报）。
+// 旁观点 = 近 7 日分钟行数 COUNT(*)，**并入 watch_points**（不另开列：榜上「观看」列
+// 即「录像观看 + 旁观」合计，hover 文案「7日内观看录像+旁观时长（分钟）」，张老师定）。
+//
 // 每分钟全量重算并单事务替换快照。审核、屏蔽、恢复、删除、数据修复均在下一轮
 // 自动纠正，避免逐事件增量冲正漂移。读取方由 MVCC 看到完整旧版或新版；
 // 刷新失败回滚并保留旧快照，不在页面请求里回退实时聚合。
 
 import { prisma } from "./db";
 
-/** 六源分别按用户聚合后再合并；参数依次为 dayW、tsW、tsW、tsW、dayW、dayW（登录/观看窗口同练习自然日）。 */
+/** 七源分别按用户聚合后再合并；参数依次为 dayW、tsW、tsW、tsW、dayW、dayW、dayW（登录/观看/旁观窗口同练习自然日）。 */
 function unionSql(): string {
   return `SELECT g.uid uid,
          COALESCE(SUM(g.cb), 0) cb, COALESCE(SUM(g.ci), 0) ci, COALESCE(SUM(g.ce), 0) ce,
@@ -76,13 +82,21 @@ function unionSql(): string {
          SELECT t.user_id uid, 0 cb, 0 ci, 0 ce, 0 cc, 0 pts, 0 vs, 0 lp,
                 ROUND(SUM(t.watch_ms) / 60000) wp,
                 0 pb, 0 pi, 0 pe, 0 vb, 0 vi, 0 ve
-         FROM user_watch_daily t FORCE INDEX (user_watch_daily_day_user_id_watch_ms_idx)
-         JOIN user u ON u.id = t.user_id AND u.status = 0
-         WHERE t.day >= ?
-         GROUP BY t.user_id
-       ) g
-       GROUP BY g.uid
-       HAVING SUM(g.pts) + SUM(g.vs) + SUM(g.cc) + SUM(g.lp) + SUM(g.wp) > 0`;
+        FROM user_watch_daily t FORCE INDEX (user_watch_daily_day_user_id_watch_ms_idx)
+        JOIN user u ON u.id = t.user_id AND u.status = 0
+        WHERE t.day >= ?
+        GROUP BY t.user_id
+        UNION ALL
+        SELECT m.user_id uid, 0 cb, 0 ci, 0 ce, 0 cc, 0 pts, 0 vs, 0 lp,
+               COUNT(*) wp,
+               0 pb, 0 pi, 0 pe, 0 vb, 0 vi, 0 ve
+        FROM user_live_watch_minute m FORCE INDEX (user_live_watch_minute_day_user_id_idx)
+        JOIN user u ON u.id = m.user_id AND u.status = 0
+        WHERE m.day >= ?
+        GROUP BY m.user_id
+      ) g
+      GROUP BY g.uid
+      HAVING SUM(g.pts) + SUM(g.vs) + SUM(g.cc) + SUM(g.lp) + SUM(g.wp) > 0`;
 }
 
 export interface ActivityRefreshResult {
@@ -124,6 +138,7 @@ export async function refreshUserActivitySnapshot(): Promise<ActivityRefreshResu
           tsW,
           tsW,
           tsW,
+          dayW,
           dayW,
           dayW,
         );

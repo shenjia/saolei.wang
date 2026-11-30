@@ -211,10 +211,16 @@ export async function getRankedToday(
       where: { day_userId: { day: todayIdx, userId: uidBig } },
       select: { modeRanked: true, actPoints: true },
     }),
-    // 观看点：当日观看毫秒每满 1 分钟记 1（与活跃快照 watch_points 同口径）
+    // 观看点：当日观看毫秒每满 1 分钟记 1 + 当日旁观分钟桶行数（2026-11-30 张老师定旁观
+    // 并入「观看」且同时多开只记一次；与活跃快照 watch_points 同口径，两源 UNION ALL 相加）
     prisma.$queryRaw<{ wp: bigint | null }[]>`
-      SELECT ROUND(SUM(watch_ms) / 60000) AS wp FROM user_watch_daily
-      WHERE user_id = ${uidBig} AND day = ${todayIdx}
+      SELECT SUM(w) AS wp FROM (
+        SELECT ROUND(SUM(watch_ms) / 60000) AS w FROM user_watch_daily
+        WHERE user_id = ${uidBig} AND day = ${todayIdx}
+        UNION ALL
+        SELECT COUNT(*) AS w FROM user_live_watch_minute
+        WHERE user_id = ${uidBig} AND day = ${todayIdx}
+      ) t
     `,
     // 录像加权点：初×1 中×2 高×10，剔 Saolei.wang 排行局在线录像（排行局终局
     // 已照发练习埋点计过练习点，上传再计即双计——与活跃快照 video_points 同口径）
@@ -243,7 +249,7 @@ export async function getRankedToday(
   ]);
 
   // ③ 今日活跃值 z（2026-11-11 张老师定）＝活跃榜 active_points 的当日单日口径：
-  //     练习点(practice_daily.act_points) + 登录 1 点 + 观看点 + 录像加权点 + 评论/回复数。
+  //     练习点(practice_daily.act_points) + 登录 1 点 + 观看点（录像 + 旁观）+ 录像加权点 + 评论/回复数。
   //     登录点默认不查表无条件计入：本请求 getSession 的 touchLastLogin 心跳正在异步
   //     UPSERT 当日 user_daily_visit 打卡行，查表有竞态（当日首访读不到行会误显 0），
   //     而「正在看页面」本身就是当日访问的铁证；个人主页打包（loginFromTable）访客无关，

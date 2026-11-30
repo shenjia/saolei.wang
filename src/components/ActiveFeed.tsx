@@ -41,7 +41,7 @@ const ACTIVE_COLS: { by: "act" | "beg" | "int" | "exp" | "cmt" | "watch" | "logi
   { by: "beg", label: "初级", tip: "7日内练习次数 + 7日内上传录像数（初级）" },
   { by: "int", label: "中级", tip: "7日内练习次数 + 7日内上传录像数（中级）" },
   { by: "exp", label: "高级", tip: "7日内练习次数 + 7日内上传录像数（高级）" },
-  { by: "watch", label: "观看", tip: "7日内观看录像时长（分钟）" },
+  { by: "watch", label: "观看", tip: "7日内观看录像+旁观时长（分钟）" },
   { by: "cmt", label: "评论", tip: "7日内发表录像评论 / 文章评论" },
   { by: "login", label: "登录", tip: "7日内累计登录天数" },
   { by: "act", label: "活跃指数", tip: "练习3BV计点＋录像级别加权分＋观看时长＋评论数＋登录点" },
@@ -375,7 +375,7 @@ export function ActiveFeed({
           {rows.length === 0 && (
             <tr>
               <td colSpan={11} style={{ textAlign: "center" }}>
-                近 7 天还没有活跃数据（每日访问、观看录像、上传录像、练习、发表评论都会计入）。
+                近 7 天还没有活跃数据（每日访问、观看录像、旁观练习、上传录像、练习、发表评论都会计入）。
               </td>
             </tr>
           )}

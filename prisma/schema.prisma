@@ -1312,6 +1312,28 @@ model UserWatchDaily {
   @@map("user_watch_daily")
 }
 
+// 旁观练习分钟桶（2026-11-30 张老师定：旁观也和看录像一样记活跃值，但**需要去重**——
+// 同时开 3 个直播一分钟也只记 1 点）。
+// 与 user_watch_daily「按标签页累加毫秒」不同，本表按 **分钟序号** 幂等记账：
+//   minute = floor(Unix秒 / 60) 的全局分钟序号；PK (user_id, minute) → 同一用户同一分钟
+//   最多一行，INSERT IGNORE 天然幂等（客户端多报/多标签页/多设备同时旁观都只记 1 点）。
+// 写入点 = 旁观页 LiveWatch 播放中每满 1 分钟（客户端先把分钟序号落 localStorage 跨标签页
+// 去重，再上报）→ /api/track/live-watch；登录态才落库。
+// 活跃快照聚合：live_points = 近 7 日（按 +08:00 自然日切天）分钟行数，**并入 watch_points**
+// ——榜上「观看」列＝录像观看点 + 旁观点（张老师 2026-11-30 定 hover 文案「7日内观看录像+旁观时长（分钟）」）。
+// 清理：行粒度为分钟，由 scripts/prune-live-watch-minutes.ts 每日删除 30 天前的行。
+model UserLiveWatchMinute {
+  userId BigInt @map("user_id") @db.BigInt // 观众 uid（登录态才落库，无游客行）
+  minute BigInt @db.BigInt // 全局分钟序号 floor(unix_sec/60)
+  day    Int // +08:00 切天序号（冗余列，快照聚合 WHERE day>=? 走索引）
+  createTime BigInt @default(0) @map("create_time") @db.BigInt
+
+  @@id([userId, minute])
+  // 覆盖索引：快照聚合 WHERE day >= ? GROUP BY user_id COUNT(*) 走索引叶子，零回表
+  @@index([day, userId])
+  @@map("user_live_watch_minute")
+}
+
 // 站点运行时开关（2026-10-22，新旧站数据合并）：key/value 单表。
 // 首个键 maintenance_mode——维护模式期间所有产生新数据的用户入口
 // （注册/上传录像/发帖回帖/评论/私信）统一返回气泡提示，管理员不受影响。

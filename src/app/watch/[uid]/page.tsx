@@ -142,7 +142,7 @@ export default async function LivePage({
        LiveWatch 根节点承担） */
     <main id="page" className="main">
       <div className="box" id="online_play">
-        <LiveWatch uid={uid} host={host} initiallyLive={live} metricDists={metricDists} initialComp={comp} initialLevel={initialLevel} following={following} loggedIn={!!session} />
+        <LiveWatch uid={uid} host={host} initiallyLive={live} metricDists={metricDists} initialComp={comp} initialLevel={initialLevel} following={following} loggedIn={!!session} viewerId={session?.uid} />
       </div>
       {/* 旁观页底部同款在线练习列表（2026-11-29 21:41 张老师定；22:34 定**默认展开**方便切换、
           22:35 定点卡片**本页跳转**不开新标签页）：排除正在被旁观的那位（「还有 n 人」），
