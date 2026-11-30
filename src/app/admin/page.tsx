@@ -5,7 +5,9 @@
 // 2026-11-04 概览 KPI + 30 天趋势挂 5 分钟缓存（getOverview/getTrend 冷跑数秒是进页慢的根因）；
 // 2026-11-06 张老师定：待审类「审核即消费」数字不进缓存，getPendingOverview 实时取；
 // 2026-11-30 张老师定：「活跃玩家」与「注册玩家」交换位置（活跃在前）；「今日练习」后加
-// 「今日旁观」卡「X局 / Y人观看」——X=看完局数、Y=去重观众，数据源 watch_daily）
+// 「今日旁观」卡「X局 / Y人观看」——X=看完局数、Y=去重观众，数据源 watch_daily；
+// foot 同比下方追加「总计N分钟 / 平均N分钟」两行时长口径（user_live_watch_minute 分钟桶，
+// 2026-11-30 张老师定：16:39 曾改主值为时长，16:45 回退——主值仍局数，时长只在 foot 显示，不用小时））
 // 一屏掌握：规模指标（KPI）→ 30 天趋势 → 流量统计 → 待办与分布 → 最新动态。
 
 import Link from "next/link";
@@ -207,7 +209,9 @@ export default async function AdminDashboard() {
         />
         {/* 今日旁观（2026-11-30 张老师定）：排在「今日练习」之后。X=当日全站看完局数
             （旁观页引擎 onEnd 落行，起播/切局不计），Y=当日去重观众数（按观众去重，
-            与练习卡「N 人参与」同构）；同比/走势与练习卡同构（日汇总线性折算） */}
+            与练习卡「N 人参与」同构）；同比/走势与练习卡同构（日汇总线性折算）。
+            2026-11-30 16:45 张老师定：主值回退局数，时长挪 foot——同比下方两行
+            「总计N分钟 / 平均N分钟」（分钟桶口径，总计÷分钟桶去重观众=平均，不显示小时） */}
         <Kpi
           label="今日旁观"
           value={
@@ -219,7 +223,19 @@ export default async function AdminDashboard() {
           tone="green"
           trend={watched.trend}
           trendEstimate={watched.todayEst}
-          foot={cmpFoot(watched.today, watched.lastWeek)}
+          foot={
+            <>
+              {cmpFoot(watched.today, watched.lastWeek)}
+              <br />
+              总计 {watched.todayMinutes.toLocaleString("zh-CN")} 分钟
+              <br />
+              平均{" "}
+              {watched.todayMinUsers > 0
+                ? Math.round(watched.todayMinutes / watched.todayMinUsers)
+                : 0}{" "}
+              分钟
+            </>
+          }
         />
         {/* 今日对决（2026-11-11 张老师定，14:16 改名）：VS 板块对决统计——一次 /vs/:id 页有效
             访问 = 一次对决（vs_duel 表，10 分钟窗口去重）；发起人数=去重发起者；

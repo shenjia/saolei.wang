@@ -6,6 +6,11 @@
 //   时长占比」线性折算（与 traffic.ts practice 同构；PV/UV 的逐行精确窗口此处不适用）
 // · 今日预估全天：today × 上周同日全天 / 上周同时段折算值；null = 上周同日无数据
 //   （折算基数与外推互为倒数，实际恒等于 today × 86400/已过秒数，口径与 foot 同比一致）
+// · foot 追加两行时长口径（2026-11-30 张老师定，16:45 由「主值换时长」改版回退而来：
+//   主值仍局数，时长只在同比下方显示「总计N分钟 / 平均N分钟」，不显示小时）——
+//   数据源 user_live_watch_minute 分钟桶（每用户每分钟幂等一行，天然去重多标签页，
+//   每日单人封顶 300 分钟），只取当日 COUNT + DISTINCT user_id；平均 = 总分钟 ÷ 分钟桶
+//   去重观众（看满 1 分钟才计，与总计同源）
 // · 趋势聚合挂 unstable_cache 300s（铁律：热点统计必须挂缓存；改逻辑升版本号）
 // · 起记日 2026-11-30：此前无数据，首周趋势线前段恒 0、同比恒「暂无」属正常
 
@@ -29,6 +34,10 @@ export interface WatchedOverview {
   trend: number[];
   /** 近 30 天分日去重观众（与 trend 对齐，预留给后续扩展） */
   trendUsers: number[];
+  /** 今日旁观总时长（分钟桶 COUNT，foot「总计N分钟」） */
+  todayMinutes: number;
+  /** 今日分钟桶去重观众（foot「平均N分钟」分母） */
+  todayMinUsers: number;
 }
 
 async function aggregate(): Promise<WatchedOverview> {
@@ -73,6 +82,12 @@ async function aggregate(): Promise<WatchedOverview> {
       ? Math.max(today, Math.round((today * lastWeekFull) / lastWeek))
       : null;
 
+  // 今日时长口径（foot 两行）：当日分钟桶点查，走 (day, user_id) 覆盖索引，零回表
+  const minRows = await prisma.$queryRaw<Array<{ c: bigint; u: bigint }>>`
+    SELECT COUNT(*) c, COUNT(DISTINCT user_id) u
+    FROM user_live_watch_minute WHERE day = ${todayIdx}
+  `;
+
   return {
     now,
     today,
@@ -82,10 +97,12 @@ async function aggregate(): Promise<WatchedOverview> {
     d30: trend.reduce((a, b) => a + b, 0),
     trend,
     trendUsers,
+    todayMinutes: N(minRows[0]?.c),
+    todayMinUsers: N(minRows[0]?.u),
   };
 }
 
 /** 缓存版（铁律：热点统计挂 unstable_cache；改聚合逻辑必须升 key 版本号） */
-export const getWatchedOverview = unstable_cache(aggregate, ["admin-watched", "v1"], {
+export const getWatchedOverview = unstable_cache(aggregate, ["admin-watched", "v3"], {
   revalidate: 300,
 });
