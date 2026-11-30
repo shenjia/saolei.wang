@@ -22,7 +22,11 @@
 //   胜局保留自动补旗（引擎 stop(keepFinal)），与练习页终局一致。
 // · 多条待看录像：跳到时长最长的一条，中间跳过的不播。
 //
-// 滚轮缩放：受限在 .box 容器内（放大溢出回滚本步），不撑破主板块。
+// 滚轮缩放：窗口态以「银框下边缘不出视口底 + 横向不出滚动条」为界（练习页 flowBottom
+//   同款，页脚让位）；两种全屏以全屏宿主为界。放大溢出回滚本步。
+// 退出全屏 / 切级别（非全屏）：重置为最佳显示尺寸（高级盘铺满主板块；初级/中级与
+//   高级同比例），且**不低于 1.71**（2026-11-30 13:03 张老师定）。基准恒按高级盘
+//   1x 银框尺寸算（见 fitZoom），与当前所播级别无关。
 //
 // 设置浮窗（练习页 #online_play .gsettings 现成规则）：无筛选 Tab，六项——
 // 数据统计/声音反馈/像素风格/网页全屏/滚轮缩放/显示比例。默认继承练习页
@@ -98,6 +102,15 @@ interface LiveSettings {
 }
 const PLAY_LS_KEY = "online_play_settings";
 const PLAY_ZOOM_KEY = (lv: VideoLevel) => `online_play_zoom_${lv}`;
+/* 高级盘（30×16）1x 银框窗尺寸的推导基准：格子 16px（Board size={16}），银框 chrome
+   （padding 9×2 + border 3×2 + 计数条）与棋盘行列数无关——由**当前盘**实测反推：
+   expW = 30×16 + (offsetW − cols×16)，行数同理。不写死像素值，字体/CSS 微调自动跟随 */
+const CELL_PX = 16;
+const EXP_DIM = { x: 30, y: 16 };
+/* 窗口态（非全屏）显示比例下限（2026-11-30 13:03 张老师定「只要是非全屏模式，每次切换
+   级别、都应保证显示比例不低于 1.71」）：fitZoom 结果与切级别读回的记忆倍率都
+   以此兜底；全屏态不受此限（全屏有自己的 fit） */
+const MIN_WINDOW_ZOOM = 1.71;
 
 /* 刷新续播（2026-11-29 张老师需求「旁观页看到一半原地刷新，feed 还是同一局，
  * 应该续上之前的进度」）。根因：刷新后 played 集清空 → feed 按「played 为空＝
@@ -392,7 +405,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   const [fsNative, setFsNative] = useState(false);
   /* webFs 的 ref 镜像：feed 轮询回调（deps=[uid] 不含 state）里判网页全屏态 */
   const webFsRef = useRef(false);
-  /* 级别 ref（2026-11-30 上移）：convergeZoom 落盘读它——原声明在终局面板
+  /* 级别 ref（2026-11-30 上移）：resetZoomToBest/fitZoom 落盘读它——原声明在终局面板
      effect 之后，那里渲染期拿不到。真实值仍由下方 [level] effect 每次起播写入 */
   const levelRef = useRef<VideoLevel>("beg");
 
@@ -504,48 +517,125 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
 
   /* 溢出量（2026-11-30）：练习页 flowOverflowPx 同款「滚动溢出」口径——
      容器 scrollWidth/Height − clientWidth/Height，即「内容把容器撑出了多少
-     可滚距离」。窗口态量 documentElement + body（＝页面是否出滚动条）；
-     全屏态量全屏宿主 root（overflow:auto，撑出即可滚）。
+     可滚距离」。全屏态量全屏宿主 root（overflow:auto，撑出即可滚）。
      ⚠️ 不能拿 .box 的矩形量：.box 是 height:auto 的流式盒，会随 gwrap 放大
      一起长高，相对它恒「不溢出」（2026-11-30 探查实证：zoom 2.4 时 .box
      底 687 已越过视口 647，htmlH=812 出滚动条，而 gwrap 仍在 .box 内）。
-     这也是此前窗口态滚轮「限 .box 内」实际拦不住的根因 */
+     这也是此前窗口态滚轮「限 .box 内」实际拦不住的根因。
+     窗口态（2026-11-30 13:3x 张老师两条）：全部按**矩形**量（锁滚后 scrollWidth
+     不增长、恒 0，滚动量口径在窗口态是瞎的——首轮只把纵向改成矩形，横向仍用
+     滚动量，结果 1.91 时银框右缘越出主板块 60px 没拦住）：
+     · 纵向：银框下边缘不出视口底（练习页 onWheelZoom 的 flowBottom 口径，容差 2px）；
+       **页脚被顶出视口不算溢出**（本页 html/body 已 overflow:hidden 锁滚，页脚只是
+       被盖住不可滚达，正是练习页放大时的既定形态）。此前把页脚顶出也算溢出，
+       比练习页多扣 84px，正是 1.71 被拦的根因；
+       ⚠️ .box 是 height:auto 流式盒会随银框长高，纵向不能拿它量；
+     · 横向：银框左右缘不越出**主板块 .box 的内容内边界**（张老师截图「游戏区域
+       超出主板块」即此——.box 限宽、银框 inline-block 居中，放大后两侧对称外溢），
+       同时不越出视口 */
   const overflowPx = useCallback((bound: HTMLElement | null): number => {
     const measure = (el: Element) => Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight);
-    let ov = measure(document.documentElement);
-    if (document.body) ov = Math.max(ov, measure(document.body));
-    if (bound) ov = Math.max(ov, measure(bound));
-    return ov;
+    if (bound) return measure(bound);
+    const gw = gwrapRef.current;
+    if (!gw) return 0;
+    const gr = gw.getBoundingClientRect();
+    const bottomOver = gr.bottom - window.innerHeight - 2;
+    let ovX = Math.max(0 - gr.left, gr.right - window.innerWidth);
+    const box = gameAreaRef.current?.closest(".box") as HTMLElement | null;
+    if (box) {
+      /* .box 内容内边界＝border 盒 − border − padding（横向 padding 左右对称） */
+      const bcs = getComputedStyle(box);
+      const bl = parseFloat(bcs.borderLeftWidth) || 0, br = parseFloat(bcs.borderRightWidth) || 0;
+      const pl = parseFloat(bcs.paddingLeft) || 0, pr = parseFloat(bcs.paddingRight) || 0;
+      const brct = box.getBoundingClientRect();
+      const innerL = brct.left + bl + pl, innerR = brct.right - br - pr;
+      ovX = Math.max(ovX, innerL - gr.left, gr.right - innerR);
+    }
+    return Math.max(ovX, bottomOver);
   }, []);
 
-  /* 收敛到边界内（2026-11-30 张老师报「旁观页全屏后放大比例，然后退出全屏，
-     此时游戏区域应收敛到主板块内，现在超出了」根修）。
-     根因：全屏态下滚轮放大的边界是 root（铺满视口），可以放到 2.5x；退出全屏
-     后约束回到 .box，但 zoom 原样滞留——本页此前没有任何「退出全屏重收敛」
-     逻辑（练习页有 afterFsExit 收档，观看页漏移植）。
-     口径与练习页 afterFsExit 同款：从当前值逐档 -0.1 收到不溢出为止（不抬升
-     ——只收不放，窗口态本就放得下的比例不动）。⚠️ 练习页是「相对参照基线
-     的溢出」比较，本页简化为「相对 .box 的绝对溢出」——观看页滚轮的窗口态
-     判据本就是绝对溢出回滚（onWheel），两处同源才一致。结果落盘，否则刷新
-     页面又回到全屏级高倍率、bug 复发 */
-  const convergeZoom = useCallback(() => {
+  /* 窗口态「最佳显示尺寸」（2026-11-30 张老师定「旁观页从全屏状态退出后，比例变得很小。
+     应该重置为最佳显示尺寸——高级水平铺满，然后初级和中级比例和高级一样」）。
+     口径＝练习页 normalMaxZoom 窗口态同款：宽＝game_area 内容宽 −16 余量，高＝视口底 −
+     银框顶 − 银框下方占位（主板块 pb+border+margin、页面 pb、**页脚高**）−12 余量，取小，夹 [0.5, 2.5]。
+     ⚠️ 基准恒按**高级盘** 1x 银框尺寸算（由当前盘反推 chrome，与所播级别无关）——这样初级/中级
+     拿到的比例与高级「铺满主板块」的那个数值完全一致，正是张老师要的「比例和高级一样」；
+     若按当前盘基准算，初级盘会算到 5x+ 再被 2.5 封顶，与高级脱节。
+     偏移量 offsetWidth/Height 不含 zoom（练习页 normalMaxZoom 实证），与当前倍率无关 */
+  const fitZoom = useCallback((): number => {
+    const ga = gameAreaRef.current;
+    const gwrap = gwrapRef.current;
+    if (!ga || !gwrap) return 1;
+    /* 银框顶＝game_area 顶（布局 px＝视口 px，页面无整页 zoom 时）。gwrap 在 game_area 内
+       是 inline-block 首行、zoom 原点在顶，顶边不随倍率变——直接取 rect.top，不除倍率
+       （2026-11-30 探查实证：z=1/1.6/2/2.5 下 gwrap.top 恒 151） */
+    const gTop = gwrap.getBoundingClientRect().top;
+    /* 高级盘 1x 基准：由当前盘 offset（不含 zoom）剥掉行列数反推 chrome 再加高级行列 */
+    const dim = BOARD_SIZE[levelRef.current] ?? BOARD_SIZE.beg;
+    const chromeW = gwrap.offsetWidth - dim.x * CELL_PX;
+    const chromeH = gwrap.offsetHeight - dim.y * CELL_PX;
+    const baseW = EXP_DIM.x * CELL_PX + chromeW;
+    const baseH = EXP_DIM.y * CELL_PX + chromeH;
+    if (baseW < 8 || baseH < 8) return 1;
+    const box = ga.closest(".box") as HTMLElement | null;
+    const page = document.getElementById("page");
+    const px = (v: string) => parseFloat(v) || 0;
+    let below = 12;
+    if (box) {
+      const bcs = getComputedStyle(box);
+      below += px(bcs.paddingBottom) + px(bcs.borderBottomWidth) + px(bcs.marginBottom);
+    }
+    if (page) below += px(getComputedStyle(page).paddingBottom);
+    /* 页脚不再计入竖向预算（2026-11-30 13:3x 张老师定「非全屏切级别比例不低于 1.71」）：
+       本页 html/body 已 overflow:hidden 锁滚（:has(#online_play)），页脚被银框顶出视口
+       只是不可滚达、不会出滚动条——与练习页 normalMaxZoom 同口径（那边刻意不扣页脚）。
+       此前扣 84px 页脚高把 exp 盘 fit 压到 1.59，1.71 物理上放不下 */
+    const availW = ga.clientWidth - 16;
+    const availH = window.innerHeight - gTop - below;
+    if (availW <= 8 || availH <= 8) return 1;
+    const z = Math.min(availW / baseW, availH / baseH);
+    return +Math.max(MIN_WINDOW_ZOOM, Math.min(2.5, z)).toFixed(2);
+  }, []);
+
+  /* 退出全屏 → 重置为最佳显示尺寸（2026-11-30 张老师定，取代「只收不放」的收敛）。
+     此前 convergeZoom 只在溢出时逐档收：全屏里滚轮缩小过的比例（如 0.6x）退出后
+     原样滞留——主板块大半空着，正是张老师截图里「比例变得很小」的根因。
+     口径：目标＝fitZoom()（高级盘铺满主板块；初级/中级同值）。仍以「不出滚动条」兜底：
+     fit 结果若溢出（极端版式）逐档收到不溢出。结果落盘，刷新不再回到小比例 */
+  const resetZoomToBest = useCallback(() => {
     if (!gwrapRef.current) return;
-    /* 给浏览器一帧让退出全屏后的布局落位（.box 重新成为约束链），再量 */
-    requestAnimationFrame(() => {
+    /* 等布局落定再量（2026-11-30 探查实证）：退出全屏后 html/body 的 overflow:hidden 锁滚
+       仍在（:has(#online_play)），溢出只能量 body 的 scrollHeight−clientHeight；而 body 是
+       min-height:100vh 的 flex 列，全屏元素归位那几帧里 scrollHeight 会**瞬时多出几 px**
+       （实测 bodyOv 6 持续 2–3 帧，+1s 后归 0）。判「连续两帧相等」会被持续 3 帧的瞬态
+       骗过（首版就栽在这）——改为等「目标比例下不溢出」或上限 40 帧（≈650ms）再定。
+       真溢出（比例确实过大）时上限兜底，收档照常进行 */
+    let frames = 0;
+    let z0 = 0; // fit 目标只算一次（offsetWidth/clientWidth 不受全屏归位过渡影响，首帧即准）
+    const tick = () => {
+      const gwrap = gwrapRef.current;
+      if (!gwrap) return;
+      if (!z0) {
+        z0 = fitZoom();
+        gwrap.style.zoom = String(z0);
+        zoomRef.current = z0;
+      }
+      /* 先把比例放到 fit 目标，再等它在布局里落定——settle 判的是「目标比例下不溢出」，
+         既正确（收档判据本就该针对目标比例）又不白等（滞留的 2.5x 真溢出时不必干等 40 帧） */
+      if (overflowPx(boundHost()) > 0 && ++frames < 40) { requestAnimationFrame(tick); return; }
       const bound = boundHost();
-      const z0 = zoomRef.current;
       let z = z0;
       let guard = 0;
       while (overflowPx(bound) > 0 && z > 0.51 && guard++ < 30) {
         z = Math.max(0.5, +(z - 0.1).toFixed(2));
         zoomRef.current = z;
-        gwrapRef.current!.style.zoom = String(z);
+        gwrap.style.zoom = String(z);
       }
-      /* 只收不放：没溢出时 z===z0，下面整段不触发、state 不抖 */
-      if (z !== z0) { setZoom(z); writeZoom(levelRef.current, z); }
-    });
-  }, [boundHost, overflowPx]);
-
+      setZoom(z);
+      writeZoom(levelRef.current, z);
+    };
+    requestAnimationFrame(tick);
+  }, [boundHost, overflowPx, fitZoom]);
   /* 原生全屏态跟踪（金色按钮）：进入/退出都同步（含组件树外触发的 ESC）。
      退出时收敛比例（2026-11-30 张老师报「全屏后放大再退出，游戏区域超出主
      板块」）：全屏态滚轮放大的高倍率以 root 为边界，退出后约束回到 .box，
@@ -554,11 +644,11 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     const onFs = () => {
       const entered = document.fullscreenElement === rootRef.current && !!document.fullscreenElement;
       setFsNative(entered);
-      if (!entered) convergeZoom();
+      if (!entered) resetZoomToBest();
     };
     document.addEventListener("fullscreenchange", onFs);
     return () => document.removeEventListener("fullscreenchange", onFs);
-  }, [convergeZoom]);
+  }, [resetZoomToBest]);
 
   /* 网页全屏退出同理收敛（2026-11-30，与原生全屏同口径）：op-webfs 没有浏览器
      事件，以 webFs state 由 true→false 为信号（按钮退出 / 关开关 / 玩家停止
@@ -568,8 +658,8 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   useEffect(() => {
     const was = webFsPrevRef.current;
     webFsPrevRef.current = webFs;
-    if (was && !webFs) convergeZoom();
-  }, [webFs, convergeZoom]);
+    if (was && !webFs) resetZoomToBest();
+  }, [webFs, resetZoomToBest]);
 
   /* 观看收尾（玩家离开 stopped / 中途被拒 denied 两路共用）：遮罩面板搬回
      React 树再摘、退两种全屏、引擎硬重置、终局状态清空——2026-11-27 20:23
@@ -1055,7 +1145,13 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
 
   useEffect(() => {
     levelRef.current = level;
-    const z = readZoom(level);
+    let z = readZoom(level);
+    /* 非全屏切级别兜底 1.71（2026-11-30 13:03 张老师定「只要是非全屏模式，每次切换
+       级别、都应保证显示比例不低于 1.71」）：记忆倍率可能来自全屏态手动缩小后的落盘
+       （如 0.6x），或练习页继承的小比例——切级别是「换盘重摆」的时机，统一抬到下限。
+       ⚠️ 非全屏才抬：全屏态下玩家刚手动调过的小比例不应被切级别打断 */
+    const nativeFs = document.fullscreenElement === rootRef.current;
+    if (!nativeFs && !webFsRef.current) z = Math.max(z, MIN_WINDOW_ZOOM);
     setZoom(z);
     zoomRef.current = z;
   }, [level]);
@@ -1275,7 +1371,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   }, [phase, stats, zoom, level, settings?.stats]);
 
   /* 滚轮缩放：放大以「不撑出可滚距离」为界（窗口态＝页面不出滚动条；两种
-     全屏＝不超出全屏宿主）。判据与「退出全屏收敛」convergeZoom 同源
+     全屏＝不超出全屏宿主）。判据与「退出全屏重置」resetZoomToBest 同源
      （boundHost/overflowPx）。监听挂 document：结算面板进遮罩后搬到 body，
      滚轮不再冒泡经过 root，也要能缩放 */
   useEffect(() => {
