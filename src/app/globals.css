@@ -20994,7 +20994,7 @@ html.op-fakefs #online_play .op_root .owb_fs,
 }
 .gsearch_esc {
   position: absolute;
-  right: 0;
+  right: 6px; /* 与输入框上边距 6px 对齐（2026-11-30 张老师：右距=上距） */
   top: 50%;
   transform: translateY(-50%);
   font-size: 12px;
