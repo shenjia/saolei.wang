@@ -154,12 +154,14 @@ export function WorldMap({
                 <i>领军人物</i>
                 <b>{hot.bestName}</b>
               </div>
-              {/* 最高排名＝领军人物的世界名次，数字金色（2026-11-30 张老师要求） */}
+              {/* 最高排名＝领军人物的世界名次：不加粗与下排同字体，数字金色，
+                  「位」走 em.unit 与「人」同宽（11px）使数字右缘对齐（2026-11-30 张老师要求） */}
               <div className="tp_row">
                 <i>最高排名</i>
-                <b>
-                  第 <span className="gold">{hot.bestRank}</span> 位
-                </b>
+                <span>
+                  第 <span className="gold">{hot.bestRank}</span>
+                  <em className="unit">位</em>
+                </span>
               </div>
               {/* TOP100人数＝该国进入世界前 100 的人数（2026-11-30 张老师要求） */}
               <div className="tp_row">
