@@ -115,13 +115,15 @@ body #header .nav li a {
   font-size: 15px;
   line-height: 44px;
 }
-/* logo 左侧站点 icon（2026-09-24）：26px 黑雷徽章，(44-26)/2=9px 顶部留白垂直居中 */
+/* logo 左侧站点 icon（2026-09-24）：26px 黑雷徽章。
+   2026-11-30 修：父级 .logo a 已改 flex+align-items:center 自动垂直居中，
+   旧 float 布局手写的 margin-top:9px 在 flex 里叠加导致 icon 偏下 ~4.5px，删掉；
+   float:left 在 flex 项上也被忽略，一并清理。 */
 body #header .logo a img.logo_icon {
-  float: left;
   display: block;
   width: 26px;
   height: 26px;
-  margin: 9px 8px 0 0;
+  margin: 0 8px 0 0;
   border-radius: 6px;
 }
 
@@ -20960,9 +20962,9 @@ html.op-fakefs #online_play .op_root .owb_fs,
 }
 .gsearch_icon {
   flex: none;
-  font-size: 18px;
-  line-height: 1;
-  color: #75715e;
+  display: flex;
+  align-items: center;
+  color: #a6a699; /* 放大加亮：20px SVG 放大镜（2026-11-30 二轮张老师要求图标大些） */
 }
 .gsearch_input {
   flex: 1;
@@ -20987,6 +20989,7 @@ html.op-fakefs #online_play .op_root .owb_fs,
   padding: 4px 0;
   max-height: 46vh;
   overflow-y: auto;
+  overflow-x: hidden; /* 行内徽章偶发 1px 级溢出也曾撑出横向滚动条（2026-11-30 二轮），一律裁掉 */
 }
 .gsearch_row {
   display: flex;
@@ -21024,21 +21027,85 @@ html.op-fakefs #online_play .op_root .owb_fs,
   border-color: rgba(249, 38, 114, 0.45);
 }
 .gsearch_main {
-  flex: 1;
+  flex: 0 1 auto; /* 三轮改版：主文本收缩可行，右侧身份组由 .gsearch_spacer 推到行尾 */
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 14px;
 }
+.gsearch_spacer {
+  flex: 1 1 0;
+  min-width: 8px;
+}
+/* 三轮配色（2026-11-30 张老师定）：ID 暗灰；级别绿橙金（同详情页标题 2026-10-13 判例）；
+   成绩亮灰加粗无「秒」；NF 金色；玩家英文名行尾暗灰 */
+.gs_id {
+  color: #75715e;
+}
+.gs_lv.gs_lv_beg {
+  color: #a6e22e;
+}
+.gs_lv.gs_lv_int {
+  color: #f79646;
+}
+.gs_lv.gs_lv_exp {
+  color: #fdc61d;
+}
+.gs_time {
+  color: #c8c8bc;
+  font-weight: bold;
+}
+.gs_nf {
+  color: #e6db74;
+}
+.gs_en {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: #75715e;
+}
+/* 行内作者名（录像行：#ID 级别 成绩 NF 后跟上传者） */
+.gsearch_author {
+  flex: none;
+  font-size: 14px;
+}
+/* 帖子行右侧作者身份 / 比赛行右侧状态（内含 .gender 与军衔徽章） */
 .gsearch_sub {
   flex: none;
-  max-width: 45%;
+  max-width: 55%;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
   color: #939387;
+}
+.gsearch_sub .title em {
+  font-size: 12px; /* 军衔文字对齐副文本（legacy #home .title em 14px 不适用于浮窗） */
+}
+.gsearch_sub .gender {
+  margin: 0; /* legacy 基础 .gender margin-right:10px 在 flex gap 下过宽，归零走 gap */
+}
+/* 中和 legacy 裸 .title{position:absolute;width:100%...} 杂规则——浮窗内 TitleBadge 恒行内排布 */
+.gsearch_row .title {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  position: static;
+  width: auto;
+  height: auto;
+  line-height: normal;
+  margin: 0;
+}
+.gsearch_row .title em {
+  font-size: 12px; /* 军衔文字对齐副文本 */
 }
 .gsearch_empty {
   padding: 22px 14px;
