@@ -24,55 +24,122 @@
 // 2026-11-30 11:5x 张老师定：**没人练习（count===0）时同样不渲染气泡**——hover 出个
 // 「0人正在练习」很奇怪。与绿字同闸（live＝count>0）：有人＝绿字+气泡，没人＝灰字无气泡。
 // 定位锚类 has_nav_bubble 一并只在有人时挂（无气泡就不需要锚，<a> 保持原样）。
+// 2026-11-30 三期（张老师报「导航气泡与首页『开始练习』气泡人数对不上」）：病根是
+// usePracticeCount 每个挂载点各自 useState+setInterval——同一页两个 10s 定时器各打各的
+// 拍，人数一变两边就差一拍。改成**模块级共享轮询单例**：一个定时器、一次 fetch、一份
+// count，所有订阅者（桌面导航绿字/气泡、首页「开始练习」气泡、MobileNav 绿字）走
+// useSyncExternalStore 读同一快照——同页任意两处数字永远同帧。SPA 站内导航时共享
+// count 保留，重挂载的组件立刻显示上一拍数字并在下一拍刷新（旧实现要干等最多 10s）。
+// active 谓词由「任一订阅者要求数据即轮询」合并：桌面 PracticeNavLink 无谓词 →
+// MobileNav 桌面隐藏（active()=false）也不影响轮询照常。
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
 const POLL_MS = 10_000;
 
-/** 全站当前正在练习的玩家人数（含自己；不论是否可旁观）——轮询 /api/watch/online-count。
- *  返回 number|null：null＝尚无数据（SSR 首帧 / enabled=false / 请求尚未返回）。
- *  enabled=false（游客）不轮询、恒 null——hook 不能条件调用，用参数关闸。
- *  active：可选谓词（MobileNav 传 pollWhenMobile ≤960）——桌面断点下该组件被 CSS 隐藏，
- *  不重复轮询。失败/404 保持上一拍（增强链路，静默）。 */
-export function usePracticeCount(enabled = true, active?: () => boolean): number | null {
-  const [count, setCount] = useState<number | null>(null);
-  /* 代次号：丢弃过期响应；卸载后不再 setState */
-  const seqRef = useRef(0);
-  const aliveRef = useRef(true);
+/* ── 共享轮询单例 ─────────────────────────────────────────────────────────── */
 
-  const poll = useCallback(async () => {
-    if (!enabled) return;
-    if (document.visibilityState === "hidden") return; /* 后台标签页不打 */
-    if (active && !active()) return;
-    const seq = ++seqRef.current;
+type PracticeCountSub = { enabled: boolean; active?: () => boolean };
+const subs = new Set<PracticeCountSub>();
+const listeners = new Set<() => void>();
+let sharedCount: number | null = null;
+let sharedFirst: ReturnType<typeof setTimeout> | null = null;
+let sharedTimer: ReturnType<typeof setInterval> | null = null;
+let sharedSeq = 0;
+let sharedOnVisible: (() => void) | null = null;
+
+function emitShared() {
+  for (const l of [...listeners]) l();
+}
+
+function pollShared() {
+  if (document.visibilityState === "hidden") return; /* 后台标签页不打 */
+  /* 任一订阅者要求数据才打（active 谓词合并：桌面断点 MobileNav 不算数） */
+  let wanted = false;
+  for (const s of subs) {
+    if (s.enabled && (!s.active || s.active())) {
+      wanted = true;
+      break;
+    }
+  }
+  if (!wanted) return;
+  const seq = ++sharedSeq;
+  void (async () => {
     try {
       const r = await fetch("/api/watch/online-count", { cache: "no-store" });
       if (!r.ok) return; /* 404 开关关闭：保持上一次状态 */
       const j = (await r.json()) as { ok?: boolean; count?: number };
-      if (!aliveRef.current || seq !== seqRef.current || !j.ok) return;
-      setCount(typeof j.count === "number" ? j.count : 0);
-    } catch { /* 静默：增强链路，失败保持上一拍 */ }
-  }, [enabled, active]);
+      if (!j.ok || seq !== sharedSeq) return; /* 过期响应/失败保持上一拍 */
+      const c = typeof j.count === "number" ? j.count : 0;
+      if (c !== sharedCount) {
+        sharedCount = c;
+        emitShared();
+      }
+    } catch {
+      /* 静默：增强链路，失败保持上一拍 */
+    }
+  })();
+}
 
-  useEffect(() => {
-    if (!enabled) return;
-    aliveRef.current = true;
-    /* 首拍推到下一个宏任务：①首帧不绿是设计（SSR 无数据），不在 effect 体内同步拉起；
-       ②react-hooks/set-state-in-effect 对「effect 内直接调用含 setState 的函数」报 error
-       （静态分析，不辨 async）——走定时器与后续节拍同一条路径，语义等价 */
-    const t0 = window.setTimeout(() => { void poll(); }, 0);
-    const t = window.setInterval(() => { void poll(); }, POLL_MS);
-    const onVis = () => { if (document.visibilityState === "visible") void poll(); };
-    document.addEventListener("visibilitychange", onVis);
-    return () => {
-      aliveRef.current = false;
-      window.clearTimeout(t0);
-      window.clearInterval(t);
-      document.removeEventListener("visibilitychange", onVis);
-    };
-  }, [enabled, poll]);
+function startShared() {
+  if (sharedTimer !== null) return;
+  /* 首拍推到下一个宏任务（沿用二期理由：不在 effect 体内同步拉起） */
+  sharedFirst = setTimeout(() => {
+    pollShared();
+  }, 0);
+  sharedTimer = setInterval(() => {
+    pollShared();
+  }, POLL_MS);
+  /* 页面不可见暂停；回前台立即补一拍 */
+  sharedOnVisible = () => {
+    if (document.visibilityState === "visible") pollShared();
+  };
+  document.addEventListener("visibilitychange", sharedOnVisible);
+}
 
+function stopSharedIfIdle() {
+  if (subs.size > 0) return;
+  if (sharedFirst !== null) {
+    clearTimeout(sharedFirst);
+    sharedFirst = null;
+  }
+  if (sharedTimer !== null) {
+    clearInterval(sharedTimer);
+    sharedTimer = null;
+  }
+  if (sharedOnVisible !== null) {
+    document.removeEventListener("visibilitychange", sharedOnVisible);
+    sharedOnVisible = null;
+  }
+  sharedCount = null; /* 无人订阅即重置，下次挂载重新首拍 */
+  sharedSeq++; /* 作废在途响应 */
+}
+
+const getSharedSnapshot = () => sharedCount;
+
+/** 全站当前正在练习的玩家人数（含自己；不论是否可旁观）——共享单例轮询
+ *  /api/watch/online-count。返回 number|null：null＝尚无数据（SSR 首帧 / enabled=false /
+ *  请求尚未返回）。enabled=false（游客）不参与「要求数据」判定、恒 null——hook 不能
+ *  条件调用，用参数关闸。active：可选谓词（MobileNav 传 pollWhenMobile ≤960）——桌面
+ *  断点下该组件被 CSS 隐藏；任一其他订阅者（如桌面导航）要求数据时轮询照常。
+ *  失败/404 保持上一拍（增强链路，静默）。 */
+export function usePracticeCount(enabled = true, active?: () => boolean): number | null {
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      const sub: PracticeCountSub = { enabled, active };
+      subs.add(sub);
+      listeners.add(onChange);
+      startShared();
+      return () => {
+        subs.delete(sub);
+        listeners.delete(onChange);
+        stopSharedIfIdle();
+      };
+    },
+    [enabled, active],
+  );
+  const count = useSyncExternalStore(subscribe, getSharedSnapshot, getSharedSnapshot);
   return enabled ? count : null;
 }
 
