@@ -3,8 +3,10 @@
 // 世界榜 · 交互式世界地图（2026-10-15 张老师需求，地区榜 AreaMap 同款交互）
 // 放在排行规则下方单列全宽展示（当日两定：右栏双栏版地图被压窄看不清，改终版），
 // 按「综合排行指数」给各国填色（开方归一：越高越黄、越低越灰）；悬停国家高亮 +
-// 气泡（领军人物置顶 + 排行人数；综合排行指数行已按张老师要求去除——对玩家
-// 无意义；点击定位已去除——滚动定位在 TOP100 表前不生效）。表行悬停反向高亮
+// 气泡（领军人物 → 最高排名（数字金色）→ TOP100人数 → 排行人数 → 综合排行指数）。
+// 指数行 2026-10-15 曾按张老师要求去除（当时觉得对玩家无意义），2026-11-30 张老师
+// 要求恢复显示（以万为单位、金色）；最高排名/TOP100人数两行 2026-11-30 当日追加。
+// 点击定位已去除——滚动定位在 TOP100 表前不生效。表行悬停反向高亮
 // 地图国家（双向联动）。气泡用 wm_tip 修饰类放大字号（单列全宽版式下看小字费劲），
 // 地区榜右栏小地图仍用原 am_tip 小字。
 // 国界几何是静态数据（src/lib/world-map-geo.ts，由 scripts/build-world-map.py 生成）：
@@ -27,6 +29,13 @@ function ramp(t: number): string {
 
 const LEGEND = `linear-gradient(90deg,${Array.from({ length: 7 }, (_, i) => `${ramp(i / 6)} ${Math.round((i / 6) * 100)}%`).join(",")})`;
 
+/** 综合排行指数显示（2026-11-30 张老师定：以万为单位）——≥1 万显示一位小数 + 万，
+    不足 1 万的迷你国家回退原值（避免出现「0.0 万」） */
+function fmtPower(p: number): { num: string; wan: boolean } {
+  if (p >= 10000) return { num: (p / 10000).toFixed(1), wan: true };
+  return { num: String(p), wan: false };
+}
+
 export function WorldMap({
   data,
   hover,
@@ -45,6 +54,7 @@ export function WorldMap({
   const maxPower = data.reduce((m, d) => Math.max(m, d.power), 0) || 1;
   const byIso = new Map(data.map((d) => [d.iso, d]));
   const hot = tipIso ? byIso.get(tipIso) : undefined;
+  const pw = hot ? fmtPower(hot.power) : null;
 
   /** 地图内悬停：同时驱动高亮（外传）与气泡（内部） */
   const enter = (iso: string | null) => () => {
@@ -144,12 +154,43 @@ export function WorldMap({
                 <i>领军人物</i>
                 <b>{hot.bestName}</b>
               </div>
+              {/* 最高排名＝领军人物的世界名次：不加粗与下排同字体，数字金色，
+                  「位」走 em.unit 与「人」同宽（11px）使数字右缘对齐（2026-11-30 张老师要求） */}
+              <div className="tp_row">
+                <i>最高排名</i>
+                <span>
+                  第 <span className="gold">{hot.bestRank}</span>
+                  <em className="unit">位</em>
+                </span>
+              </div>
+              {/* TOP100人数＝该国进入世界前 100 的人数（2026-11-30 张老师要求） */}
+              <div className="tp_row">
+                <i>TOP100人数</i>
+                <b>
+                  {hot.top100} <em className="unit">人</em>
+                </b>
+              </div>
               <div className="tp_row">
                 <i>排行人数</i>
                 <b>
                   {hot.players} <em className="unit">人</em>
                 </b>
               </div>
+              {/* 综合排行指数（2026-11-30 张老师要求恢复显示，以万为单位，金色渲染） */}
+              {pw && (
+                <div className="tp_row">
+                  <i>综合指数</i>
+                  <b className="gold">
+                    {pw.num}
+                    {pw.wan && (
+                      <>
+                        {" "}
+                        <em className="unit">万</em>
+                      </>
+                    )}
+                  </b>
+                </div>
+              )}
             </>
           )}
         </div>

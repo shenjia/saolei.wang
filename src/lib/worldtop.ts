@@ -110,9 +110,14 @@ export const getWorldTop100 = unstable_cache(fetchWorldTop, ["world-top100-v5"],
 
 // ==================== 世界地图 · 全量榜单按国籍聚合（2026-10-15 张老师需求） ====================
 // 地图悬停气泡需要「该国参与排行玩家人数 + 领军人物」——原站 ajax 可分页翻全量
-// （100/页，2026-10-13 实测 4412 名 / 93 国，45 页），与地区榜同公式按国籍聚合：
-//   power = Σ（世界总人数 − 个人世界名次）
-// 抓取策略（张老师定「一天一次」）：缓存 1 天；冷缓存重建时 5 并发拉全部分页。
+// （100/页，2026-11-30 实测 4420 名 / 83 国），与地区榜同思路按国籍聚合。
+// 指数口径（2026-11-30 张老师两改）：**只取该国进入世界 TOP1000 的选手**，
+//   power = Σ（世界总人数 − 个人世界名次）（仅计 rank ≤ 1000 的行）。
+//   原口径（全员求和）下美国靠 1290 人的尾部堆量稳居第 1，而 TOP100 里美国仅
+//   1 人、中国 74 人——张老师认为不能反映实力；先改只计 TOP100，因无人进
+//   TOP100 的国家大面积零分没排名放宽到 TOP1000（其间曾试每国前 30，回滚）。
+// 抓取策略（张老师定「一天一次」）：缓存 1 天；冷缓存重建时 3 并发拉全部分页
+//   （人数统计仍需全量；power 只用其中 TOP1000 部分）。
 // 中国口径：chinese-taipei 旗帜并入 CHN（我国标准口径，地图不单列台湾）。
 
 /** 国旗 slug → ISO A3（world-map-geo.ts 的国家以 ISO A3 为 key） */
@@ -150,9 +155,9 @@ export interface WorldCountryDatum {
   name: string;
   /** 综合排行名次（按指数降序） */
   rank: number;
-  /** 参与排行玩家人数 */
+  /** 参与排行玩家人数（全量） */
   players: number;
-  /** 综合排行指数：Σ（世界总人数 − 个人名次） */
+  /** 综合排行指数：仅计该国 TOP1000 选手，Σ（世界总人数 − 个人名次） */
   power: number;
   /** 领军人物姓名 */
   bestName: string;
@@ -160,6 +165,8 @@ export interface WorldCountryDatum {
   bestRank: number;
   /** 领军人物总成绩（秒，两位小数显示用字符串） */
   bestSum: string;
+  /** 该国进入世界 TOP100 的人数（2026-11-30 张老师要求气泡展示） */
+  top100: number;
 }
 
 export interface WorldCountryStats {
@@ -168,6 +175,12 @@ export interface WorldCountryStats {
 }
 
 const FULL_PAGE = "https://minesweepergame.com/common/ajax/ajax-ranking-world.php?rid=1&start=%d&sort=0";
+// 综合排行指数只计该国进入世界前 N 名的选手（2026-11-30 张老师两改定 N=1000：
+// 原全员求和下美国靠尾部堆量居首 → 先定只计 TOP100 → 因无人进 TOP100 的国家
+// 大面积零分没排名放宽到 TOP1000；其间曾试每国前 30，四强差距过小，回滚 TOP1000）
+const POWER_TOP_LIMIT = 1000;
+// 气泡「TOP100人数」的统计线（2026-11-30 张老师定：进世界前 100 的人数，与指数线不同）
+const TOP100_COUNT_LIMIT = 100;
 // 并发 3（源站对 5 并发会出现 >8s 的 TTFB 超时）、单页超时 15s、失败重试 1 次
 // ——全量抓取一天只跑一次，慢一点无妨，口径完整性优先
 const FULL_CONCURRENCY = 3;
@@ -242,30 +255,55 @@ async function probeWorldTotal(): Promise<number | null> {
   return null; // 探边上限兜底
 }
 
-/** 全量国家统计：先探边定全榜总量，再 5 并发拉全部分页；聚合时同步记录每国
+// 失败不落缓存（2026-11-30 张老师定，根治 v8/v12 两起「编辑中间态 null 被缓存一天、
+// 地图隐藏不过期」判例）：unstable_cache 遇 throw 不写缓存——聚合失败改为抛错，由
+// 导出的安全包装层 try/catch 回 null（组件隐藏地图），下个请求自然重试。防打摆子：
+// 进程内存记上次失败时间，10 分钟退避期内直接短抛，不对源站重复全量爬取。
+let lastFailAt = 0;
+const FAIL_BACKOFF_MS = 10 * 60 * 1000;
+function fail(msg: string): never {
+  lastFailAt = Date.now();
+  throw new Error(`[worldtop] ${msg}`);
+}
+
+/** 全量国家统计：先探边定全榜总量，再 3 并发拉全部分页；聚合时同步记录每国
     名次最靠前的行（领军人物姓名/总成绩直接可用）。
-    指数口径与地区榜同款：Power = Σ（全榜总人数 − 个人世界名次） */
-async function fetchWorldCountryStats(): Promise<WorldCountryStats | null> {
+    指数口径（2026-11-30 张老师两改定）：仅计该国 TOP1000 选手，
+    Power = Σ（全榜总人数 − 个人世界名次）。
+    失败语义：任何失败一律 throw（不返回 null），成功值才进 unstable_cache */
+async function fetchWorldCountryStats(): Promise<WorldCountryStats> {
   try {
+    if (Date.now() - lastFailAt < FAIL_BACKOFF_MS) {
+      // 直接 throw（不走 fail()，避免把退避期无限续期）
+      throw new Error(`[worldtop] 上次聚合失败尚在 ${FAIL_BACKOFF_MS / 60000} 分钟退避期内，跳过重试`);
+    }
     const first = await fetchPage(0);
-    if (!first) return null;
+    if (!first) fail("首页抓取失败");
     const total = await probeWorldTotal();
     if (!total || total <= first.rows.length) {
-      console.error(`[worldtop] 探边异常: total=${total}, 首页行数=${first.rows.length}`);
-      return null; // 探边失败/单页榜：降级
+      fail(`探边异常: total=${total}, 首页行数=${first.rows.length}`); // 探边失败/单页榜：降级
     }
-    const acc = new Map<string, { players: number; power: number; best: WorldRow }>();
+    const acc = new Map<string, { players: number; power: number; top100: number; best: WorldRow }>();
     const absorb = (rows: WorldRow[]) => {
       for (const r of rows) {
         const iso = FLAG_ISO[r.flag];
         if (!iso) continue; // 未知旗帜：不入聚合（几何图上也无对应国家）
+        // 指数只计 TOP1000 选手（2026-11-30 张老师两改定）；TOP100 人数独立计数；人数仍计全量
+        const inTop = r.rank <= POWER_TOP_LIMIT;
+        const inTop100 = r.rank <= TOP100_COUNT_LIMIT;
         const cur = acc.get(iso);
         if (cur) {
           cur.players += 1;
-          cur.power += total - r.rank;
+          if (inTop) cur.power += total - r.rank;
+          if (inTop100) cur.top100 += 1;
           if (r.rank < cur.best.rank) cur.best = r;
         } else {
-          acc.set(iso, { players: 1, power: total - r.rank, best: r });
+          acc.set(iso, {
+            players: 1,
+            power: inTop ? total - r.rank : 0,
+            top100: inTop100 ? 1 : 0,
+            best: r,
+          });
         }
       }
     };
@@ -276,7 +314,7 @@ async function fetchWorldCountryStats(): Promise<WorldCountryStats | null> {
       const batch = starts.slice(i, i + FULL_CONCURRENCY);
       const pages = await Promise.all(batch.map(fetchPage));
       for (const p of pages) {
-        if (!p) return null; // 任一分页失败：整体降级（不做残缺聚合，口径必须完整）
+        if (!p) fail("分页抓取失败（整体降级，不做残缺聚合）"); // 任一分页失败：口径必须完整
         absorb(p.rows);
       }
     }
@@ -294,14 +332,14 @@ async function fetchWorldCountryStats(): Promise<WorldCountryStats | null> {
         rank: 0, // 降序排完后统一回填
         players: v.players,
         power: v.power,
+        top100: v.top100,
         bestName: v.best.name,
         bestRank: v.best.rank,
         bestSum: v.best.sum,
       }];
     });
     if (!countries.length) {
-      console.error(`[worldtop] 聚合 0 国（acc=${acc.size}）`);
-      return null;
+      fail(`聚合 0 国（acc=${acc.size}）`);
     }
     countries.sort((a, b) => b.power - a.power);
     countries.forEach((c, i) => (c.rank = i + 1));
@@ -314,7 +352,8 @@ async function fetchWorldCountryStats(): Promise<WorldCountryStats | null> {
     return { countries, fetchedAt: Date.now() };
   } catch (e) {
     console.error("[worldtop] fetchWorldCountryStats 异常:", e);
-    return null;
+    lastFailAt = Date.now(); // 未知异常也进退避（含热重载中间态 ReferenceError）
+    throw e; // throw 不进 unstable_cache（失败不落缓存的关键）
   }
 }
 
@@ -322,8 +361,30 @@ async function fetchWorldCountryStats(): Promise<WorldCountryStats | null> {
     v2: 修聚合只覆盖 TOP100 的 bug——fetchPage 返回的 total 是「本页末名次」
     （满页恒 100），翻页循环永不执行；改为指数探边定全榜总量后再拉全量
     v3: 探边指数跳会跨过短页踩到空页（fetchPage 对空页返回 null），改为
-    越界后二分收缩找末页；v2 曾把探边失败 null 缓存一天，升键强制重建 */
-export const getWorldCountryStats = unstable_cache(fetchWorldCountryStats, ["world-country-stats-v6"], {
+    越界后二分收缩找末页；v2 曾把探边失败 null 缓存一天，升键强制重建
+    v7: 指数口径改为只计每国 TOP100 选手（2026-11-30 张老师改定）——升键丢弃旧口径缓存；
+    v8: 指数计选手范围由 TOP100 放宽到 TOP1000（无人进 TOP100 的国家大面积零分没排名，
+    当天二改）——升键再次强制重建；v8 首次重建恰逢常量编辑中间态（POWER_TOP_LIMIT
+    未定义 ReferenceError）把 null 缓存了一天，升 v9 立即重建；
+    v10: 聚合新增每国 top100 人数（气泡「TOP100人数」行）——数据形状变更升键重建；
+    v11: 指数口径三改为每国前 30 名选手——四强差距过小（中美俄德 12~13 万胶着），
+    张老师「感觉不好」回滚；
+    v12: 回滚到 TOP1000 口径（样式改动保留）——v12 首次重建又撞上编辑中间态
+    （POWER_TOP_LIMIT 未定义）把 null 缓存一天，升 v13 立即重建；
+    v13 后（不升键，只改失败路径，成功数据形状不变）：fetchWorldCountryStats 失败
+    一律 throw（unstable_cache 遇 throw 不写缓存），外层安全包装 try/catch 回 null */
+const getWorldCountryStatsCached = unstable_cache(fetchWorldCountryStats, ["world-country-stats-v13"], {
   revalidate: 86400,
   tags: ["world-country-stats"],
 });
+
+/** 安全包装：聚合失败（含退避期内短抛）返回 null 由组件隐藏地图，退避期过后
+    下个请求自然重试——成功值才落缓存，失败永不过期的问题就此根治 */
+export async function getWorldCountryStats(): Promise<WorldCountryStats | null> {
+  try {
+    return await getWorldCountryStatsCached();
+  } catch (e) {
+    console.error("[worldtop] 国家统计不可用（本次请求隐藏地图，稍后自动重试）:", e);
+    return null;
+  }
+}
