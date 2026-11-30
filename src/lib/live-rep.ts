@@ -104,6 +104,51 @@ export function viewerCount(streamerUid: number): number {
   return activeViewerIds(streamerUid).length;
 }
 
+/** 心跳响应下发的观众行（2026-11-30「xx来了」用）：uid + 姓名 */
+export type LiveViewerRow = { uid: number; name: string };
+
+/* 观众姓名短缓存（2026-11-30）：心跳每 3s 一次，不能每次都打库——uid→{name, at}，
+ * TTL 内直接复用；与观众 Map 同样挂 globalThis（Turbopack dev 下 API route bundle
+ * 多实例化，模块级变量不互通，见上方 __liveViewers 注）。用户改名后最多
+ * VIEWER_NAME_TTL_MS 内生效，对「xx来了」这类瞬时提示足够 */
+const VIEWER_NAME_TTL_MS = 5 * 60_000;
+type ViewerNameGlobal = { __liveViewerNames?: Map<number, { name: string; at: number }> };
+const viewerNameG = globalThis as typeof globalThis & ViewerNameGlobal;
+const viewerNameCache: Map<number, { name: string; at: number }> =
+  viewerNameG.__liveViewerNames ?? (viewerNameG.__liveViewerNames = new Map());
+
+/** 活跃观众名单 + 姓名（心跳响应 viewerList）：与 activeViewerSessions 同一判活口径，
+ *  姓名走短缓存——未命中/过期的 uid 合并一次 findMany 回填。查不到的 uid（已注销）
+ *  姓名落空串，客户端不显示该行。 */
+export async function activeViewersWithNames(streamerUid: number): Promise<LiveViewerRow[]> {
+  const rows = activeViewerSessions(streamerUid);
+  if (!rows.length) return [];
+  const now = Date.now();
+  const missing = rows
+    .map((r) => r.uid)
+    .filter((uid) => {
+      const c = viewerNameCache.get(uid);
+      return !c || now - c.at > VIEWER_NAME_TTL_MS;
+    });
+  if (missing.length) {
+    const users = await prisma.user.findMany({
+      where: { id: { in: missing.map((uid) => BigInt(uid)) } },
+      select: { id: true, chineseName: true },
+    });
+    const got = new Map(users.map((u) => [Number(u.id), u.chineseName]));
+    for (const uid of missing) {
+      const name = got.get(uid);
+      /* 查不到也落缓存（空名）：避免已注销 uid 每 3s 重复打库 */
+      viewerNameCache.set(uid, { name: typeof name === "string" ? name : "", at: now });
+    }
+    /* 缓存清理：超过 2000 条时清掉过期项，防长期运行膨胀 */
+    if (viewerNameCache.size > 2000) {
+      for (const [k, v] of viewerNameCache) if (now - v.at > VIEWER_NAME_TTL_MS) viewerNameCache.delete(k);
+    }
+  }
+  return rows.map((r) => ({ uid: r.uid, name: viewerNameCache.get(r.uid)?.name ?? "" }));
+}
+
 /** 与权威 isSafeGameId 同口径：<slot>-<uuid> / <region>-<slot>-<uuid> */
 function isSafeGameId(id: unknown): id is string {
   return typeof id === "string" && id.length >= 8 && id.length <= 80

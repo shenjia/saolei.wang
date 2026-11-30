@@ -8,7 +8,7 @@
 
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { heartbeat, viewerCount } from "@/lib/live-rep";
+import { heartbeat, activeViewersWithNames, viewerCount } from "@/lib/live-rep";
 import { LEVELS, type VideoLevel } from "@/lib/config";
 import { liveUnder16Of } from "@/lib/live-age";
 
@@ -54,7 +54,12 @@ export async function POST(req: Request) {
   const result = await heartbeat(session.uid, body.gameId, level, final, allow, compId, compEnd);
   if (!result.ok) return NextResponse.json({ error: result.error || "心跳失败" }, { status: 400 });
   /* 观众数（2026-11-27 14:12 张老师需求）：练习页「自定义」tab 变「x人旁观」
-     ——非 0 时客户端换文案（live=true 且 allow 才有意义；关旁观/离线恒 0） */
+      ——非 0 时客户端换文案（live=true 且 allow 才有意义；关旁观/离线恒 0） */
   const viewers = allow ? viewerCount(session.uid) : 0;
-  return NextResponse.json({ ok: true, sealed: result.sealed?.length ?? 0, viewers });
+  /* 观众名单（2026-11-30 张老师需求「有人新加入旁观时浮现 xx来了」）：响应并列带
+     viewerList（uid+姓名），练习页对比上一轮名单取差集＝新加入者。
+     ⚠️ viewers 数字字段**原样保留**——旧 bundle 的客户端读 `typeof j.viewers ===
+     "number"`，改类型会让未刷新页面的徽标静默失效；新字段并列下发，旧客户端忽略 */
+  const viewerList = allow ? await activeViewersWithNames(session.uid) : [];
+  return NextResponse.json({ ok: true, sealed: result.sealed?.length ?? 0, viewers, viewerList });
 }

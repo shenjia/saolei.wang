@@ -19769,6 +19769,60 @@ body .live_notify .live_notify_hint .live_notify_mute:hover {
 #online_play .live_viewers_badge[hidden] {
   display: none;
 }
+/* 「xx来了」旁观者加入提示（2026-11-30 张老师需求）：徽标**上方**浮现的深灰小字
+   行堆（OnlinePlay paintLiveArrivals 命令式渲染，宿主 .live_arrivals 挂徽标内）。
+   · 宿主 absolute 贴徽标顶缘上方 8px、右缘对齐徽标右缘（最新一行贴徽标最近，
+     向上堆叠）；行间 4px；pointer-events:none 不挡徽标 hover 与名单气泡。
+   · 透明度阶梯由 JS 内联写 opacity（最新 100% / 50% / 25%，09:01 张老师二定），CSS 不碰 opacity——
+     行的「入场滑入」只动 transform，「渐隐」才过渡 opacity（600ms，JS 控时长）。
+   · 姓名亮灰 #b1b1a4（站内亮灰）、「来了」深灰 #636359（站内深灰，与 .owb 同色阶）。
+   · 行右对齐：徽标在页面右下角，文字向左展开、右缘恒齐徽标——视觉上「贴着」徽标。
+   ⚠️ 字号必须显式写（.op_root 后代有更高特异性的统一字体规则切断继承，同
+   .live_viewers_foot 注）。 */
+#online_play .live_arrivals {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  z-index: 6;
+  pointer-events: none;
+  white-space: nowrap;
+}
+#online_play .live_arrivals[hidden] {
+  display: none;
+}
+#online_play .live_arrival_row {
+  display: block;
+  color: #636359;
+  font: 12px/18px Arial, Helvetica, sans-serif;
+  letter-spacing: normal;
+  text-shadow: none;
+  /* 透明度阶梯（被新行顶上去 100%→75%→50%）平滑过渡；入场滑入走下方 animation */
+  transition: opacity 240ms ease-out, transform 240ms ease-out;
+  transform: translateY(0);
+}
+#online_play .live_arrival_row.live_arrival_new {
+  animation: live_arrival_in 240ms ease-out;
+}
+@keyframes live_arrival_in {
+  from { transform: translateY(8px); }
+  to { transform: translateY(0); }
+}
+#online_play .live_arrival_row.live_arrival_fading {
+  opacity: 0 !important;
+  /* 淡出期间脱离排布（JS 到点已把它从名单摘掉，不计入 3 行名额；top 由 JS 按
+     当前位置写入，right:0 维持右对齐）——不让它占位把新行顶到第 4 行位置；
+     原地淡出，600ms 后 JS remove */
+  position: absolute;
+  right: 0;
+  transition: opacity 600ms ease-out, transform 240ms ease-out;
+}
+#online_play .live_arrival_name {
+  color: #b1b1a4;
+}
 #online_play .live_viewers_badge::before {
   content: "";
   flex: 0 0 auto;
