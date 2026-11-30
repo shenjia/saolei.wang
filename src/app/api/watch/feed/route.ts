@@ -8,7 +8,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { isBlocked } from "@/lib/follow";
 import { recordClick } from "@/lib/star";
-import { currentSessionReps, isLiveNow, repUrl, sealIfStale, feedViewerTouch, viewerCount, getState, type LiveRepMeta } from "@/lib/live-rep";
+import { currentSessionReps, isLiveNow, repUrl, sealIfStale, feedViewerTouch, viewerCount, activeViewersWithNames, getState, type LiveRepMeta } from "@/lib/live-rep";
 
 /** 上线闸口（2026-11-27 张老师确认上线）：默认全站开启；
  *  紧急关闭只需在服务器 .env 设 LIVE_ENABLED=0（无需重新构建）。
@@ -122,5 +122,11 @@ export async function GET(req: Request) {
   const curLevel = live && stNow ? stNow.level : null;
   /* 旁观数（2026-11-27 14:18 张老师需求：观看页标题行「x人正在旁观」）——
      观众拉 feed 的同时返回当前旁观人数（含自己） */
-  return NextResponse.json({ ok: true, uid, live, viewers: viewerCount(uid), progress, curGameId, comp, rep, skipped, lastLevel, curLevel });
+  /* 观众名单（2026-11-30 张老师定旁观页复用练习页徽标「有新人来时显示 XXX来了」）：
+     与心跳响应同口径并列下发 viewerList（uid+姓名），观众端对比上一轮取差集＝新加入者。
+     ⚠️ viewers 数字字段**原样保留**——旧 bundle 客户端读 `typeof j.viewers === "number"`；
+     新字段并列，旧客户端忽略。被旁观玩家本人拉 feed 不算观众（上方 touch 已排除），
+     viewerList 天然不含本人 */
+  const viewerList = uid !== session.uid ? await activeViewersWithNames(uid) : [];
+  return NextResponse.json({ ok: true, uid, live, viewers: viewerCount(uid), viewerList, progress, curGameId, comp, rep, skipped, lastLevel, curLevel });
 }

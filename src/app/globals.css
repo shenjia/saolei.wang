@@ -20103,6 +20103,35 @@ html.op-fakefs #online_play .op_root .live_viewers_badge:not(.live_watchers_badg
   position: fixed;
 }
 
+/* ---- 旁观页「N人正在旁观」徽标复用练习页组件（2026-11-30 张老师定「移到主板块右侧，
+   和练习页显示的方式一致，hover 显示在线列表、有新人来显示『XXX来了』，全屏时移到右下角」）----
+   练习页的标题行静态徽标规则（上方 .live_watchers_badge）退役：徽标改由 core 共享组件
+   LiveViewersBadge 渲染，挂 .op_root 直下（与练习页徽标同一宿主层）。非全屏由组件
+   useLayoutEffect 按练习页 syncLiveBadge ① 档公式写内联 left/top（板块外右侧 10px、
+   底边对齐板块外底缘；右侧放不下回 ② 板块下方右侧 / ③ 板块内右下）——本块只负责：
+   · 流内态基础外观：沿用基础 .live_viewers_badge 规则（absolute/描边/绿点/亮灰文字），
+     不走 .live_watchers_badge 的 static 覆盖——徽标要可 hover，pointer-events 必须开
+   · 全屏三形态：fixed 贴屏幕右下角（上方 :not(.live_watchers_badge) 规则已覆盖本组件——
+     组件不带 .live_watchers_badge 类；.lvb_fs 仅作语义标记，不另写定位）
+   · 「已观看x分钟，活跃值+N」配色：x 亮灰 #b1b1a4（张老师定「X用亮灰」）、N 绿 #a6e22e
+     （张老师定「+N用绿色」，与练习页「活跃+N」.actv 同色） */
+.live_watch.op_root > .live_viewers_badge.lvb {
+  width: max-content;
+  z-index: 6; /* 压过终局/数据面板（z=5）——面板浮在板块右下，徽标在其上方板块外 */
+}
+.live_watch.op_root > .live_viewers_badge.lvb .lvb_x {
+  color: #b1b1a4;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+  margin: 0 0.3em;
+}
+.live_watch.op_root > .live_viewers_badge.lvb .lvb_n {
+  color: #a6e22e;
+  font-weight: bold;
+  font-variant-numeric: tabular-nums;
+  margin-left: 0.3em;
+}
+
 /* ---- 练习页「有N人正在和你一起练习」（2026-11-29 张老师需求）----
    主板块**外部下方居中**一行深灰小字（#page 直子层、.box 之后，OnlineWatchBar 组件；
    20:22 张老师截图改位，原在板块上方左对齐）：

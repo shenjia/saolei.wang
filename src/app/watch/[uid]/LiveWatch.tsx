@@ -34,6 +34,7 @@ import { Board } from "@/components/Board";
 import { FlopSprites } from "@/components/FlopSprites";
 import { DefaultAvatar } from "@/components/DefaultAvatar";
 import { RankBadge } from "@/components/RankBadge";
+import { LiveViewersBadge, type LiveViewerName } from "@/core/src/components/LiveViewersBadge";
 import { VideoAnalysisRadar } from "@/components/VideoAnalysis";
 import {
   parseReplayData,
@@ -300,6 +301,17 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   const onFollowed = useCallback(() => setFollowing(true), []);
   /* 旁观数（2026-11-27 14:18 张老师需求）：红点后「x人正在旁观」 */
   const [viewerCount, setViewerCount] = useState(0);
+  /* 旁观众名单（2026-11-30 张老师定旁观页复用练习页徽标）：feed 每轮并列带回
+     viewerList（uid+姓名），喂给 LiveViewersBadge 做「xx来了」差集——与练习页心跳
+     响应同口径（首轮不弹；只有「上一轮已知 → 本轮新增」才算加入） */
+  const [viewerList, setViewerList] = useState<LiveViewerName[] | null>(null);
+  /* 已观看分钟数 / 本次会话活跃值（2026-11-30 张老师需求「观看满一分钟后，在原来显示
+     在线观看人数的地方显示『已观看x分钟，活跃值+N』」）：x＝本页本次观看累计满
+     分钟数（前台可见且有焦点的播放时长）；N＝**已上报**的分钟数（走 /api/track/live-watch
+     真实落库口径——别的标签页已记/自己看自己不计的不计，显示值＝真实活跃值，不虚报）。
+     两者由活跃值采集 effect 维护；<1 分钟时徽标位仍显示「N人正在旁观」 */
+  const [watchedMin, setWatchedMin] = useState(0);
+  const [actGained, setActGained] = useState(0);
   /* 玩家当前局完成百分比（2026-11-27 19:21 张老师定）：已开安全格占比，
      feed 练习中带回——「对局中」气泡/按钮显示；停止/离线为 null */
   const [progress, setProgress] = useState<number | null>(null);
@@ -608,7 +620,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           return;
         }
         const j = await r.json() as {
-          ok: boolean; live: boolean; viewers?: number; progress?: number | null;
+          ok: boolean; live: boolean; viewers?: number; viewerList?: unknown; progress?: number | null;
           curGameId?: string | null;
           comp?: { id: number; name: string; end?: number } | null;
           rep?: FeedRep | null; skipped?: string[]; lastLevel?: VideoLevel | null;
@@ -628,6 +640,8 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         /* 旁观数（2026-11-27 14:18 张老师需求）：标题行「x人正在旁观」
            （数字亮灰、文字深灰）；feed 响应带回 */
         setViewerCount(typeof j.viewers === "number" ? j.viewers : 0);
+        /* 旁观众名单（2026-11-30）：「xx来了」差集用；非数组＝本轮无数据（不动首轮记忆） */
+        setViewerList(Array.isArray(j.viewerList) ? j.viewerList : null);
         /* 当前局完成百分比（19:21 张老师定）：练习中显示在气泡/按钮 */
         setProgress(typeof j.progress === "number" ? j.progress : null);
         /* 玩家当前局 gameId（22:29 张老师定）：判「等待玩家开始」vs「对局中」 */
@@ -978,11 +992,18 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     let lastTs = 0; // 上次 tick 时间戳
     const flushMinute = (minute: number) => {
       if (minute <= 0 || accMs < 45_000) return;
+      /* 已观看分钟数（「已观看x分钟，活跃值+N」的 x）：本分钟前台看满即计——
+         不管下面去重闸是否放行，观众确实看满了这一分钟 */
+      setWatchedMin((m) => m + 1);
       if (readSeen().includes(minute)) return; // ① 别的标签页已记
       markSeen(minute);
       const payload = JSON.stringify({ minute, host: uid });
       try {
         navigator.sendBeacon("/api/track/live-watch", new Blob([payload], { type: "application/json" }));
+        /* 活跃值 N（2026-11-30 张老师定「N=已上报分钟数」）：过了客户端去重闸并真实
+           发出上报的分钟数——与落库口径一致（别页已记/自己看自己不计），不虚报。
+           sendBeacon 无回执，服务端 ±10 分钟时钟偏移拒绝属极端边角，忽略 */
+        setActGained((n) => n + 1);
       } catch { /* 统计埋点尽力而为 */ }
     };
     /* 前台判定（与「正在练习」通知三件统一口径）：visible && document.hasFocus()。
@@ -1582,16 +1603,8 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
             /* 练习级别（22:15 张老师定带级别；22:27 定文案「正在练习X级」）：hostLevel 离线 null——
                此分支只在观看态渲染，但保险起见 null 退回不带级别的「正在练习」 */
             : <span className="live_host_playing">{hostLevel ? `正在练习${LEVEL_NAMES[hostLevel]}` : "正在练习"}</span>}
-          {/* 「x人正在旁观」徽标（2026-11-27 23:38 张老师定：从主板块右下角挪回
-              标题行——旁观页的结算面板浮在主板块右下，徽标放那里会被面板盖住；
-              标题行在版面流内、面板盖不到）。紧跟「正在练习 / 正在参加 XXX」之后，
-              外观沿用 .live_viewers_badge 圆角矩形同款；viewers=0 隐藏（观众打开
-              页面即计入 ≥1 常显） */}
-          {viewerCount > 0 && (
-            <span className="live_viewers_badge live_watchers_badge">
-              {viewerCount}人正在旁观
-            </span>
-          )}
+          {/* 「x人正在旁观」徽标已移出标题行（2026-11-30 张老师定「移到主板块右侧，和练习页
+              显示的方式一致」）：现由 .op_root 直下的 LiveViewersBadge 承担，见文件末尾挂载处 */}
         </div>
         <div className="gicons">
           <button className="gicon" id="btn_settings" type="button" onClick={() => setSettingsOpen((v) => !v)}
@@ -1740,6 +1753,24 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         {/* 底部状态行（「画面同步中…」等）已撤（2026-11-27 15:15 张老师定：
             该文案位置去掉——观看页底部不再显示状态字；连接异常静默重试） */}
       </div>
+      {/* 「N人正在旁观」徽标（2026-11-30 张老师定「移到主板块右侧，和练习页显示的方式
+          一致，hover 显示在线列表、有新人来显示『XXX来了』，全屏时移到右下角；直接复用
+          练习页的组件」）：core 共享组件 LiveViewersBadge，挂 .op_root 直下（与练习页
+          徽标同一宿主层）——absolute 定位祖先＝.op_root，与练习页 syncLiveBadge 同坐标系；
+          原生全屏只渲染全屏元素（rootRef）子树，挂这里全屏态照样可见。
+          非全屏＝贴主板块右外侧、底边与板块外底缘对齐（组件内按练习页 ① 档公式定位，
+          右侧放不下回 ②/③ 档）；全屏三形态＝fixed 贴屏幕右下角。
+          观看满 1 分钟后（张老师同日需求）徽标位换成「已观看x分钟，活跃值+N」——
+          x 亮灰、N 绿（与练习页「活跃+N」同配色）；hover 名单/「xx来了」照常 */}
+      <LiveViewersBadge
+        className="lvb"
+        count={viewerCount}
+        viewerList={viewerList}
+        watchUid={uid}
+        fullscreen={webFs || fsNative}
+        watchedMin={watchedMin}
+        actGained={actGained}
+      />
       {/* 关注引导（2026-11-29 张老师需求）：看完三局且未关注 → 下一局起播时弹
           「是否关注XXX？」；「以后再说」24h 内不再弹。nextGameStarted＝playing
           （第 3 局看完后的下一次起播即满足；前 3 局 endedCount<3 闸住不弹） */}

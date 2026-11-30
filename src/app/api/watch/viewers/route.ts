@@ -1,9 +1,13 @@
 // 玩家查看当前旁观者名单（2026-11-28 张老师需求）：练习页「N人正在旁观」
-// hover 气泡使用。只允许读取自己的名单，不接受 uid 参数，避免旁路探测他人在看谁。
+// hover 气泡使用。缺省只允许读取自己的名单，避免旁路探测他人在看谁。
+// 2026-11-30 张老师定旁观页复用徽标：新增可选 ?uid=<被旁观玩家>——观众看「还有谁
+// 也在看这位玩家」。闸门与 feed/rep 一致：登录 + 未被该玩家拉黑；与 feed 同一份
+// activeViewerSessions 判活口径（名单与徽标人数天然一致）。
 // 上线开关与其他 /api/watch/* 一致：服务器 .env 设 LIVE_ENABLED=0 即关闭。
 
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import { isBlocked } from "@/lib/follow";
 import { prisma } from "@/lib/db";
 import { activeViewerSessions } from "@/lib/live-rep";
 import { dualTitles } from "@/lib/title-system";
@@ -11,14 +15,23 @@ import { TITLES, TITLE_COLORS } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
   if (process.env.LIVE_ENABLED === "0") {
     return NextResponse.json({ error: "Not Found" }, { status: 404 });
   }
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "请先登录" }, { status: 401 });
 
-  const active = activeViewerSessions(session.uid);
+  /* 目标玩家（2026-11-30）：缺省＝自己（练习页原口径不变）；带 uid＝旁观页看别人的名单，
+   * 必须未被对方拉黑（与 feed 路由同闸） */
+  const raw = new URL(req.url).searchParams.get("uid");
+  const target = raw === null ? session.uid : Number(raw);
+  if (!Number.isInteger(target) || target <= 0) return NextResponse.json({ error: "玩家非法" }, { status: 400 });
+  if (target !== session.uid && await isBlocked(target, session.uid)) {
+    return NextResponse.json({ error: "由于该玩家的隐私设置，你无法旁观" }, { status: 403 });
+  }
+
+  const active = activeViewerSessions(target);
   if (!active.length) return NextResponse.json({ ok: true, viewers: [] });
   const firstAtMap = new Map(active.map((a) => [a.uid, a.firstAt]));
   const bigIds = active.map((a) => BigInt(a.uid));
