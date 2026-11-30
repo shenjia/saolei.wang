@@ -1,9 +1,9 @@
 // 全局快捷搜索 API（2026-11-30 张老师需求）：任意页面按 / 弹出遮罩居中搜索框，
 // 可搜玩家、录像、帖子、比赛。前端 GlobalSearch.tsx 防抖 250ms 调用本接口。
 // 口径：
-// · 输入汉字：同时匹配 玩家（复用排行搜索 searchUsers）/ 帖子标题 / 比赛名
+// · 输入汉字：同时匹配 玩家（复用排行搜索 searchUsers）/ 帖子标题 / 比赛名 / 术语
 // · 输入纯数字：同时匹配 用户ID + 录像ID，匹配用户的搜索结果永远在前
-//   （响应顺序固定 玩家→录像→帖子→比赛，前端按序渲染类型徽标）
+//   （响应顺序固定 玩家→术语→录像→比赛→帖子（2026-11-30 张老师定），前端按序渲染类型徽标）
 // · 每条结果带作者身份（中文名/英文名/性别/称号对）供前端渲染：
 //   玩家=当前军衔（user_scores.exp_time 实时评定）；录像/帖子=行内 exp_time/ranked
 //   快照评定（2026-10-17 快照制；录像另按 promotedExpTime 与本盘高级成绩取优，
@@ -184,6 +184,20 @@ export async function GET(req: Request) {
         sex: p.sex,
         title: playerTitle(pExp.get(p.id) ?? 0, p.sex, kingTh),
       })),
+      // 排序优先级：玩家 > 术语 > 录像 > 比赛 > 帖子（2026-11-30 张老师定；
+      // 录像仅在纯数字分支出现，汉字分支实际顺序为 玩家→术语→比赛→帖子）
+      ...termPage.map((t) => ({
+        type: "term",
+        name: t.name,
+        def: t.def,
+      })),
+      ...tourPage.map((t) => ({
+        type: "tour",
+        id: Number(t.id),
+        name: t.name,
+        start: Number(t.startTime),
+        end: Number(t.endTime),
+      })),
       ...postPage.map((p) => {
         const a = authors.get(Number(p.user));
         return {
@@ -203,18 +217,6 @@ export async function GET(req: Request) {
           ),
         };
       }),
-      ...tourPage.map((t) => ({
-        type: "tour",
-        id: Number(t.id),
-        name: t.name,
-        start: Number(t.startTime),
-        end: Number(t.endTime),
-      })),
-      ...termPage.map((t) => ({
-        type: "term",
-        name: t.name,
-        def: t.def,
-      })),
     ],
   });
 }

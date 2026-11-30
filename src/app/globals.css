@@ -21236,8 +21236,9 @@ body #header .nav li .gs_nav_host:hover > .nav_bubble {
   }
 }
 
-/* ---------- 搜索浮窗术语行（2026-11-30 张老师需求）：名称+定义两行，
-   定义默认单行省略号；点击/Enter 后 .gs_term_open 清空其他项并展开全文 ---------- */
+/* ---------- 搜索浮窗术语行（2026-11-30 张老师需求）：名称+定义同行，
+   定义占剩余宽度默认单行省略号；点击/Enter 后 .gs_term_open 清空其他项、
+   定义列内换行展开全文 ---------- */
 .gs_b_term {
   color: #ae81ff; /* Monokai 紫——第五种类型色（玩家蓝/录像绿/帖子黄/比赛粉） */
   border-color: rgba(174, 129, 255, 0.45);
@@ -21246,10 +21247,16 @@ body #header .nav li .gs_nav_host:hover > .nav_bubble {
   flex: 1;
   min-width: 0;
   display: flex;
-  flex-direction: column;
-  gap: 2px;
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
+}
+.gs_term_body .gsearch_main {
+  flex: none; /* 术语名不参与收缩，省略号只出现在定义上 */
 }
 .gs_def {
+  flex: 1;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
