@@ -31,7 +31,8 @@ export default async function AdminStatsPage() {
   ]);
   const practiceLevels = await getPracticeLevelCounts();
   const { expTime, expB3bvs, intTime, begTime } = curves;
-  const { hourly, weekday, areas, sex, levels, nf, boards, softwares } = distributions;
+  // 2026-12-01：性别/级别/NF 三卡迁往仪表盘，此页不再解构 sex/levels/nf
+  const { hourly, weekday, areas, boards, softwares } = distributions;
 
   const auditors = await usersByIds(workload.map((w) => w.user));
   const recordUsers = await usersByIds(records.flatMap((r) => [r.timeUser, r.b3bvsUser]).filter(Boolean));
@@ -191,30 +192,20 @@ export default async function AdminStatsPage() {
         </AdminCard>
       </div>
 
-      {/* ---------- 分布 ---------- */}
+      {/* ---------- 分布（2026-12-01 张老师定：性别/录像级别/标雷NF 三卡迁往仪表盘，
+              此页只剩练习级别/地图难度/地区/软件，两行 c2 重排） ---------- */}
       <div className="admin_grid c2">
-        <AdminCard title="性别分布">
-          <Donut items={sex} centerLabel="玩家人数" />
-        </AdminCard>
-        <AdminCard title="录像级别分布">
-          <Donut items={levels} centerLabel="录像总数" />
-        </AdminCard>
-      </div>
-      <div className="admin_grid c2">
-        <AdminCard title="标雷 / 无标（NF）比例">
-          <Donut items={nf} centerLabel="录像总数" />
-        </AdminCard>
         <AdminCard
           title="练习级别分布"
           more="自 2026-10-27 15:11 级别起记起聚合；分母=已记级别的盘数"
         >
           <Donut items={practiceLevels.items} centerLabel={`已记 ${practiceLevels.total.toLocaleString("zh-CN")} 盘`} mergeSmall={false} />
         </AdminCard>
-      </div>
-      <div className="admin_grid c2">
         <AdminCard title="地图难度分布（3BV 分档）">
           <BarList items={boards} color="linear-gradient(90deg,#7a5c1f,#e6db74)" />
         </AdminCard>
+      </div>
+      <div className="admin_grid c2">
         <AdminCard title="地区分布 Top 12">
           <BarList items={areas} />
         </AdminCard>

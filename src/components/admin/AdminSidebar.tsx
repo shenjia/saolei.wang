@@ -30,7 +30,7 @@ const GROUPS: { title: string | null; items: NavItem[] }[] = [
       { href: "/admin", label: "仪表盘", icon: "📊" },
       // 2026-11-16 张老师要求：收支管理上移至数据分析前面
       { href: "/admin/donate", label: "收支管理", icon: "💰" },
-      { href: "/admin/stats", label: "数据分析", icon: "📈" },
+      // 2026-12-01 张老师定：「数据分析」移出导航（分布卡已迁仪表盘；/admin/stats 页面保留，直达 URL 仍可用）
       { href: "/admin/practice", label: "练习数据", icon: "🎮" },
       // 2026-11-11 张老师定：VS 板块对决统计（/vs/:id 落库 vs_duel）
       { href: "/admin/vs", label: "胜负统计", icon: "⚔️" },

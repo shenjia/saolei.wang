@@ -113,6 +113,9 @@ export interface TrafficOverview {
   // 不再走 page_view 埋点口径（本聚合是对「访问」的统计，对决是业务事件）
   /** 高流失页（会话末页占该页 PV 比；录像详情页看完即走正常，排除；三档） */
   exits: { today: ExitPage[]; d7: ExitPage[]; d30: ExitPage[] };
+  /** 高粘性页（2026-12-01 张老师定）：近 7 天用户平均停留时长最多的页面 Top10——
+   *  分母=有 dwell 回写的 PV（真人 dwell 覆盖率 ~96%），covered<5 的小样本不入榜 */
+  sticky: { path: string; pv: number; avgMs: number; covered: number }[];
   /** 热门录像页（/video/:id 三档 Top 10，带玩家名/级别） */
   topVideos: { today: TrafficHit[]; d7: TrafficHit[]; d30: TrafficHit[] };
 }
@@ -219,6 +222,8 @@ async function aggregate(): Promise<TrafficOverview> {
   const videoPvD30 = new Map<string, { pv: number; uv: Set<string> }>();
   // 访问页 Top（近 7 天，按去参数裸 URI + /video/:id 归类聚合）
   const pageTopD7 = new Map<string, { pv: number; uv: Set<string> }>();
+  // 高粘性页（近 7 天）：按裸 URI 聚合 dwell 总量与有 dwell 样本数（均值口径）
+  const stickyD7 = new Map<string, { pv: number; dwell: number; covered: number }>();
   // 活跃玩家（登录态访问用户）：分日去重 + 各档期去重
   const activeMap = new Map<number, Set<string>>();
   const todayActive = new Set<string>();
@@ -371,6 +376,17 @@ async function aggregate(): Promise<TrafficOverview> {
       }
       pg.pv += 1;
       pg.uv.add(r.visitorId);
+      // 高粘性页：同窗口累计 dwell（有回写才算样本，dwellMs=null 是还没离开的行）
+      let st = stickyD7.get(np);
+      if (!st) {
+        st = { pv: 0, dwell: 0, covered: 0 };
+        stickyD7.set(np, st);
+      }
+      st.pv += 1;
+      if (r.dwellMs !== null) {
+        st.dwell += r.dwellMs;
+        st.covered += 1;
+      }
     }
 
     const m = r.path.match(VIDEO_RE);
@@ -586,6 +602,13 @@ async function aggregate(): Promise<TrafficOverview> {
       .map(([uaClass, pv]) => ({ uaClass, pv }))
       .sort((a, b) => b.pv - a.pv),
     exits: { today: exitPagesFor(today0), d7: exitPagesFor(d7), d30: exitPagesFor(d30) },
+    // 高粘性页：平均停留 = dwell 总量 / 有 dwell 样本数；covered<5 的小样本不入榜
+    //（一两个人长时间挂机会霸榜，与高流失页 pv≥5 同思路）
+    sticky: [...stickyD7.entries()]
+      .filter(([, a]) => a.covered >= 5)
+      .map(([path, a]) => ({ path, pv: a.pv, avgMs: Math.round(a.dwell / a.covered), covered: a.covered }))
+      .sort((a, b) => b.avgMs - a.avgMs)
+      .slice(0, 10),
     topVideos: { today: topToday, d7: topD7, d30: topD30 },
     active: {
       today: todayActive.size,
@@ -613,7 +636,7 @@ async function aggregate(): Promise<TrafficOverview> {
 /** 缓存版（铁律：热点统计挂 unstable_cache；改聚合逻辑必须升 key 版本号） */
 export const getTrafficOverview = unstable_cache(
   aggregate,
-  ["admin-traffic", "v17"],
+  ["admin-traffic", "v18"],
   { revalidate: 300 }
 );
 

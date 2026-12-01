@@ -9,7 +9,9 @@
 // foot 同比下方追加「总计N分钟 / 平均N分钟」两行时长口径（user_live_watch_minute 分钟桶，
 // 2026-11-30 张老师定：16:39 曾改主值为时长，16:45 回退——主值仍局数，时长只在 foot 显示，不用小时）；
 // 2026-12-01 张老师定：「今日胜负」右侧加「今日搜索」卡「X次 / Y人搜索」——search_log 口径，
-// 点击进 /admin/search 搜索数据页
+// 点击进 /admin/search 搜索数据页；同日定：数据分析页「性别分布」迁入（称号体系偏好右侧）、
+// 「录像级别分布」「标雷/NF 比例」迁入与「录像软件分布」同行；流量统计改三卡并排，
+// 「高流失页」自页底迁至「访问页 Top」下方、左侧新增「高粘性页」（近 7 天平均停留 Top10）
 // 一屏掌握：规模指标（KPI）→ 30 天趋势 → 流量统计 → 待办与分布 → 最新动态。
 
 import Link from "next/link";
@@ -17,7 +19,7 @@ import { PlayerTip } from "@/components/Cells";
 import { TREND_METRICS } from "@/lib/admin/stats";
 import { getTrafficOverview, getApiUsage, DEVICE_NAMES, REFERRER_NAMES, type ExitPage } from "@/lib/admin/traffic";
 import { practiceCusClean } from "@/lib/admin/practice";
-import { getDashboardDistributionsSoftwares, getCachedAnomalies, getCachedOverview, getCachedTrend30, getCachedIpGroupSummary } from "@/lib/admin/cache";
+import { getDashboardDistributionsSoftwares, getCachedAnomalies, getCachedOverview, getCachedTrend30, getCachedIpGroupSummary, getStatsDistributions } from "@/lib/admin/cache";
 import { getPendingOverview } from "@/lib/admin/stats";
 import { getVsDuelsOverview } from "@/lib/admin/vsstats";
 import { getSearchOverview } from "@/lib/admin/searchstats";
@@ -58,11 +60,13 @@ export default async function AdminDashboard() {
     getSearchOverview(),
   ]);
   const ov = { ...core, ...pending };
-  const [anomalies, latestUsers, latestVideos, ipSummary] = await Promise.all([
+  const [anomalies, latestUsers, latestVideos, ipSummary, statsDist] = await Promise.all([
     getCachedAnomalies(),
     getLatestUsers(8),
     getLatestVideosBrief(8),
     getCachedIpGroupSummary(),
+    // 性别/录像级别/标雷NF 分布（2026-12-01 张老师定：自数据分析页迁入仪表盘；缓存聚合）
+    getStatsDistributions(),
   ]);
   const { softwares, titlePrefs } = dist;
 
@@ -390,8 +394,10 @@ export default async function AdminDashboard() {
         </AdminCard>
       </div>
 
-      {/* ---------- 流量统计（2026-10-16）：来源 / 落地页 / 设备 / 热门录像 ---------- */}
-      <div className="admin_grid c2">
+      {/* ---------- 流量统计（2026-10-16）：来源 / 落地页 / 访问页（2026-12-01 张老师定：
+              改三卡并排一行）；下一行「高粘性页 | 高流失页」并行（高流失页自页底迁入，
+              位置=访问页 Top 下方；高粘性页=近 7 天平均停留最长页面 Top10） ---------- */}
+      <div className="admin_grid pies3">
         <AdminCard title="入口来源" more="近 30 天 · 会话入口的 referrer">
           <BarList
             items={traffic.referrers.map((r) => ({
@@ -424,7 +430,80 @@ export default async function AdminDashboard() {
         </AdminCard>
       </div>
 
-      {/* ---------- 三个分布环形图并一行（2026-10-21 张老师定：设备/称号/软件；热门录像页板块下线） ---------- */}
+      {/* ---------- 高粘性页 | 高流失页（2026-12-01 张老师定并行；高流失页自页底迁入） ---------- */}
+      <div className="admin_grid c2">
+        {/* 高粘性页（2026-12-01 张老师定）：近 7 天用户平均停留时长最多的页面 Top10——
+            分母=有 dwell 回写的 PV，covered<5 小样本不入榜（防个别长挂机霸榜） */}
+        <AdminCard title="高粘性页" more="近 7 天 · 用户平均停留最长页面（Top 10）" tight>
+          <div className="admin_scroll">
+            <table className="admin_table">
+              <thead>
+                <tr>
+                  <th>页面</th>
+                  <th className="num">平均停留</th>
+                  <th className="num">PV</th>
+                </tr>
+              </thead>
+              <tbody>
+                {traffic.sticky.length === 0 && (
+                  <tr>
+                    <td colSpan={3} className="gray">
+                      暂无数据（停留埋点积累后出榜）
+                    </td>
+                  </tr>
+                )}
+                {traffic.sticky.map((s) => (
+                  <tr key={s.path}>
+                    <td className="mono" title={s.path}>
+                      {s.path}
+                    </td>
+                    <td className="num strong">{fmtDur(s.avgMs)}</td>
+                    <td className="num">{s.pv.toLocaleString("zh-CN")}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </AdminCard>
+
+        {/* 高流失页（2026-10-16，2026-12-01 迁入本行）：会话末页诊断 */}
+        <AdminCard
+          title="高流失页"
+          more="近 7 天 · 会话末页占比（录像详情页看完即走属正常，未计入；PV ≥ 5 才入榜）"
+          tight
+        >
+          <div className="admin_scroll">
+            <table className="admin_table">
+              <thead>
+                <tr>
+                  <th>页面</th>
+                  <th className="num">PV</th>
+                  <th className="num">退出占比</th>
+                  <th className="num">中位停留</th>
+                  <th className="num">中位滚动</th>
+                  <th>诊断</th>
+                </tr>
+              </thead>
+              <tbody>
+                {traffic.exits.d7.length === 0 && (
+                  <tr>
+                    <td colSpan={6} className="gray">
+                      暂无数据（埋点上线后随访问量积累）
+                    </td>
+                  </tr>
+                )}
+                {traffic.exits.d7.map((e) => (
+                  <ExitRow key={e.path} e={e} />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </AdminCard>
+      </div>
+
+      {/* ---------- 三个分布环形图并一行（2026-10-21 张老师定：设备/称号/软件；
+              2026-12-01 张老师定：数据分析页「性别分布」迁入替换「录像软件分布」位
+              （性别放称号体系偏好右侧），软件分布下沉到下一行与级别/NF 同排） ---------- */}
       <div className="admin_grid pies3">
         <AdminCard title="设备分布" more="近 30 天 · 按 UA 粗分类">
           <Donut
@@ -451,6 +530,20 @@ export default async function AdminDashboard() {
           </div>
         </AdminCard>
 
+        {/* 性别分布（2026-12-01 张老师定：自数据分析页迁入，称号体系偏好右侧） */}
+        <AdminCard title="性别分布">
+          <Donut items={statsDist.sex} centerLabel="玩家人数" />
+        </AdminCard>
+      </div>
+
+      {/* 录像级别 / 标雷NF / 录像软件 同一行（2026-12-01 张老师定：级别与 NF 自数据分析页迁入） */}
+      <div className="admin_grid pies3">
+        <AdminCard title="录像级别分布">
+          <Donut items={statsDist.levels} centerLabel="录像总数" />
+        </AdminCard>
+        <AdminCard title="标雷 / 无标（NF）比例">
+          <Donut items={statsDist.nf} centerLabel="录像总数" />
+        </AdminCard>
         <AdminCard title="录像软件分布" more="近 7 天 · 按录像解析">
           <Donut
             items={softwares.map((s) => ({ ...s, label: s.label || "未记录" }))}
@@ -555,39 +648,7 @@ export default async function AdminDashboard() {
         </AdminCard>
       </div>
 
-      {/* ---------- 高流失页（2026-10-16）：会话末页诊断 ---------- */}
-      <AdminCard
-        title="高流失页"
-        more="近 7 天 · 会话末页占比（录像详情页看完即走属正常，未计入；PV ≥ 5 才入榜）"
-        tight
-      >
-        <div className="admin_scroll">
-          <table className="admin_table">
-            <thead>
-              <tr>
-                <th>页面</th>
-                <th className="num">PV</th>
-                <th className="num">退出占比</th>
-                <th className="num">中位停留</th>
-                <th className="num">中位滚动</th>
-                <th>诊断</th>
-              </tr>
-            </thead>
-            <tbody>
-              {traffic.exits.d7.length === 0 && (
-                <tr>
-                  <td colSpan={6} className="gray">
-                    暂无数据（埋点上线后随访问量积累）
-                  </td>
-                </tr>
-              )}
-              {traffic.exits.d7.map((e) => (
-                <ExitRow key={e.path} e={e} />
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </AdminCard>
+      {/* 高流失页已迁至「访问页 Top」下方与「高粘性页」并行（2026-12-01 张老师定） */}
     </>
   );
 }
