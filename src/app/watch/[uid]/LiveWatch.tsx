@@ -550,7 +550,10 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     if (bound) return measure(bound);
     const gw = gwrapRef.current;
     if (!gw) return 0;
-    const gr = gw.getBoundingClientRect();
+    /* ⚠️ 必须经 screenRect：WebKit 下带 zoom 元素的裸 rect 不含自身缩放
+       （本函数此前用裸 rect，iOS 上横向溢出被系统性低估——移动端「游戏区域
+       超出主板块」封顶收档因此量不出来，2026-12-01 修） */
+    const gr = screenRect(gw);
     const bottomOver = gr.bottom - window.innerHeight - 2;
     let ovX = Math.max(0 - gr.left, gr.right - window.innerWidth);
     const box = gameAreaRef.current?.closest(".box") as HTMLElement | null;
@@ -1258,8 +1261,54 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     /* deps 带 stopped（2026-11-27 18:39 张老师定）：玩家停止→返回后观看树
        整棵重建（gwrap 新元素），zoom/level 未变 effect 不会自己重跑——
        挂 stopped 变化强制重放记忆倍率，游戏区域保持此前比例不回默认 */
-    if (gwrapRef.current) gwrapRef.current.style.zoom = String(zoom);
-  }, [zoom, level, stopped]);
+    const gw = gwrapRef.current;
+    if (!gw) return;
+    gw.style.zoom = String(zoom);
+    /* 非全屏「不超出主板块」收档（2026-12-01 张老师定「移动版进入旁观页，应保证
+       游戏区域不超出主板块边缘；横屏时保持游戏边缘显示（类似初级和中级那样）」）：
+       全屏态边界本就是 root（滚轮 overflowPx 已拦），不动；窗口态先按期望值落位
+       再实量溢出——银框越出主板块 .box 内容内边界或视口底则逐档收到不溢出
+       （resetZoomToBest 收档同款口径）。桌面 fit≥1.71 时本收档是空转（行为零变化）；
+       移动端无滚轮，进页/切级别/旋转/观看树重建全走这里收口 */
+    const nativeFs = document.fullscreenElement === rootRef.current;
+    if (nativeFs || webFsRef.current) return;
+    const bound = boundHost();
+    let z = zoom;
+    let guard = 0;
+    while (overflowPx(bound) > 0 && z > 0.51 && guard++ < 30) {
+      z = Math.max(0.5, +(z - 0.1).toFixed(2));
+      zoomRef.current = z;
+      gw.style.zoom = String(z);
+    }
+    if (z !== zoom) setZoom(z);
+  }, [zoom, level, stopped, boundHost, overflowPx]);
+
+  /* 旋转/缩窗后重收口（2026-12-01 张老师定「横屏时保持游戏边缘显示」）：
+     横竖切换、软键盘/地址栏伸缩后可用域变化，只收不放——超出即逐档收到
+     不溢出（与进场收档同口径）；放大不自动跟，避免打扰手动调过的比例 */
+  useEffect(() => {
+    const reclamp = () => {
+      const gw = gwrapRef.current;
+      if (!gw) return;
+      if (document.fullscreenElement === rootRef.current || webFsRef.current) return;
+      if (overflowPx(boundHost()) <= 0) return;
+      let z = zoomRef.current;
+      let guard = 0;
+      while (overflowPx(boundHost()) > 0 && z > 0.51 && guard++ < 30) {
+        z = Math.max(0.5, +(z - 0.1).toFixed(2));
+        zoomRef.current = z;
+        gw.style.zoom = String(z);
+      }
+      setZoom(z);
+    };
+    const onRe = () => requestAnimationFrame(reclamp);
+    window.addEventListener("resize", onRe);
+    window.addEventListener("orientationchange", onRe);
+    return () => {
+      window.removeEventListener("resize", onRe);
+      window.removeEventListener("orientationchange", onRe);
+    };
+  }, [boundHost, overflowPx]);
 
   /* 终局面板定位（2026-11-27 13:18 报障根修 / 13:26+13:29 定稿）：
      **与练习页复用同一套布局逻辑**（syncReportZoom/sideFit/placeSide 的
