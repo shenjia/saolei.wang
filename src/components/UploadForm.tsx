@@ -203,22 +203,39 @@ function queueCelebrations(
   }
 }
 
-// fetch 不带上传进度，用 XHR 拿 progress 事件驱动 .progress 宽度。
-// 服务端成功/限流响应都带 remaining（每周剩余额度权威值），用于校准本地配额推算
-function uploadOne(
-  file: File,
-  onProgress: (pct: number) => void
-): Promise<{
-  ok: boolean;
-  error?: string;
-  remaining?: number;
-  noRecord?: boolean;
-  firstBv?: number;
-  pbBv?: number;
-  pbPrev?: number;
-  celebrate?: Celebrate | null;
-}> {
-  return new Promise((resolve) => {
+  // fetch 不带上传进度，用 XHR 拿 progress 事件驱动 .progress 宽度。
+  // 服务端成功/限流响应都带 remaining（每周剩余额度权威值），用于校准本地配额推算
+  function uploadOne(
+    file: File,
+    onProgress: (pct: number) => void
+  ): Promise<{
+    ok: boolean;
+    error?: string;
+    remaining?: number;
+    noRecord?: boolean;
+    firstBv?: number;
+    pbBv?: number;
+    pbPrev?: number;
+    celebrate?: Celebrate | null;
+  }> {
+    // 上传前探针：先读 1 字节验证文件仍可读。文件被移动/重命名/删除后 XHR send
+    // 读盘失败只会触发 onerror，无法与真网络故障区分，会被误报成「网络错误」——
+    // 故提前探测，读不到直接给出准确文案（2026-12-01 张老师报）
+    return file
+      .slice(0, 1)
+      .arrayBuffer()
+      .then(
+        () =>
+          new Promise<{
+            ok: boolean;
+            error?: string;
+            remaining?: number;
+            noRecord?: boolean;
+            firstBv?: number;
+            pbBv?: number;
+            pbPrev?: number;
+            celebrate?: Celebrate | null;
+          }>((resolve) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", "/api/video/upload");
     xhr.upload.onprogress = (e) => {
@@ -257,8 +274,16 @@ function uploadOne(
     const form = new FormData();
     form.append("file", file);
     xhr.send(form);
-  });
-}
+          })
+      )
+      .catch(
+        () =>
+          ({
+            ok: false,
+            error: "无法读取文件，文件可能已被移动、重命名或删除，请移除后重新选择",
+          }) as { ok: false; error: string }
+      );
+  }
 
 export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
   const inputRef = useRef<HTMLInputElement>(null);
