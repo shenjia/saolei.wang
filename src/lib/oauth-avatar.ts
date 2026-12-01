@@ -11,9 +11,11 @@
 //   force=true 导入（接口 /api/account/avatar/qq）
 // - 限 2MB、magic bytes 校验（同上传头像口径），GIF/HEIC 等直接放弃
 // - 落盘 /uploads/avatar/{uid}-qq-{ts}.{ext}
-// - AI 初审仅作参考意见（verdict/category/reason 展示在审核队列），**一律落
-//   PENDING 进人工队列**（张老师口径：拉取头像 → 进入审核队列；QQ 头像
-//   大量是动漫/风景图，AI 误放行风险实测存在，不自动生效）
+// - AI 初审分流（2026-12-01 张老师需求，替代旧「一律进人工」口径）：QQ 同步过来的
+//   头像基本都不是真人，**AI 判 nonreal（非真人照片）→ 直接落 REJECTED 驳回**，
+//   理由固定「请上传真人正面照片」，并发站内信告知，不再浪费人工复核；
+//   AI 通过（或拿不准/降级）→ 仍落 PENDING 进人工队列——QQ 头像 AI 误放行风险
+//   实测存在（花卉判 pass），**QQ 来源绝不自动生效**
 // - 全程 try/catch 吞错（头像失败绝不能影响绑定流程），仅 console 留痕
 //
 // source 标记 "qq"：管理后台 AiVerdict 显示「QQ 头像」来源标签。
@@ -23,6 +25,7 @@ import path from "node:path";
 import { prisma } from "@/lib/db";
 import { moderateAvatar } from "@/lib/avatar-moderate";
 import { AVATAR_REVIEW_STATUS, isUploadedAvatar } from "@/lib/avatar";
+import { sendSystemMessage } from "@/lib/message";
 import { generateAvatarSizes } from "@/lib/small-avatar-gen";
 
 const MAX_SIZE = 2 * 1024 * 1024;
@@ -61,8 +64,8 @@ export function hasOwnAvatarPhoto(avatar: string): boolean {
   return isUploadedAvatar(avatar) || avatar === "1";
 }
 
-/** importQqAvatar 的结果：进队列 / 按口径跳过 / 拉取或写库失败 */
-export type QqAvatarImportResult = "queued" | "skipped" | "failed";
+/** importQqAvatar 的结果：进队列 / AI 直接驳回 / 按口径跳过 / 拉取或写库失败 */
+export type QqAvatarImportResult = "queued" | "rejected" | "skipped" | "failed";
 
 /**
  * QQ 绑定成功后拉取授权头像并送审。任何失败都只打日志，不抛出。
@@ -150,8 +153,9 @@ export async function importQqAvatar(
       }
     };
 
-    // 4. AI 初审仅作参考（不自动放行）：QQ 头像大量是动漫/风景/文字图，
-    //    实测模型对非人脸图有误放行（花卉判 pass），一律转人工定夺
+    // 4. AI 初审分流：QQ 头像 AI 判非真人 → 直接驳回不进人工队列（2026-12-01 张老师
+    //    需求：QQ 同步过来的头像基本都不是真人，这类没有人工复核价值）；
+    //    其余（AI 通过/拿不准/降级）→ 落 PENDING 进人工队列定夺，QQ 来源绝不自动生效
     const ai = await moderateAvatar(buf, MIME_BY_EXT[ext]);
     const reason = `QQ 授权头像，${ai.reason}`;
 
@@ -159,6 +163,30 @@ export async function importQqAvatar(
     await prisma.avatarReview.deleteMany({
       where: { user: BigInt(uid), status: AVATAR_REVIEW_STATUS.PENDING },
     });
+
+    if (ai.source === "ai" && ai.category === "nonreal") {
+      await prisma.avatarReview.create({
+        data: {
+          user: BigInt(uid),
+          filepath: relPath,
+          status: AVATAR_REVIEW_STATUS.REJECTED,
+          verdict: ai.verdict,
+          source: "qq",
+          category: ai.category,
+          reason: "请上传真人正面照片",
+          prevAvatar,
+          createTime: nowSec,
+        },
+      });
+      // 站内信告知驳回理由（发信失败不阻断，同 notifyAvatar 口径）
+      try {
+        await sendSystemMessage(uid, "你的 QQ 头像未通过审核（请上传真人正面照片）。");
+      } catch {
+        /* 忽略 */
+      }
+      console.log(`[qq-avatar] user ${uid} AI 判非真人（${ai.reason}），直接驳回`);
+      return "rejected";
+    }
 
     await prisma.avatarReview.create({
       data: {
@@ -174,8 +202,7 @@ export async function importQqAvatar(
       },
     });
     console.log(`[qq-avatar] user ${uid} 已进人工审核队列（AI 参考：${ai.verdict}/${ai.category}）`);
-    return "queued";
-  } catch (e) {
+    return "queued";  } catch (e) {
     console.warn("[qq-avatar] 导入失败（不影响绑定）:", e instanceof Error ? e.message : e);
     return "failed";
   }

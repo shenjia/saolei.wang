@@ -5,8 +5,9 @@
 // force=true —— 绕过「本人已有照片 / 自传头像待审」两道闸门，因为用户已在浮窗里
 // 明确点了「换成 QQ 头像」。
 //
-// 不变的口径：**不直接改 user.avatar**，一律落 avatar_review(PENDING) 进人工队列；
-// 通过才写入并生效，驳回就只是队列记录变驳回态 —— 原头像全程照常展示。
+// 口径（2026-12-01 起）：**不直接改 user.avatar**；AI 判非真人 → 直接落 REJECTED
+// 驳回（理由「请上传真人正面照片」+ 站内信），其余落 avatar_review(PENDING) 进人工
+// 队列，通过才写入并生效 —— 原头像全程照常展示。
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
@@ -29,6 +30,13 @@ export async function POST() {
   }
 
   const result = await importQqAvatar(session.uid, bind.avatar, { force: true });
+  if (result === "rejected") {
+    // AI 判非真人已直接驳回（含站内信告知），这里如实回给浮窗，不算获取失败
+    return NextResponse.json({
+      ok: true,
+      message: "QQ 头像未通过审核：请上传真人正面照片",
+    });
+  }
   if (result !== "queued") {
     return NextResponse.json(
       { error: "QQ 头像获取失败，请稍后在「修改资料」里上传照片" },
