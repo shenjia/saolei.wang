@@ -232,9 +232,6 @@ export const OP_LEVELS: Record<string, AdminLevel> = {
   "apikey.restore": "administrator",
   "apikey.delete": "administrator",
   "apikey.setRateLimit": "administrator",
-  // 编辑/轮转（2026-12-02 张老师需求）：与既有 key 管理操作同级，仅超管
-  "apikey.update": "administrator",
-  "apikey.rotate": "administrator",
 };
 
 // ---------- 参数工具 ----------
@@ -2409,56 +2406,6 @@ async function dispatch(
         ok: true,
         logDetail: `已将「${row.name}」（#${id}）的 API 限速设为 ${desc}`,
         message: `已将「${row.name}」限速设为 ${desc}，最迟 30 秒生效`,
-      };
-    }
-
-    // 编辑（2026-12-02 张老师需求）：只改合作方名称与备注，不动 key 本体；
-    // 改名查重（同 create 口径），缓存里存了 name，改完一并失效
-    case "apikey.update": {
-      const id = toId(p.id);
-      if (!id) return { ok: false, error: "参数错误：缺少 key ID" };
-      const row = await prisma.apiKey.findUnique({ where: { id: BigInt(id) } });
-      if (!row) return { ok: false, error: "key 不存在" };
-      const name = toText(p.name, 50);
-      const note = toText(p.note, 200);
-      if (!name) return { ok: false, error: "参数错误：合作方名称不能为空" };
-      if (name !== row.name) {
-        const dup = await prisma.apiKey.findFirst({ where: { name } });
-        if (dup) return { ok: false, error: `已存在同名合作方「${name}」（#${dup.id}），请换名` };
-      }
-      if (name === row.name && note === (row.note ?? "")) {
-        return { ok: false, error: "内容未变化" };
-      }
-      await prisma.apiKey.update({
-        where: { id: BigInt(id) },
-        data: { name, note, updateTime: BigInt(now()) },
-      });
-      invalidateApiKeyCache();
-      return {
-        ok: true,
-        logDetail: `已编辑 API key（#${id}）：「${row.name}」→「${name}」`,
-        message: `已更新「${name}」（#${id}）的名称与备注`,
-      };
-    }
-
-    // 轮转（2026-12-02 张老师需求）：重签明文、旧 key 立即作废（鉴权缓存最迟 30 秒）；
-    // 名称/备注/限速/scopes/状态全部保留，只换 keyHash——与「删了重签」相比保留
-    // key ID 与历史统计，合作方侧口径不变
-    case "apikey.rotate": {
-      const id = toId(p.id);
-      if (!id) return { ok: false, error: "参数错误：缺少 key ID" };
-      const row = await prisma.apiKey.findUnique({ where: { id: BigInt(id) } });
-      if (!row) return { ok: false, error: "key 不存在" };
-      const key = generateApiKey();
-      await prisma.apiKey.update({
-        where: { id: BigInt(id) },
-        data: { keyHash: sha256(key), updateTime: BigInt(now()) },
-      });
-      invalidateApiKeyCache();
-      return {
-        ok: true,
-        logDetail: `已轮转「${row.name}」的 API key（#${id}），旧 key 立即作废，新明文已在轮转弹窗显示`,
-        message: `已为「${row.name}」轮转 API key（#${id}）：${key} —— 请立即复制保存，明文不再显示`,
       };
     }
 
