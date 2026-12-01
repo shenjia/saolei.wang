@@ -259,7 +259,18 @@ export function PrizeTable({
     if (!res.ok) {
       toast(res.error ?? "操作失败", "error");
       setRows((rs) => rs.map((r) => (r.uid === uid ? { ...r, paid: !next } : r)));
+      return;
     }
+    // 成功也给绿色气泡（2026-12-01 张老师要求）：点完立刻确认生效，避免以为没点上而误点其他行。
+    // 停留 1.8s（默认 1s 偏短），带姓名与金额，核对更直观
+    const name = uidByName.get(uid)?.name ?? `UID ${uid}`;
+    toast(
+      next
+        ? `已发放「${name}」${total > 0 ? ` ¥${fmtAmt(total)}` : ""}`
+        : `已改回「${name}」未发放`,
+      "success",
+      1800
+    );
   };
 
   // ---------- 一键填写 ----------
