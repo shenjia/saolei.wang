@@ -1,9 +1,9 @@
 // 管理后台 · 对决统计（2026-11-11 张老师定）：VS 板块（/vs/:id）对决数据。
 // 从仪表盘「今日对决」KPI（原「今日胜负」）点击进入：趋势图（近 30 天）+ 右侧「发起 Top10 /
-// 被对决 Top10」+ 底部最近对决记录（发起时间 / 发起者 / 是否本人 /
-// 挑战者 / 比分 | 结果 | 比分 三列 / 被挑战者 / 操作；结果列只放胜负平标签，比分列
-// 表头置空：左=挑战者得分，右=被挑战者得分；「观看」直达 /vs/{挑战者}/
-// {被挑战者} 旁观对局，旁观不落库）。
+// 被对决 Top10」+ 底部最近对决记录（挑战者 / 被挑战者 / 比分（X:Y）/
+// 发起时间 / 发起者 / 是否本人 / 操作；2026-12-02 张老师：对阵双方前置保证移动端
+// 首屏可见，比分从结果列抽出合并为 X:Y（左=挑战者分，右=被挑战者分），发起三列
+// 移到「操作」前；「观看」直达 /vs/{挑战者}/{被挑战者} 旁观对局，旁观不落库）。
 // 发起者口径（2026-11-14 修）：＝initiator_id（访问对决页的登录者），**不一定是
 // 参赛双方**——指定 A、B 两人 PK 的旁观对决发起者仍是访问者本人（2026-11-13
 // 张老师定口径；此前发起者/Top10/KPI 全按 user_id=参赛方1 显示，旁观行被误显示成参赛方1 发起）。
@@ -79,9 +79,9 @@ export default async function AdminVsPage({ searchParams }: { searchParams: Prom
   );
 
   // 比分/结果展示（发起者视角）：回填行（NULL）亮灰 —。
-  // 2026-11-11 09:55 张老师：比分拆开放在结果标签左右——左=挑战者得分（默认
-  // 即发起者，故取 s1），右=被挑战者得分（s2）；胜方比分金色、负方亮灰
-  // （平局双方不着色）。
+  // 2026-12-02 张老师：比分从「结果」列抽出，移到被挑战者之后以 X:Y 形式
+  // 显示——左=挑战者得分（s1），右=被挑战者得分（s2）；胜方比分金色、负方
+  // 深灰（平局双方不着色）。
   const fmtScore = (s: number | null) => (s === null ? "—" : s.toFixed(2));
   const GOLD = "#ffd700";
   const RESULT_TAG: Record<number, { cls: string; label: string }> = {
@@ -89,16 +89,24 @@ export default async function AdminVsPage({ searchParams }: { searchParams: Prom
     2: { cls: "bad", label: "负" },
     0: { cls: "plain", label: "平" },
   };
-  /** 单个比分着色：win=true 胜方金 / false 负方灰 / null（平局或无结果）不着色 */
-  const scoreSpan = (s: number | null, win: boolean | null) => {
-    if (s === null) return <span className="gray">—</span>;
-    if (win === null) return <span className="strong mono">{fmtScore(s)}</span>;
-    return (
-      <span className={`strong mono${win ? "" : " gray"}`} style={win ? { color: GOLD } : undefined}>
-        {fmtScore(s)}
+  /** X:Y 组合比分：cls=ok 挑战者胜（左金右灰）/ bad 被挑战者胜（左灰右金）/ plain 平局不着色 */
+  const scoreXY = (s1: number | null, s2: number | null, cls: string) => (
+    <span className="strong mono">
+      <span
+        className={cls === "bad" ? "gray" : undefined}
+        style={cls === "ok" ? { color: GOLD } : undefined}
+      >
+        {fmtScore(s1)}
       </span>
-    );
-  };
+      :
+      <span
+        className={cls === "ok" ? "gray" : undefined}
+        style={cls === "bad" ? { color: GOLD } : undefined}
+      >
+        {fmtScore(s2)}
+      </span>
+    </span>
+  );
 
   return (
     <>
@@ -180,18 +188,20 @@ export default async function AdminVsPage({ searchParams }: { searchParams: Prom
               14:13 张老师：发起者列与发起时间列互换（发起者在前），发起时间暗灰。
               14:55 张老师：挑战者左加「是否本人」列（发起者∈对决双方判定，亮绿是/
               暗灰否；指定匹配上线后发起者可能是第三人，判定已按数据驱动预留）。
-              15:49 张老师：发起时间与发起者对调（发起时间在前） */}
+              15:49 张老师：发起时间与发起者对调（发起时间在前）。
+              2026-12-02 张老师：列序重排——挑战者/被挑战者前置（移动端首屏
+              保证看到对阵双方），比分从结果列抽出合并为 X:Y 放被挑战者后，
+              发起时间/发起者/是否本人三列移到「操作」前面 */}
           <table className="admin_table vs_recent">
             <thead>
               <tr>
+                <th>挑战者</th>
+                <th>被挑战者</th>
+                <th className="c">比分</th>
+                <th className="c">结果</th>
                 <th>发起时间</th>
                 <th>发起者</th>
                 <th className="c">是否本人</th>
-                <th>挑战者</th>
-                <th className="c"></th>
-                <th className="c">结果</th>
-                <th className="c"></th>
-                <th>被挑战者</th>
                 <th className="c">操作</th>
                 <th className="sp"></th>
               </tr>
@@ -199,7 +209,7 @@ export default async function AdminVsPage({ searchParams }: { searchParams: Prom
             <tbody>
               {recent.length === 0 && (
                 <tr>
-                  <td colSpan={10} className="gray">
+                  <td colSpan={9} className="gray">
                     暂无胜负记录（VS 页访问后开始落库）
                   </td>
                 </tr>
@@ -211,25 +221,19 @@ export default async function AdminVsPage({ searchParams }: { searchParams: Prom
                 const isOwn = d.ini === d.u1 || d.ini === d.u2;
                 return (
                   <tr key={d.id}>
-                    {/* 发起时间（15:49 张老师对调：发起时间在前）：暗灰显示 */}
-                    <td className="gray" title={formatDate(d.time, "Y-m-d H:i:s")}>
-                      <RelTime time={d.time} />
-                    </td>
-                    {/* 发起者（09:56 张老师）：只渲染姓名 + #ID，不带性别/军衔；
-                        2026-11-14 修：取 initiator_id（访问者），不再恒等于参赛方1 */}
-                    <td>{launcherUser(d.ini, d.ni)}</td>
-                    {/* 是否本人（14:55 张老师）：亮绿「是」/ 暗灰「否」 */}
-                    <td className="c">
-                      {isOwn ? (
-                        <span className="strong" style={{ color: "#a6e22e" }}>是</span>
-                      ) : (
-                        <span className="gray">否</span>
-                      )}
-                    </td>
                     {/* 挑战者＝参赛方1（页面左）：与发起者解耦（旁观对决发起者是第三人） */}
                     <td>{duelUser(d.u1, d.n1, d.sex1, d.exp1)}</td>
-                    <td className="c">{scoreSpan(d.s1, tag === null || tag.cls === "plain" ? null : tag.cls === "ok")}</td>
-                    {/* 结果（12:16 张老师）：只放胜负平标签，比分拆到两侧列 */}
+                    <td>{duelUser(d.u2, d.n2, d.sex2, d.exp2)}</td>
+                    {/* 比分（2026-12-02 张老师）：X:Y 形式（X=挑战者分，Y=被挑战者分），
+                        胜者金色负者深灰；回填行亮灰 — */}
+                    <td className="c">
+                      {tag ? (
+                        scoreXY(d.s1, d.s2, tag.cls)
+                      ) : (
+                        <span className="gray">—</span>
+                      )}
+                    </td>
+                    {/* 结果：只放胜负平标签（发起者视角），比分已抽出合并为 X:Y */}
                     <td className="c">
                       {tag ? (
                         <span className={`admin_tag ${tag.cls}`}>{tag.label}</span>
@@ -237,8 +241,21 @@ export default async function AdminVsPage({ searchParams }: { searchParams: Prom
                         <span className="gray">—</span>
                       )}
                     </td>
-                    <td className="c">{scoreSpan(d.s2, tag === null || tag.cls === "plain" ? null : tag.cls === "bad")}</td>
-                    <td>{duelUser(d.u2, d.n2, d.sex2, d.exp2)}</td>
+                    {/* 发起时间：暗灰显示 */}
+                    <td className="gray" title={formatDate(d.time, "Y-m-d H:i:s")}>
+                      <RelTime time={d.time} />
+                    </td>
+                    {/* 发起者：只渲染姓名 + #ID，不带性别/军衔；
+                        2026-11-14 修：取 initiator_id（访问者），不再恒等于参赛方1 */}
+                    <td>{launcherUser(d.ini, d.ni)}</td>
+                    {/* 是否本人：亮绿「是」/ 暗灰「否」 */}
+                    <td className="c">
+                      {isOwn ? (
+                        <span className="strong" style={{ color: "#a6e22e" }}>是</span>
+                      ) : (
+                        <span className="gray">否</span>
+                      )}
+                    </td>
                     {/* 观看（11:21 张老师）：直达双方对决页旁观（/vs/[id]/[bid]，不落库） */}
                     <td className="c">
                       <Link
