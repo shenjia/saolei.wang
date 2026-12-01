@@ -69,13 +69,6 @@ export default async function AdminReviewPage({ searchParams }: { searchParams: 
         <Kpi label="待审核" value={ov.videoPending} tone={ov.videoPending > 0 ? "red" : "green"} foot={ov.videoPending ? `积压最久 ${pendingDays} 天` : "队列已清空"} />
         <Kpi label="已通过" value={ov.videoReviewed} tone="green" foot={`占全部录像 ${ov.passRate}%`} />
         <Kpi label="已屏蔽" value={ov.videoBanned} tone="grey" foot="含历史封禁" />
-        <Kpi
-          label="平均审核耗时"
-          value={ov.avgAuditSeconds ? Math.round(ov.avgAuditSeconds / 60) : "—"}
-          unit={ov.avgAuditSeconds ? "分钟" : undefined}
-          tone="cyan"
-          foot="上传 → 出审核结果"
-        />
         <Kpi label="今日上传" value={ov.videoToday} tone="yellow" foot="全部状态" />
       </div>
 
