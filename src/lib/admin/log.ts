@@ -52,6 +52,8 @@ export const OP_LABELS: Record<string, string> = {
   "apikey.revoke": "禁用 API key",
   "apikey.restore": "恢复 API key",
   "apikey.delete": "删除 API key",
+  "apikey.update": "编辑 API key",
+  "apikey.rotate": "轮转 API key",
 };
 
 export function opLabel(action: string): string {

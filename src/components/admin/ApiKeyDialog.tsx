@@ -13,7 +13,18 @@ import { toast } from "@/components/Toast";
 // 弹层 createPortal 挂 body（同 BanUserDialog：后台页滚动容器内 fixed 在 iOS Safari
 // 会被当相对定位并被 .admin_card 裁剪，2026-12-01）
 
-export function ApiKeyDialog({ name, keyText, onClose }: { name: string; keyText: string; onClose: () => void }) {
+export function ApiKeyDialog({
+  name,
+  keyText,
+  onClose,
+  title = "API key 已签发",
+}: {
+  name: string;
+  keyText: string;
+  onClose: () => void;
+  /** 弹窗标题：签发/轮转共用本组件（2026-12-02 轮转复用），默认签发文案 */
+  title?: string;
+}) {
   const [copied, setCopied] = useState(false);
   const keyRef = useRef<HTMLDivElement>(null);
 
@@ -45,7 +56,7 @@ export function ApiKeyDialog({ name, keyText, onClose }: { name: string; keyText
   return createPortal(
     <div className="ban_overlay" style={{ cursor: "default" }}>
       <div className="ban_dialog" onClick={(e) => e.stopPropagation()}>
-        <h1>API key 已签发</h1>
+        <h1>{title}</h1>
         <p className="ban_desc">
           合作方「{name}」的 key 如下。<b style={{ color: "#f92672" }}>这是明文唯一一次显示</b>
           ，库里只存哈希，关闭后任何人都无法再查看；请立即复制并妥善保管。
