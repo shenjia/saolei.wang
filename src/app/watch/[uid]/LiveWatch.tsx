@@ -1071,6 +1071,8 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
      尺寸脱节，且 Safari 下弹层不居中（见 JSX 处 portal 注释）一并废弃 */
   const [wpZoom, setWpZoom] = useState(1);
   const wpAccRef = useRef(0); /* 滚轮滚动量累加（100px 一档，与旁观棋盘 wheelZoom 同口径） */
+  const tryPlayRef = useRef(false); /* 旁观滚轮缩放的弹层让位闸（见 onWheel 处防御） */
+  useEffect(() => { tryPlayRef.current = !!tryPlay; }, [tryPlay]);
 
   const repFileName = useCallback((g: { gameId: string; level: VideoLevel }) => {
     const lv = (LEVEL_NAMES as Record<string, string>)[g.level] ?? g.level;
@@ -1475,6 +1477,9 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     if (!root) return;
     const onWheel = (e: WheelEvent) => {
       if (!settingsRef.current?.wheelZoom) return;
+      /* 试玩弹层开着时旁观缩放全面让位（防御：弹层盖满视口，正常路径 target
+         不在 root 本就早退——双保险防全屏等边缘形态下滚轮串台，2026-12-01） */
+      if (tryPlayRef.current) return;
       const target = e.target;
       const nativeFs = document.fullscreenElement === root;
       const inRoot = target instanceof Node && root.contains(target);
@@ -2127,7 +2132,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           <div className="wplay_mask" role="dialog" aria-label="试玩本局" ref={wpMaskRef}>
             <div className="wplay_box">
               <div className="wplay_head">
-                <span className="wplay_title">试玩本局 · 盘面锁定</span>
+                <span className="wplay_title">试玩本局</span>
                 <button type="button" className="wplay_close" onClick={closeTryPlay} aria-label="关闭试玩">✕</button>
               </div>
               <div className="gwrap wplay_gwrap" style={{ zoom: wpZoom }}>
@@ -2175,7 +2180,6 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
                   </div>
                 </div>
               </div>
-              <div className="wplay_hint">笑脸重开 · Esc 或 ✕ 退出 · 滚轮缩放 · 试玩不计入任何成绩</div>
             </div>
           </div>
             );
