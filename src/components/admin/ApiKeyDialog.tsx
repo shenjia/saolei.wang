@@ -7,7 +7,11 @@
 // 视觉复用封禁弹窗的暗玻璃（.ban_overlay/.ban_dialog 同款类）。
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "@/components/Toast";
+
+// 弹层 createPortal 挂 body（同 BanUserDialog：后台页滚动容器内 fixed 在 iOS Safari
+// 会被当相对定位并被 .admin_card 裁剪，2026-12-01）
 
 export function ApiKeyDialog({ name, keyText, onClose }: { name: string; keyText: string; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
@@ -38,7 +42,7 @@ export function ApiKeyDialog({ name, keyText, onClose }: { name: string; keyText
     }
   };
 
-  return (
+  return createPortal(
     <div className="ban_overlay" style={{ cursor: "default" }}>
       <div className="ban_dialog" onClick={(e) => e.stopPropagation()}>
         <h1>API key 已签发</h1>
@@ -58,6 +62,7 @@ export function ApiKeyDialog({ name, keyText, onClose }: { name: string; keyText
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

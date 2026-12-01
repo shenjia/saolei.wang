@@ -14,6 +14,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { AdminVideoRow } from "@/lib/admin/data";
 import { LevelTag, StatusTag } from "./Widgets";
 import { TitleBadge } from "@/components/TitleBadge";
@@ -452,30 +453,33 @@ export function AdminReviewList({
         </div>
       )}
 
-      {/* 批量屏蔽气泡确认（应用内弹窗，复用 ban_overlay 视觉） */}
-      {banConfirm && (
-        <div className="ban_overlay" onClick={() => !busy && setBanConfirm(null)}>
-          <div className="ban_dialog" onClick={(e) => e.stopPropagation()}>
-            <h1>批量屏蔽确认</h1>
-            <p className="ban_desc">
-              即将屏蔽 <b style={{ color: "#f92672" }}>{banConfirm === "all" ? `全部 ${exemptCount} 条免核定` : `${picked.size} 条选中`}</b>
-              录像，对应玩家最好成绩会被回退（有次优录像则自动顶替）。此操作影响公开榜单，请确认。
-            </p>
-            <label className="ban_check">
-              <input type="checkbox" checked={banLowTrust} onChange={(e) => setBanLowTrust(e.target.checked)} />
-              <span>同时将涉及的上传者加入低信任用户组</span>
-            </label>
-            <div className="ban_ops">
-              <button type="button" className="admin_btn" disabled={busy} onClick={() => setBanConfirm(null)}>
-                取消
-              </button>
-              <button type="button" className="admin_btn danger" disabled={busy} onClick={batchBanDo}>
-                {busy ? "处理中…" : "确认屏蔽"}
-              </button>
+      {/* 批量屏蔽气泡确认（应用内弹窗，复用 ban_overlay 视觉；createPortal 挂 body——
+          后台页滚动容器内 fixed 在 iOS Safari 会被当相对定位并被 .admin_card 裁剪，2026-12-01） */}
+      {banConfirm &&
+        createPortal(
+          <div className="ban_overlay" onClick={() => !busy && setBanConfirm(null)}>
+            <div className="ban_dialog" onClick={(e) => e.stopPropagation()}>
+              <h1>批量屏蔽确认</h1>
+              <p className="ban_desc">
+                即将屏蔽 <b style={{ color: "#f92672" }}>{banConfirm === "all" ? `全部 ${exemptCount} 条免核定` : `${picked.size} 条选中`}</b>
+                录像，对应玩家最好成绩会被回退（有次优录像则自动顶替）。此操作影响公开榜单，请确认。
+              </p>
+              <label className="ban_check">
+                <input type="checkbox" checked={banLowTrust} onChange={(e) => setBanLowTrust(e.target.checked)} />
+                <span>同时将涉及的上传者加入低信任用户组</span>
+              </label>
+              <div className="ban_ops">
+                <button type="button" className="admin_btn" disabled={busy} onClick={() => setBanConfirm(null)}>
+                  取消
+                </button>
+                <button type="button" className="admin_btn danger" disabled={busy} onClick={batchBanDo}>
+                  {busy ? "处理中…" : "确认屏蔽"}
+                </button>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
 
       {/* 全屏回放播放器（点时间列弹出，Esc/关闭按钮退出）；
           markWatched 落库成功即把该行置已看（按钮/淡显即时切换，2026-10-27） */}

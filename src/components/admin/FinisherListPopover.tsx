@@ -13,9 +13,13 @@
 //   广播走 ops tournament.broadcastFinishers：只传比赛 ID + 正文，收件人服务端重算。
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "@/components/Toast";
 import { confirmDialog } from "@/components/Confirm";
 import { postOp } from "@/components/admin/AdminAction";
+
+// 弹层 createPortal 挂 body（同 BanUserDialog：后台页滚动容器内 fixed 在 iOS Safari
+// 会被当相对定位并被 .admin_card 裁剪，2026-12-01）
 
 export function FinisherListPopover({
   tournamentId,
@@ -102,56 +106,58 @@ export function FinisherListPopover({
       >
         {count}
       </button>
-      {open && (
-        <div className="ban_overlay" onClick={() => !busy && setOpen(false)}>
-          <div className="ban_dialog finisher_dialog" onClick={(e) => e.stopPropagation()}>
-            <div className="finisher_head">
-              <h1>完赛名单（{count} 人）</h1>
-              <button type="button" className="admin_btn sm" onClick={copy} disabled={busy} title="复制全部人名，一人一行">
-                复制名单
-              </button>
-            </div>
-            <p className="ban_desc">所有级别录像数量都满足要求、无任何保底成绩的玩家。</p>
-            <ul className="finisher_list">
-              {names.map((n, i) => (
-                <li key={`${i}-${n}`}>{n}</li>
-              ))}
-            </ul>
-            <div className="finisher_bcast">
-              {/* 多行输入（2026-11-29 张老师：输入框改多行）。回车=换行，不再「回车即发送」
-                  ——多行下回车发送会和换行冲突，发送只走下方按钮 */}
-              <textarea
-                className="admin_textarea finisher_input"
-                rows={3}
-                placeholder={`输入广播内容（最多 ${limit} 字），发送给名单内全部 ${count} 人`}
-                maxLength={limit}
-                value={content}
-                disabled={busy}
-                autoFocus
-                onChange={(e) => setContent(e.target.value)}
-                onKeyDown={(e) => {
-                  // 多行下回车=换行；Ctrl/Cmd+Enter 快捷发送，中文输入法组字中的回车不触发
-                  if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) void sendBroadcast();
-                }}
-              />
-              <div className="ban_ops finisher_ops">
-                <button
-                  type="button"
-                  className="admin_btn primary"
-                  disabled={busy}
-                  onClick={() => void sendBroadcast()}
-                >
-                  {busy ? "发送中…" : "发送系统广播"}
-                </button>
-                <span className="finisher_opsspacer" />
-                <button type="button" className="admin_btn" onClick={() => setOpen(false)} disabled={busy}>
-                  关闭
+      {open &&
+        createPortal(
+          <div className="ban_overlay" onClick={() => !busy && setOpen(false)}>
+            <div className="ban_dialog finisher_dialog" onClick={(e) => e.stopPropagation()}>
+              <div className="finisher_head">
+                <h1>完赛名单（{count} 人）</h1>
+                <button type="button" className="admin_btn sm" onClick={copy} disabled={busy} title="复制全部人名，一人一行">
+                  复制名单
                 </button>
               </div>
+              <p className="ban_desc">所有级别录像数量都满足要求、无任何保底成绩的玩家。</p>
+              <ul className="finisher_list">
+                {names.map((n, i) => (
+                  <li key={`${i}-${n}`}>{n}</li>
+                ))}
+              </ul>
+              <div className="finisher_bcast">
+                {/* 多行输入（2026-11-29 张老师：输入框改多行）。回车=换行，不再「回车即发送」
+                    ——多行下回车发送会和换行冲突，发送只走下方按钮 */}
+                <textarea
+                  className="admin_textarea finisher_input"
+                  rows={3}
+                  placeholder={`输入广播内容（最多 ${limit} 字），发送给名单内全部 ${count} 人`}
+                  maxLength={limit}
+                  value={content}
+                  disabled={busy}
+                  autoFocus
+                  onChange={(e) => setContent(e.target.value)}
+                  onKeyDown={(e) => {
+                    // 多行下回车=换行；Ctrl/Cmd+Enter 快捷发送，中文输入法组字中的回车不触发
+                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) void sendBroadcast();
+                  }}
+                />
+                <div className="ban_ops finisher_ops">
+                  <button
+                    type="button"
+                    className="admin_btn primary"
+                    disabled={busy}
+                    onClick={() => void sendBroadcast()}
+                  >
+                    {busy ? "发送中…" : "发送系统广播"}
+                  </button>
+                  <span className="finisher_opsspacer" />
+                  <button type="button" className="admin_btn" onClick={() => setOpen(false)} disabled={busy}>
+                    关闭
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </>
   );
 }

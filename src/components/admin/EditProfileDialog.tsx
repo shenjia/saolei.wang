@@ -7,11 +7,15 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { postOp } from "./AdminAction";
 import { toast } from "@/components/Toast";
 import { AREA_LIST } from "@/lib/config";
 import { formatDate } from "@/lib/format";
+
+// 弹层 createPortal 挂 body（同 BanUserDialog：表格 td 内 fixed 会被 iOS Safari
+// 的滚动容器当相对定位并被 .admin_card 裁剪，2026-12-01）
 
 const fieldStyle: React.CSSProperties = { display: "flex", flexDirection: "column", gap: 4, minWidth: 0 };
 const labelStyle: React.CSSProperties = { fontSize: 13, color: "#c2c2b8" };
@@ -127,13 +131,14 @@ export function EditProfileDialog({
       <button type="button" className={`admin_btn${sm ? " sm" : ""}`} onClick={openDialog}>
         编辑资料
       </button>
-      {open && (
-        <div className="ban_overlay" onClick={() => !busy && setOpen(false)}>
-          <div
-            className="ban_dialog"
-            onClick={(e) => e.stopPropagation()}
-            style={{ width: 560, maxHeight: "calc(100vh - 60px)", overflowY: "auto" }}
-          >
+      {open &&
+        createPortal(
+          <div className="ban_overlay" onClick={() => !busy && setOpen(false)}>
+            <div
+              className="ban_dialog"
+              onClick={(e) => e.stopPropagation()}
+              style={{ width: 560, maxHeight: "calc(100vh - 60px)", overflowY: "auto" }}
+            >
             <h1>编辑玩家资料</h1>
             <p className="ban_desc">
               玩家「{name}」（#{userId}）填写的资料。保存后立即生效并记入后台操作日志；拼音词数须与姓名字数一致（如「陈一宁」= Chen Yi Ning）。
@@ -173,9 +178,10 @@ export function EditProfileDialog({
                 {busy ? "保存中…" : "保存资料"}
               </button>
             </div>
-          </div>
-        </div>
-      )}
+            </div>
+          </div>,
+          document.body
+        )}
     </>
   );
 }

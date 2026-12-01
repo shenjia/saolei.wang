@@ -5,10 +5,14 @@
 "use client";
 
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { postOp } from "./AdminAction";
 import { toast } from "@/components/Toast";
 import { RANK_BAN_DURATIONS } from "@/lib/config";
+
+// 弹层 createPortal 挂 body（同 BanUserDialog：表格 td 内 fixed 会被 iOS Safari
+// 的滚动容器当相对定位并被 .admin_card 裁剪，2026-12-01）
 
 export function RankBanDialog({
   userId,
@@ -45,43 +49,45 @@ export function RankBanDialog({
       <button type="button" className={`admin_btn warn${sm ? " sm" : ""}`} onClick={openDialog}>
         禁用排名模式
       </button>
-      {open && (
-        <div className="ban_overlay" onClick={() => !busy && setOpen(false)}>
-          <div className="ban_dialog" onClick={(e) => e.stopPropagation()}>
-            <h1>禁用排名模式</h1>
-            <p className="ban_desc">
-              玩家「{name}」（#{userId}）禁用后无法进入练习页排名模式对局，登录与录像上传不受影响。
-            </p>
+      {open &&
+        createPortal(
+          <div className="ban_overlay" onClick={() => !busy && setOpen(false)}>
+            <div className="ban_dialog" onClick={(e) => e.stopPropagation()}>
+              <h1>禁用排名模式</h1>
+              <p className="ban_desc">
+                玩家「{name}」（#{userId}）禁用后无法进入练习页排名模式对局，登录与录像上传不受影响。
+              </p>
 
-            <div className="ban_label">禁用时长</div>
-            <div className="ban_dur">
-              {RANK_BAN_DURATIONS.map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  className={`ban_dur_opt${duration === key ? " on" : ""}`}
-                  onClick={() => setDuration(key)}
-                >
-                  {label}
+              <div className="ban_label">禁用时长</div>
+              <div className="ban_dur">
+                {RANK_BAN_DURATIONS.map(([key, label]) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className={`ban_dur_opt${duration === key ? " on" : ""}`}
+                    onClick={() => setDuration(key)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <p className="ban_hint">
+                选择时限时，到期自动解禁；选「永久」则只能手动解禁。低信任用户组状态不受影响。
+              </p>
+
+              <div className="ban_ops">
+                <button type="button" className="admin_btn" disabled={busy} onClick={() => setOpen(false)}>
+                  取消
                 </button>
-              ))}
+                <button type="button" className="admin_btn danger" disabled={busy} onClick={submit}>
+                  {busy ? "处理中…" : "确认禁用"}
+                </button>
+              </div>
             </div>
-
-            <p className="ban_hint">
-              选择时限时，到期自动解禁；选「永久」则只能手动解禁。低信任用户组状态不受影响。
-            </p>
-
-            <div className="ban_ops">
-              <button type="button" className="admin_btn" disabled={busy} onClick={() => setOpen(false)}>
-                取消
-              </button>
-              <button type="button" className="admin_btn danger" disabled={busy} onClick={submit}>
-                {busy ? "处理中…" : "确认禁用"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </>
   );
 }
