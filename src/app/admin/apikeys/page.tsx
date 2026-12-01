@@ -8,6 +8,7 @@ import { requireAdmin } from "@/lib/admin/guard";
 import { AdminCard } from "@/components/admin/Widgets";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { ApiKeyCreateForm } from "@/components/admin/ApiKeyCreateForm";
+import { ApiKeyRowActions } from "@/components/admin/ApiKeyRowActions";
 import { TrendChart, SERIES_COLORS, type Series } from "@/components/admin/Charts";
 import { dayStart } from "@/lib/admin/stats";
 import { formatDate } from "@/lib/format";
@@ -131,6 +132,7 @@ export default async function AdminApiKeysPage() {
                   {k.note || "—"}
                 </td>
                 <td style={{ whiteSpace: "nowrap" }}>
+                  <ApiKeyRowActions id={Number(k.id)} name={k.name} note={k.note ?? ""} />{" "}
                   {k.status === 1 ? (
                     <AdminAction
                       op="apikey.revoke"
@@ -168,6 +170,7 @@ export default async function AdminApiKeysPage() {
           <li>接口清单与字段文档见 <code>docs/partner-api-openms.md</code>；接口基础路径 <code>/api/public/v1/</code>。</li>
           <li>限速为进程内滑动窗口，每 key 每分钟上限可单独设置（默认 60，0=不限速，key 详情页可改，最迟 30 秒生效）；nginx 侧另有全站兜底限速。</li>
           <li>禁用为软删（保留审计轨迹），可随时恢复；删除为彻底删除（含分时用量记录，仅操作日志留档），不可恢复；明文不可找回，丢失只能重新签发。</li>
+          <li>「编辑」只改合作方名称与备注，key 本体不受影响；「轮转」在原 key 上重签明文（名称/备注/限速/状态全部保留，key ID 与历史统计不变），旧 key 立即作废、新明文只显示一次——适合 key 疑似泄露或明文丢失时补发，不必删除重建。</li>
           <li>历史 .env 里的 PARTNER_API_KEYS 草案 key 在过渡期仍可用（查库优先），建议尽快迁到本表管理；草案 key 的调用以「草案 key（env）」计入走势图。</li>
           <li>走势图数据来自 2026-10-25 新增的分时用量表（api_key_usage，按小时累加），此前的历史调用无分时记录。</li>
         </ul>
