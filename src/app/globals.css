@@ -1813,23 +1813,30 @@ body #page.bbs_old .page_head {
   position: relative;
   cursor: default;
 }
-/* 军衔徽章条件气泡（2026-10-13 张老师要求：全站 hover 军衔显示「高级纪录 < xx秒」） */
+/* 军衔徽章条件气泡（2026-10-13 张老师要求：全站 hover 军衔显示「高级纪录 < xx秒」）
+   2026-12-01 换「带三角包边」样式（张老师要求）：与 span.reltime 气泡完全同款——
+   固定 6px 间隙（原 bottom:150% 随行高浮动，三角接不上）、边框提亮 #656355、
+   下指实心小三角（drop-shadow 水平叠边，同 reltime 12:12/12:25 两轮定稿口径） */
 a.title[data-tip],
 span.title[data-tip],
-span.record[data-tip] {
+span.record[data-tip],
+.live_watch .live_host_title[data-tip],
+.live_gate .live_gate_rank[data-tip] {
   position: relative;
 }
 a.title[data-tip]::after,
 span.title[data-tip]::after,
-span.record[data-tip]::after {
+span.record[data-tip]::after,
+.live_watch .live_host_title[data-tip]::after,
+.live_gate .live_gate_rank[data-tip]::after {
   content: attr(data-tip);
   position: absolute;
-  bottom: 150%;
+  bottom: calc(100% + 6px);
   left: 50%;
   transform: translateX(-50%);
   background: #1e1f1c;
   color: #f8f8f2;
-  border: 1px solid #49483e;
+  border: 1px solid #656355;
   border-radius: 3px;
   padding: 1px 7px;
   font-size: 12px;
@@ -1840,9 +1847,37 @@ span.record[data-tip]::after {
   transition: opacity 0.08s;
   z-index: 9999;
 }
+/* 下指小三角——实心底色 + 双向水平 drop-shadow 叠描边（口径同 span.reltime[data-tip]::before，
+   三角 box 顶边贴气泡底、尖端落在宿主顶；高 7 多伸 1px 盖住气泡底边框；z 10000 压过气泡本体） */
+a.title[data-tip]::before,
+span.title[data-tip]::before,
+span.record[data-tip]::before,
+.live_watch .live_host_title[data-tip]::before,
+.live_gate .live_gate_rank[data-tip]::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 6px solid transparent;
+  border-bottom: 0;
+  border-top: 7px solid #1e1f1c;
+  filter: drop-shadow(1px 0 0 #656355) drop-shadow(-1px 0 0 #656355);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.08s;
+  z-index: 10000;
+}
 a.title[data-tip]:hover::after,
 span.title[data-tip]:hover::after,
-span.record[data-tip]:hover::after {
+span.record[data-tip]:hover::after,
+a.title[data-tip]:hover::before,
+span.title[data-tip]:hover::before,
+span.record[data-tip]:hover::before,
+.live_watch .live_host_title[data-tip]:hover::after,
+.live_watch .live_host_title[data-tip]:hover::before,
+.live_gate .live_gate_rank[data-tip]:hover::after,
+.live_gate .live_gate_rank[data-tip]:hover::before {
   opacity: 1;
 }
 /* 相对时间 hover 详细时间气泡（2026-11-01 张老师要求）：新闻/录像/评论/论坛/消息等
@@ -19778,11 +19813,11 @@ body #header .nav li a.has_nav_bubble {
   color: #f2f2ea; /* 近白（2026-11-29 21:57 张老师定 #F2F2EA；此前 11-27 20:54 曾定亮灰 #b1b1a4） */
   font-weight: bold;
   text-decoration: none;
-  /* 玩家名字号 24px（2026-11-28 01:06 张老师定）：原继承 .live_host 的 15px。
-     行高收到 30px——头像 26px，行内各元素 align-items:center 垂直居中，
+  /* 玩家名字号 20px（2026-12-01 张老师要求「缩小一些」：原 2026-11-28 定 24px）。
+     行高 26px——头像 26px，行内各元素 align-items:center 垂直居中，
      副标题行整体仍相对 39px 的「旁观」h1 居中 */
-  font-size: 24px;
-  line-height: 30px;
+  font-size: 20px;
+  line-height: 26px;
 }
 .live_watch .live_host_name:hover {
   color: #fdc61a;
@@ -21264,8 +21299,10 @@ html.op-fakefs #online_play .op_root .owb_fs,
   font-size: 12px; /* 军衔文字对齐副文本；含 :hover 变体压 legacy .title:hover em{16px}（平特异性看加载序，必须显式写全） */
 }
 /* 浮窗内军衔不响应 hover（2026-11-30 张老师要求）：不出条件文案气泡，
-   content:none 连宿主 :hover 伪元素一并灭掉 */
-.gsearch_row .title[data-tip]::after {
+   content:none 连宿主 :hover 伪元素一并灭掉（2026-12-01 气泡换三角样式后
+   ::before 三角一并灭，否则会出现只弹三角不弹气泡的残影） */
+.gsearch_row .title[data-tip]::after,
+.gsearch_row .title[data-tip]::before {
   content: none;
 }
 /* 空间不够隐藏军衔文字（2026-12-01 张老师需求）：行内主文本折叠出省略号时
