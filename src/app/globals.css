@@ -21268,6 +21268,15 @@ html.op-fakefs #online_play .op_root .owb_fs,
 .gsearch_row .title[data-tip]::after {
   content: none;
 }
+/* 空间不够隐藏军衔文字（2026-12-01 张老师需求）：行内主文本折叠出省略号时
+   GlobalSearch 给该行挂 .gs_tight——军衔只留徽章图标，文字隐藏让位给名字；
+   旧体系彩字（.title_classic）无图标可留，整枚隐藏 */
+.gsearch_row.gs_tight .title em {
+  display: none;
+}
+.gsearch_row.gs_tight .title_classic {
+  display: none;
+}
 .gsearch_empty {
   padding: 22px 14px;
   text-align: center;

@@ -25,9 +25,12 @@
 //   1/17 等不到 settle 不落）；点击结果跳转时回填 target（已落行 updateMany 补
 //   target / 未落行直接带 target 插入）；关闭浮窗时未落行的词补落（无跳转）。
 //   查询防抖（250ms）照旧打 /api/global-search，与落盘互不影响
+// · 空间不够隐藏军衔文字（2026-12-01 张老师需求）：行内主文本折叠出省略号
+//   （scrollWidth > clientWidth）即判空间不够，给该行挂 .gs_tight——CSS 隐藏
+//   军衔/称号文字只留徽章图标（旧体系彩字整枚隐藏）；窗口 resize 重测
 // · 样式复用登录浮窗的暗玻璃语言（Monokai 色 #272822/#49483e/#f8f8f2）
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { LEVEL_NAMES } from "@/lib/config";
 import { scoreTime } from "@/lib/format";
@@ -189,6 +192,8 @@ export function GlobalSearch({ loggedIn }: { loggedIn: boolean }) {
   /** 展开状态的术语行下标（2026-11-30 张老师：点击/Enter 术语 → 清空其他项并展开全文） */
   const [termOpen, setTermOpen] = useState<number | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  /** 结果列表 DOM（空间不够检测：逐行测 .gsearch_main 是否溢出） */
+  const listRef = useRef<HTMLUListElement>(null);
   const router = useRouter();
 
   // ---------- 搜索落盘（2026-12-01，口径见文件头注） ----------
@@ -379,6 +384,27 @@ export function GlobalSearch({ loggedIn }: { loggedIn: boolean }) {
     setTermOpen(null);
   }, [results]);
 
+  // 空间不够隐藏军衔文字（2026-12-01 张老师需求，口径见文件头注）：
+  // 每次结果/术语展开态/面板宽度变化后逐行测 .gsearch_main 是否溢出
+  // （scrollWidth > clientWidth = 已折叠出省略号）→ 挂 .gs_tight 隐藏军衔文字。
+  // 测量前先摘掉旧标记（军衔文字回位后再测，宽度才真实）；挂上后本次展示期内
+  // 不回退——若回退，文字回位又会把名字挤折叠，死循环
+  useLayoutEffect(() => {
+    if (!open) return;
+    const measure = () => {
+      const list = listRef.current;
+      if (!list) return;
+      for (const li of Array.from(list.children) as HTMLElement[]) {
+        li.classList.remove("gs_tight");
+        const main = li.querySelector<HTMLElement>(".gsearch_main");
+        if (main && main.scrollWidth > main.clientWidth) li.classList.add("gs_tight");
+      }
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    return () => window.removeEventListener("resize", measure);
+  }, [open, results, termOpen]);
+
   /** 术语行激活：清空其他搜索项，展开该行全文（再次激活收起回列表） */
   function activateTerm(i: number) {
     setTermOpen((cur) => (cur === i ? null : i));
@@ -482,7 +508,7 @@ export function GlobalSearch({ loggedIn }: { loggedIn: boolean }) {
           )
         )}
         {results.length > 0 && (
-          <ul className="gsearch_list">
+          <ul className="gsearch_list" ref={listRef}>
             {/* 术语展开态：清空其他搜索项，只渲染该术语行并展开全文（2026-11-30 张老师） */}
             {(termOpen != null ? [results[termOpen]] : results).map((r, i) => {
               const realIdx = termOpen != null ? termOpen : i;
