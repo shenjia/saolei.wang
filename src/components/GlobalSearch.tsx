@@ -69,6 +69,19 @@ type GsResult =
   /** 术语（2026-11-30 张老师需求）：无跳转，点击/Enter 展开全文 */
   | { type: "term"; name: string; def: string };
 
+/* 反作弊自家节点注册表（2026-12-02 张老师报误判「【整页覆盖层】gsearch_overlay」）：
+   本组件恒挂根布局 body 直子层、.op_root **之外**——练习页排行局中按 / 弹出时，
+   fixed 全屏遮罩盖住棋盘，被 OnlinePlay 全树普查/body 观察器判「外来覆盖层」。
+   与 Toast/LiveNotifyHost/OnlineWatchBar 同模式：遮罩根元素 ref 回调入册
+   （WeakSet 对象身份），OnlinePlay.isOwnNode 沿祖先链命中即放行整棵子树。
+   绝不按 class 放行（class 会被攻击者模仿） */
+const ownGsearchNodes = new WeakSet<Element>();
+
+/** 该元素是否为本组件渲染的真实搜索浮层（含历史元素，卸载由 WeakSet 自动回收） */
+export function isRegisteredGlobalSearch(el: Element): boolean {
+  return ownGsearchNodes.has(el);
+}
+
 const TYPE_LABELS: Record<GsResult["type"], string> = {
   player: "玩家",
   video: "录像",
@@ -462,7 +475,11 @@ export function GlobalSearch({ loggedIn }: { loggedIn: boolean }) {
   const hasQuery = q.trim().length > 0;
 
   return (
-    <div className="gsearch_overlay" onMouseDown={close}>
+    <div
+      className="gsearch_overlay"
+      ref={(el) => { if (el) ownGsearchNodes.add(el); }}
+      onMouseDown={close}
+    >
       <div className="gsearch_panel" onMouseDown={(e) => e.stopPropagation()}>
         <div className="gsearch_head">
           <span className="gsearch_icon">
