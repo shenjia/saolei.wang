@@ -1671,7 +1671,10 @@ export async function getVideoFeed(opts: {
  *  ② 待审：video.record_pending=1（上传时按「若立即过审会刷新上述指针」判定落标），
  *     让未审核的破纪录盘同样不占 (用户,级别) 配额；过审后 status≠10 本路自动退出，
  *     无缝交给 ① 接管，屏蔽行 status=0 两路都不进。 */
-const PB_VIDEO_IDS_SQL = `SELECT id FROM (
+/** pb 集合 BODY（两处消费：fetchFeedDedupIdsImpl 原样 NOT IN/IN；
+ *  fetchFeedDedupCountImpl 用 WITH pb AS (...) 复用，pb 只物化一次）。
+ *  ⚠️ 改动 BODY 必须同步核查两处消费点的语义（2026-10-23 遗产：原 PB_VIDEO_IDS_SQL）。 */
+const PB_VIDEO_IDS_BODY_SQL = `
   SELECT beg_time_video AS id FROM user_scores WHERE beg_time_video IS NOT NULL
   UNION SELECT beg_3bvs_video FROM user_scores WHERE beg_3bvs_video IS NOT NULL
   UNION SELECT int_time_video FROM user_scores WHERE int_time_video IS NOT NULL
@@ -1684,8 +1687,9 @@ const PB_VIDEO_IDS_SQL = `SELECT id FROM (
   UNION SELECT int_3bvs_video FROM user_scores_nf WHERE int_3bvs_video IS NOT NULL
   UNION SELECT exp_time_video FROM user_scores_nf WHERE exp_time_video IS NOT NULL
   UNION SELECT exp_3bvs_video FROM user_scores_nf WHERE exp_3bvs_video IS NOT NULL
-  UNION SELECT id FROM video WHERE status = ${VIDEO_STATUS.NORMAL} AND record_pending = 1
-) pb`;
+  UNION SELECT id FROM video WHERE status = ${VIDEO_STATUS.NORMAL} AND record_pending = 1`;
+
+const PB_VIDEO_IDS_SQL = `SELECT id FROM (${PB_VIDEO_IDS_BODY_SQL}) pb`;
 
 /** 录像行有效评定高级时间的 SQL 表达（与 assess.promotedExpTime 严格同语义，2026-10-28
  *  张老师定：上传后军衔变化的录像按新军衔显示——高级盘且本盘成绩严格更优（或快照为 0）
@@ -1796,7 +1800,17 @@ const fetchFeedDedupIds = unstable_cache(fetchFeedDedupIdsImpl, ["feed-dedup-v5"
 });
 
 /** 首页发现流去重总数（与 fetchFeedDedupIds 口径严格一致）：
- *  Σ 每组 (用户,级别) 的 min(非纪录盘数, 配额) + 纪录盘总数。 */
+ *  Σ 每组 (用户,级别) 的 min(非纪录盘数, 配额) + 纪录盘总数。
+ *  【2026-12-03 计划翻转治理·单遍聚合改写】原「两条 COUNT 分支各扫一遍 video」形态
+ *  （NOT IN 分支 + IN 分支）在优化器计划翻转后单条 avg 2.7–4.9s、rE/次 39–82 万
+ *  （慢日志实证），生产 ANALYZE TABLE 不回退（noflag=1 占 36% 后索引失宜，属优化器
+ *  理性选择）。改写为单遍聚合恒等式：每行要么在 pb 要么不在，故
+ *    min(非pb数, 配额) + pb数 ≡ min(总数 − pb数, 配额) + pb数
+ *  一次 join + 一次 GROUP BY 同时算齐（WITH pb 物化一次共享）。生产 A/B 实测
+ *  （12-03 00:2x 低谷，结果逐位一致 28128/83172 两口径）：noflag 变体 3.0s→1.6s、
+ *  全部版 2.4s→1.4s，且耗时不再随优化器计划翻转波动（驱动形态只剩「video 扫一遍」）。
+ *  反向驱动（vi.noflag_idx 驱动 2.4s）、CTE 仅共享 pb（2.6s）、NOT EXISTS 反连接
+ *  （2.7s）均实测更劣或无增益，弃。 */
 const fetchFeedDedupCountImpl = async (
   level: VideoLevel | "all",
   nf: boolean,
@@ -1806,21 +1820,23 @@ const fetchFeedDedupCountImpl = async (
 ): Promise<number> => {
   void salt;
   const lvCond = level !== "all" ? ` AND v.level = '${assertVideoLevel(level)}'` : "";
-  // 与 fetchFeedDedupIdsImpl 完全同款 join/条件口径（保证行集与计数一致）
+  // 与 fetchFeedDedupIdsImpl 完全同款 join/条件口径（保证行集与计数一致）；
+  // lvCond/stCond 引用 v./vi. 别名，故必须留在 vids CTE 内层原位
   const needsVi = nf || stage !== "";
   const viJoin = needsVi ? ` JOIN video_info vi ON vi.id = v.id${nf ? " AND vi.noflag = 1" : ""}` : "";
   const stCond = stage !== "" ? videoStageCond(stage) : "";
   const rows = await prisma.$queryRawUnsafe<{ c: bigint }[]>(`
-    SELECT (
-      SELECT COALESCE(SUM(q.c), 0) FROM (
-        SELECT LEAST(COUNT(*), ${FEED_USER_LEVEL_QUOTA}) AS c FROM video v${viJoin}
-        WHERE v.status <> ${VIDEO_STATUS.BANNED}${lvCond}${stCond} AND v.id NOT IN (${PB_VIDEO_IDS_SQL})
-        GROUP BY v.user, v.level
-      ) q
-    ) + (
-      SELECT COUNT(*) FROM video v${viJoin}
-      WHERE v.status <> ${VIDEO_STATUS.BANNED}${lvCond}${stCond} AND v.id IN (${PB_VIDEO_IDS_SQL})
-    ) AS c
+    WITH pb AS (${PB_VIDEO_IDS_BODY_SQL}),
+    vids AS (
+      SELECT v.id, v.user, v.level FROM video v${viJoin}
+      WHERE v.status <> ${VIDEO_STATUS.BANNED}${lvCond}${stCond}
+    )
+    SELECT COALESCE(SUM(LEAST(t.cnt - t.pb_cnt, ${FEED_USER_LEVEL_QUOTA}) + t.pb_cnt), 0) AS c
+    FROM (
+      SELECT m.user, m.level, COUNT(*) AS cnt, SUM(m.id IN (SELECT id FROM pb)) AS pb_cnt
+      FROM vids m
+      GROUP BY m.user, m.level
+    ) t
   `);
   return N(rows[0]?.c);
 };
