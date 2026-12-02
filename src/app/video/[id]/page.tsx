@@ -297,6 +297,7 @@ export default async function VideoViewPage({
       level={level}
       noflag={video.noflag}
       boardStr={board}
+      minClicks={video.minClicks}
     >
     <div id="page" className="two_columns">
     <ul id="video_view">

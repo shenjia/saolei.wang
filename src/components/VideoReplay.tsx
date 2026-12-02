@@ -49,8 +49,8 @@ import { evfToRawvf } from "@/lib/evf";
 import { formatRawvf } from "@/lib/rawvf";
 /* 结算面板行定义（共享件，2026-11-08 与练习页统一） */
 import { statsRows } from "@/lib/replay-core";
-/* ZiNi 下界（2026-11-14 张老师需求：数据面板 Ops 行上方） */
-import { calZini } from "@/lib/zini";
+/* ZiNi 下界已于 2026-12-02 由 DOMS 精确最少点击数替换（服务端求解落库，
+   provider prop 透传）；calZini 仅保留在服务端 triage 回退链，本组件不再引用 */
 import { LEVEL_NAMES, type VideoLevel } from "@/lib/config";
 import type { MetricKey, VideoAnalysisPoint } from "@/lib/videoscore";
 /* 五轴评级算法（共享件）；别名避开本文件里的 radarOverall 同名 prop */
@@ -263,9 +263,10 @@ export interface ReplayStats {
   cp: number;
   /** 当前盘面旗数 */
   flags: number;
-  /** ZiNi 下界（2026-11-14 张老师需求：数据面板 Ops 行上方）——引擎初始化时
-   *  由 calZini 按雷位现算一次，盘面属性与回放进度无关 */
-  zini: number;
+  /** DOMS 精确最少点击数（2026-12-02 替换 ZiNi 估计，数据面板 Ops 行上方）——
+   *  服务端求解落库（video_info.min_clicks）由页面下发，盘面属性与回放进度无关；
+   *  缺省/非法（≤0）显示 "*" */
+  minClicks: number;
   /** 胜局（2026-11-27 旁观观看页消费）：引擎重放终态——全部非雷格开出
    *  即胜（EVF 头部 won 恒 false 导出时，观看页以此为准判「完成/未完成」） */
   won: boolean;
@@ -473,8 +474,11 @@ export function runReplay(opts: {
    *  静默快进到该时刻——事件瞬时重放（noDraw＋静音，无 seek 滑行动画），光标
    *  直接落在目标时刻位置后开播。只影响起播瞬间，其余行为零变化 */
   startAt?: number;
+  /** DOMS 精确最少点击数（2026-12-02 替换 ZiNi 估计）：服务端求解落库
+   *  （video_info.min_clicks）由页面经 provider 透传；缺省/非法（≤0）面板显示 "*" */
+  minClicks?: number | null;
 }): Engine {
-  const { wrap, tbody, rows, cols, data, onEnd, onStats, onFace, onButtons, getHostZoom, coverBoard, startAt } = opts;
+  const { wrap, tbody, rows, cols, data, onEnd, onStats, onFace, onButtons, getHostZoom, coverBoard, startAt, minClicks } = opts;
   const N = rows * cols;
   const mines = new Uint8Array(N);
   const nums = new Uint8Array(N);
@@ -506,9 +510,9 @@ export function runReplay(opts: {
   /* ---- 3BV 结构（十七期抽共享 buildBvStructures）---- */
   const bvSt = buildBvStructures(mines, nums, nbR);
   const { board3bv } = bvSt; // solved 系走 solvedScan(bvSt)，结构体内部消费
-  /* ZiNi（2026-11-14 张老师需求：数据面板 Ops 行上方）——已知雷位的贪心下界，
-     纯盘面函数结算时刻恒定；初始化算一次（高级盘亚毫秒），0=无盘面兜底 */
-  const ziniVal = calZini(data.board, cols, rows);
+  /* DOMS（2026-12-02 替换 ZiNi：数据面板 Ops 行上方）——服务端精确解由调用方
+     透传（纯盘面属性与回放进度无关）；未传（旁观页等无库值场景）归 0 → 面板 "*" */
+  const minClicksVal = minClicks && minClicks > 0 ? minClicks : 0;
   /* 回放状态机（0 未开 / 1 开 / 2 旗 / 3 问号）+ 原图类名备份（stop 恢复静态地图） */
   const rstate = new Uint8Array(N);
   const saved = new Array<string>(N);
@@ -973,7 +977,7 @@ export function runReplay(opts: {
       path: pathPx,
       cp: crossings,
       flags: playerFlags,
-      zini: ziniVal,
+      minClicks: minClicksVal,
       won, /* 引擎终态（2026-11-27 旁观观看页消费：真胜局判定——EVF 头部
               won 恒 false 导出（观看用途），观看页结算标题/评级口径以引擎
               重放判定为准，不得用 flags 推断） */
@@ -1509,8 +1513,11 @@ export function runPlayGame(opts: {
   level: VideoLevel;
   /** NF 模式下右键被拦时的反馈（抖 NF 钮，练习页 shakeModeBtn 同款入口） */
   onNfBlocked?: () => void;
+  /** DOMS 精确最少点击数（2026-12-02 替换 ZiNi 估计）：同 runReplay 口径，
+   *  缺省/非法（≤0）面板显示 "*" */
+  minClicks?: number | null;
 }): { destroy: () => void } {
-  const { boardHost, tbody, rows, cols, data, onFace, onStats, onFinish, getModes, onNfBlocked, level } = opts;
+  const { boardHost, tbody, rows, cols, data, onFace, onStats, onFinish, getModes, onNfBlocked, level, minClicks } = opts;
   const N = rows * cols;
   const mines = new Uint8Array(N);
   const nums = new Uint8Array(N);
@@ -1539,8 +1546,9 @@ export function runPlayGame(opts: {
     return r;
   };
   const bvSt = buildBvStructures(mines, nums, nbR);
-  /* ZiNi（2026-11-14 张老师需求）：试玩实时面板同显示，初始化算一次 */
-  const ziniVal = calZini(data.board, cols, rows);
+  /* DOMS（2026-12-02 替换 ZiNi）：试玩实时面板同显示——同一盘录像盘面，
+     服务端精确解与回放引擎同一份（provider 透传），未传归 0 → 面板 "*" */
+  const minClicksVal = minClicks && minClicks > 0 ? minClicks : 0;
   /* 3BV 与录像面板同一分母（试玩实时统计用） */
   const state = new Uint8Array(N); // 0 未开 / 1 开 / 2 旗 / 3 问号
   const cellTd = (i: number) => tbody.rows[(i / cols) | 0].cells[i % cols];
@@ -1657,7 +1665,7 @@ export function runPlayGame(opts: {
       path: Math.round(playPathPx),
       cp: playCrossings,
       flags,
-      zini: ziniVal,
+      minClicks: minClicksVal,
       won: playWon, /* 试玩终态（PlayResult.won 同源判定，emitStats 时随帧带出） */
     };
   }
@@ -2342,6 +2350,7 @@ export function VideoReplayProvider({
   level,
   noflag,
   boardStr,
+  minClicks,
   children,
 }: {
   /** Board 组件渲染的 id="board_{boardId}"，play() 时据此定位棋盘 DOM */
@@ -2372,6 +2381,9 @@ export function VideoReplayProvider({
    *  静态封面与 stop() 恢复都按含旗版渲染（coverBoard 同源传引擎） */
   level?: VideoLevel;
   boardStr?: string;
+  /** DOMS 精确最少点击数（2026-12-02 替换 ZiNi）：详情页服务端随 video_info
+   *  下发，透传回放/试玩引擎数据面板；缺省（旁观页等）面板显示 "*" */
+  minClicks?: number | null;
   children: ReactNode;
 }) {
   const [status, setStatus] = useState<Status>("idle");
@@ -2537,6 +2549,8 @@ export function VideoReplayProvider({
         },
         /* 静态封面恢复用 DB 含旗串（2026-10-31）：与页面封面同源 */
         coverBoard: boardStr,
+        /* DOMS 精确最少点击数（2026-12-02）：详情页下发，数据面板 DOMS 行 */
+        minClicks,
       });
       /* 解析产物留 state 一份：全屏层试玩引擎的布雷数据源（渲染期可读） */
       setReplayData(data);
@@ -2781,6 +2795,7 @@ export function VideoReplayProvider({
             level={level}
             boardId={boardId}
             boardStr={boardStr}
+            minClicks={minClicks}
             status={status}
             replayData={replayData}
             leftPressed={mouseButtons.left}
@@ -2832,7 +2847,7 @@ function ReplayStatsTable({ level, s }: { level: VideoLevel; s: ReplayStats }) {
     crossings: s.cp,
     flags: s.flags,
     ln,
-    zini: s.zini,
+    minClicks: s.minClicks,
   });
   return (
     <>
@@ -3448,6 +3463,7 @@ export function ReplayFullscreen({
   level,
   boardId,
   boardStr,
+  minClicks,
   status = "idle",
   replayData = null,
   leftPressed = false,
@@ -3475,6 +3491,9 @@ export function ReplayFullscreen({
   level: VideoLevel;
   boardId: number;
   boardStr: string;
+  /** DOMS 精确最少点击数（2026-12-02 替换 ZiNi）：详情页下发透传至回放/试玩
+   *  引擎数据面板；缺省（后台审核播放器等无库值场景）面板显示 "*" */
+  minClicks?: number | null;
   /** Provider 的回放状态（standalone 下不传，用内部 fsStatus） */
   status?: Status;
   /** Provider 持有的解析产物（试玩引擎锁定同盘布雷的数据源；鼠标 hover 事件流同源） */
@@ -3719,6 +3738,8 @@ export function ReplayFullscreen({
         getHostZoom: () => zoomRef.current ?? 1,
         /* 静态封面恢复用 DB 含旗串（2026-10-31）：boardStr 即本 FS 层的封面骨架 */
         coverBoard: boardStr,
+        /* DOMS 精确最少点击数（2026-12-02）：详情页下发，数据面板 DOMS 行 */
+        minClicks,
       });
       setFsStatus("playing");
     },
@@ -3764,6 +3785,8 @@ export function ReplayFullscreen({
       getModes,
       onNfBlocked,
       level,
+      /* DOMS 精确最少点击数（2026-12-02）：与回放引擎同一盘同一份 */
+      minClicks,
     });
     setFace("smile");
   }, [getModes, onNfBlocked, level]);

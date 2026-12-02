@@ -61,3 +61,6 @@ next-env.d.ts
 
 # 本地工作档案（AI 会话记忆，含内部工作细节，不入公开仓）
 /.workbuddy/
+
+# DOMS 求解器本地二进制（生产走 DOMS_BIN=/home/deploy/bin/doms，仓库 bin/ 会被 deploy rsync --delete 清掉）
+/bin/

@@ -53,6 +53,7 @@ export const MS_TERMS: MsTerm[] = [
   { name: "completion", aliases: ["完成度", "局面完成度"], def: "局面完成度 = Solved 3BV / 3BV，即已点开的 3BV 与总 3BV 之比。" },
   { name: "ZiNi", def: "解开当前局面所需的理论最少操作次数（含左击、右击、双击）。计算是 NP 难题，主流软件采用估算（贪婪/仿人类/随机三种算法）。@之前为总数，@之后为平均每秒解开的个数。" },
   { name: "H. ZiNi", aliases: ["h zini", "human zini"], def: "仿人类算法的 ZiNi。" },
+  { name: "DOMS", aliases: ["doms", "最优点击", "最少点击"], def: "Deterministically Optimal Minesweeper Solver（qqwref/doms）：已知全部雷位时解开当前局面所需的最少点击数，前沿动态规划求得的精确最优解（非 ZiNi 式估计）。本站数据面板的 DOMS 行即此值。" },
   { name: "G. ZiNi", aliases: ["g zini", "greedy zini"], def: "贪婪算法的 ZiNi，通常 H. ZiNi > G. ZiNi。" },
   { name: "R. ZiNi", aliases: ["r zini", "random zini"], def: "随机算法的 ZiNi。" },
   { name: "8-Way ZiNi", def: "局面旋转 90 度×4 加镜像后旋转×4，共 8 次计算取最小值的 ZiNi（消除旋转导致的计算差异）。" },

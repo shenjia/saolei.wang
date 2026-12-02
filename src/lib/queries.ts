@@ -2268,6 +2268,9 @@ export interface VideoDetail extends VideoListItem {
   /** 比赛标识（2026-11-14 张老师需求）：evf race_identifier / rmv token 段；
    *  NULL=文件无此字段或历史存量——详情页仅在非空时展示「比赛 xxx」 */
   race: string | null;
+  /** DOMS 精确最少点击数（2026-12-02 替换 ZiNi 估计）：回放数据面板 DOMS 行；
+   *  NULL＝未求解/求解失败（面板显示 "*"） */
+  minClicks: number | null;
   /** 所属比赛（2026-11-19 张老师需求）：video.tournament_id——上传自动分拣
    *  （matchTourByRace，race 精确或签名末尾命中）或后台手动挂接落库的权威关系；
    *  详情页「比赛」栏按它优先取比赛（历史盘 race 为 NULL 但签名命中挂接的
@@ -2332,6 +2335,9 @@ export async function getVideoDetail(id: number): Promise<VideoDetail | null> {
     fileVer: N(info.updateTime),
     signature: info.signature,
     race: info.race,
+    // DOMS 精确最少点击数（2026-12-02 替换 ZiNi）：回放数据面板 DOMS 行透传；
+    // NULL＝未求解/求解失败，面板显示 "*"
+    minClicks: info.minClicks,
     tournamentId: v.tournamentId ? N(v.tournamentId) : null,
     clicks: stat?.clicks ?? 0,
     comments: stat?.comments ?? 0,

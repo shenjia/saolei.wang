@@ -361,6 +361,11 @@ model VideoInfo {
   // 录像本体照常展示。只在上传时刻判定落列——历史录像恒 0 不受追溯
   // （如 76668 高级 95BV 老盘成绩照旧有效）
   noRecord   Boolean @default(false) @map("no_record")
+  // DOMS 精确最少点击数（2026-12-02 引入，替换原 Greedy ZiNi 估计）：已知全部雷位时
+  // 拆完本盘所需的最少点击数（左键/右键/chord 各计 1，qqwref/doms 前沿 DP 精确解，
+  // 见 lib/doms.ts）。上传分拣（triageVideo）时由求解器子进程计算落库；NULL＝
+  // 求解失败/未回填——消费方按「无值」降级（展示层显示 *；triage bit4 回退贪心 ZiNi）
+  minClicks  Int?    @map("min_clicks") @db.Int
   // 比赛标识（2026-11-14 张老师需求）：录像文件内嵌的赛事标识字段——
   // evf＝race_identifier（元扫雷 v0.1–v0.4 头部标准字段，元/Vienna 比赛工具写入）；
   // rmv＝玩家信息第 4 段 token（ms-toollib RmvVideo 权威判例即 race_identifier，
