@@ -2,6 +2,8 @@
 // 全量录像检索与处置：级别 / 状态 / NF / 时间范围 / 玩家，行内可审核、下载、彻底删除。
 // 2026-10-23：tbody 收进客户端 AdminVideoTable——「播放」列（点击列前）弹全屏播放器
 // （与审核页同一套）；「时间」列成绩＝新标签页打开前台录像详情页。
+// 2026-12-02（张老师需求）：比赛列未挂接直接显示「无」（行内挂接收口到比赛详情页）；
+// 新增「比赛」筛选（全部/非比赛/逐场）；排序下拉去掉「最新上传」（默认即最新上传）。
 
 import Link from "next/link";
 import { Suspense } from "react";
@@ -48,13 +50,14 @@ export default async function AdminVideosPage({ searchParams }: { searchParams: 
     status: sp.status,
     nf: sp.nf,
     software: sp.software,
+    comp: sp.comp,
     from: sp.from,
     to: sp.to,
     order: sp.order,
     page: Math.max(1, parseInt(sp.page ?? "1", 10) || 1),
   };
   const { rows, total, pageSize, page } = await getVideoListAdmin(filter);
-  // 全量比赛选项（2026-11-13 二期：行内挂接比赛用；比赛总量小一次取回）
+  // 全量比赛选项（2026-12-02 张老师需求：比赛筛选下拉用；挂接入口在比赛详情页「添加录像」）
   const comps = (await prisma.tournament.findMany({
     orderBy: { id: "asc" },
     select: { id: true, name: true, shortName: true },
@@ -108,19 +111,29 @@ export default async function AdminVideosPage({ searchParams }: { searchParams: 
                 ],
               },
               {
+                name: "comp",
+                type: "select",
+                prefix: "比赛",
+                options: [
+                  ["", "全部"],
+                  ["none", "非比赛"],
+                  ...comps.map((c) => [String(c.id), c.name] as [string, string]),
+                ],
+              },
+              { name: "from", type: "date", prefix: "上传自" },
+              { name: "to", type: "date", prefix: "至" },
+              {
                 name: "order",
                 type: "select",
                 prefix: "排序",
                 options: [
-                  ["new", "最新上传"],
+                  ["", "默认"],
                   ["old", "最早上传"],
                   ["time", "用时最快"],
                   ["board", "3BV 最高"],
                   ["click", "点击最多"],
                 ],
               },
-              { name: "from", type: "date", prefix: "上传自" },
-              { name: "to", type: "date", prefix: "至" },
             ]}
           />
         </Suspense>
@@ -148,7 +161,7 @@ export default async function AdminVideosPage({ searchParams }: { searchParams: 
                 <th>操作</th>
               </tr>
             </thead>
-            <AdminVideoTable rows={rows} isSuper={isSuper} comps={comps} />
+            <AdminVideoTable rows={rows} isSuper={isSuper} />
           </table>
         </div>
 

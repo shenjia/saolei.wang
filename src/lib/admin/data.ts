@@ -911,6 +911,8 @@ export interface VideoFilter {
   nf?: string;
   /** 软件筛选（2026-10-28）：arbiter/clone/vienna/saoleiwang/yuan/none */
   software?: string;
+  /** 比赛筛选（2026-12-02 张老师需求）：none=非比赛（未挂接）/ 数字=比赛 id / 缺省=全部 */
+  comp?: string;
   q?: string;
   from?: string;
   to?: string;
@@ -971,6 +973,14 @@ function videoWhere(f: VideoFilter): {
   } else if (f.software === "none") {
     conds.push("(vi.software IS NULL OR vi.software = '')");
     joinsNeeded = true;
+  }
+  // 比赛筛选（2026-12-02 张老师需求）：挂接关系在 video 表自身（raw 列名 competition_id），
+  // 不引别表列 → joinsNeeded 保持 false，COUNT 短路口径不受影响
+  if (f.comp === "none") {
+    conds.push("v.competition_id IS NULL");
+  } else if (f.comp && /^\d+$/.test(f.comp)) {
+    conds.push("v.competition_id = ?");
+    params.push(BigInt(f.comp));
   }
   const q = (f.q ?? "").trim();
   if (q) {

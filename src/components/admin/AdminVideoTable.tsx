@@ -22,12 +22,9 @@ import { confirmDialogChecked } from "@/components/Confirm";
 export function AdminVideoTable({
   rows,
   isSuper,
-  comps,
 }: {
   rows: AdminVideoRow[];
   isSuper: boolean;
-  /** 全量比赛选项（2026-11-13 二期挂接比赛用，比赛总量小服务端一次取回） */
-  comps: { id: number; name: string; shortName: string }[];
 }) {
   /** 全屏回放播放器（点时间列弹出，Esc/关闭按钮退出） */
   const [playTarget, setPlayTarget] = useState<AdminPlayerTarget | null>(null);
@@ -124,9 +121,10 @@ export function AdminVideoTable({
             <td className="num">{v.downloads || "—"}</td>
             <td className="num">{v.comments || "—"}</td>
             <td className="sub">{v.createTime ? <RelTime time={v.createTime} /> : "—"}</td>
-            {/* 比赛列（2026-11-13 二期张老师需求）：显示所属比赛，行内可挂接/解除 */}
+            {/* 比赛列（2026-12-02 张老师需求）：已挂接=比赛名链接+「解除」；未挂接=直接显示「无」。
+                挂接入口收口到比赛详情页「添加录像」，本页不再行内挂接 */}
             <td className="c comp_attach_cell">
-              <CompAttachCell v={v} comps={comps} />
+              <CompAttachCell v={v} />
             </td>
             <td className="ops">
               {v.status !== VIDEO_STATUS.REVIEWED && (
@@ -215,59 +213,24 @@ function BanVideoButton({ v }: { v: AdminVideoRow }) {
   );
 }
 
-/** 比赛挂接单元格（2026-11-13 二期张老师需求）：录像管理行内手动将录像加入某场比赛。
- *  已挂接=比赛名链接 +「解除」；未挂接=下拉选比赛 +「挂接」。走 ops video.tournament
- * （tournamentId=0 表示解除），挂接成功服务端写「玩家更新成绩」比赛动态。 */
-function CompAttachCell({
-  v,
-  comps,
-}: {
-  v: AdminVideoRow;
-  comps: { id: number; name: string; shortName: string }[];
-}) {
-  const { run, busy } = useOp();
-  const [sel, setSel] = useState("");
-
-  if (v.compId) {
-    return (
-      <span className="comp_attach_on">
-        <Link className="link" href={`/tournaments/${v.compId}`} target="_blank" prefetch={false}>
-          {v.compName ?? `#${v.compId}`}
-        </Link>
-        <AdminAction
-          op="video.tournament"
-          params={{ id: v.id, tournamentId: 0 }}
-          label="解除"
-          confirm={`确认解除录像 #${v.id} 的比赛挂接？`}
-        />
-      </span>
-    );
+/** 比赛单元格（2026-12-02 张老师需求：未挂接直接显示「无」，本页不再行内挂接——
+ *  挂接入口收口到比赛详情页「添加录像」（tournament.addVideos）。
+ *  已挂接=比赛名链接 +「解除」（走 ops video.tournament，tournamentId=0 表示解除）。 */
+function CompAttachCell({ v }: { v: AdminVideoRow }) {
+  if (!v.compId) {
+    return <span className="sub">无</span>;
   }
-
   return (
-    <span className="comp_attach_pick">
-      <select
-        className="admin_input sm"
-        value={sel}
-        disabled={busy || comps.length === 0}
-        onChange={(e) => setSel(e.target.value)}
-        title={comps.length === 0 ? "暂无比赛，先到「比赛管理」发起" : "选择要挂接的比赛"}
-      >
-        <option value="">选择比赛…</option>
-        {comps.map((c) => (
-          <option key={c.id} value={c.id}>
-            {`#${c.id} ${c.name}`}
-          </option>
-        ))}
-      </select>
-      <button
-        type="button"
-        className="admin_btn sm primary"
-        disabled={busy || !sel}
-        onClick={() => sel && run("video.tournament", { id: v.id, tournamentId: Number(sel) })}
-      >
-        {busy ? "…" : "挂接"}
-      </button>
+    <span className="comp_attach_on">
+      <Link className="link" href={`/tournaments/${v.compId}`} target="_blank" prefetch={false}>
+        {v.compName ?? `#${v.compId}`}
+      </Link>
+      <AdminAction
+        op="video.tournament"
+        params={{ id: v.id, tournamentId: 0 }}
+        label="解除"
+        confirm={`确认解除录像 #${v.id} 的比赛挂接？`}
+      />
     </span>
   );
 }
