@@ -296,6 +296,34 @@ export function PrizeTable({
     window.location.reload();
   };
 
+  // ---------- 广播通知（2026-12-03 张老师需求） ----------
+  // 给名单里所有玩家各发一条系统通知（服务端逐人拼文案：名次 + 金额 + 发放状态）。
+  // 先确认防误触——广播出去的消息不可撤回，只能在消息页逐条清空
+  const broadcast = async () => {
+    const ok = await confirmDialog({
+      title: "广播通知",
+      message: (
+        <>
+          将向奖金名单的全部 <b>{rows.length}</b> 名玩家各发一条系统通知：
+          <br />· 已发放的告知「奖金 ¥X 已发放」
+          <br />· 未发放但填了金额的告知「奖金 ¥X 待发放」
+          <br />· 金额为 0 的只告知名次与感谢参赛
+          <br />
+          <em>发送后不可撤回，确认发送？</em>
+        </>
+      ),
+    });
+    if (!ok) return;
+    setBusy(true);
+    const res = await postOp("tournament.prize.broadcast", { id: tournamentId });
+    setBusy(false);
+    if (!res.ok) {
+      toast(res.error ?? "发送失败", "error");
+      return;
+    }
+    toast(res.message ?? "已发送", "success", 2400);
+  };
+
   // ---------- 列管理 ----------
   const addColumn = async () => {
     const name = newName.trim();
@@ -387,6 +415,15 @@ export function PrizeTable({
             + 添加列
           </button>
         )}
+        <button
+          type="button"
+          className="admin_btn"
+          disabled={busy}
+          title="给名单里所有玩家各发一条系统通知（带名次/金额/发放状态）"
+          onClick={() => void broadcast()}
+        >
+          📢 广播通知
+        </button>
         <span className="prize_filter" role="group" aria-label="按发放状态筛选">
           {(
             [

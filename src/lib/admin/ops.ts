@@ -226,6 +226,9 @@ export const OP_LEVELS: Record<string, AdminLevel> = {
   "tournament.prize.setCell": "administrator",
   "tournament.prize.setPaid": "administrator",
   "tournament.prize.autofill": "administrator",
+  // 奖金名单广播（2026-12-03 张老师需求）：奖金管理页一键给名单里所有玩家发系统通知
+  // （每人一条，带名次/金额/发放状态个性化文案）。涉钱口径的对外宣告，同列超管
+  "tournament.prize.broadcast": "administrator",
   "site.setMaintenance": "administrator",
   // API key 管理（2026-10-24 公开 API 体系）：签发/吊销都是超管权限——
   // key 即数据出口凭据，签发对象需张老师把关
@@ -2251,6 +2254,70 @@ async function dispatch(
       return {
         ok: true,
         message: `已按分配方案填写：${res.snap.rows.length} 人，合计 ¥${res.total.toLocaleString("en-US")}`,
+      };
+    }
+
+    /**
+     * 奖金名单广播（2026-12-03 张老师需求）：给奖金管理页名单里的所有玩家各发一条
+     * 系统通知。文案逐人个性化（名次 + 金额 + 发放状态），三种形态：
+     *   · 已发放且金额 >0：恭喜 + 金额已发放
+     *   · 未发放但金额 >0：名次 + 金额待发放
+     *   · 金额为 0：只报名次与感谢参赛
+     * 收件人＝奖金快照名单（服务端 loadPrizeSnapshot 重算，不信任前端传 UID）；
+     * 消息形态同全站广播：is_system=1、发件人=操作管理员（MessageFeed 显示「【系统广播】」）。
+     * 金额格式化：整数不带小数，否则两位小数（与奖金页 fmtAmt 同口径）。
+     */
+    case "tournament.prize.broadcast": {
+      const compId = toId(p.id);
+      if (!compId) return { ok: false, error: "参数错误：缺少比赛 ID" };
+      const comp = await prisma.tournament.findUnique({
+        where: { id: BigInt(compId) },
+        select: { name: true },
+      });
+      if (!comp) return { ok: false, error: `比赛 #${compId} 不存在` };
+      const { snap } = await loadPrizeSnapshot(compId);
+      if (!snap.rows.length) return { ok: false, error: "奖金名单为空，暂无可通知的玩家" };
+      // 收件人与 user_auth 求交——账号已注销/不存在的 uid 不落行（同 broadcastFinishers 口径）
+      const uidSet = new Set(snap.rows.map((r) => r.uid));
+      const users = await prisma.userAuth.findMany({
+        where: { id: { in: [...uidSet].map((n) => BigInt(n)) } },
+        select: { id: true },
+      });
+      if (!users.length) return { ok: false, error: "名单中的玩家账号均已注销，无可通知对象" };
+      const alive = new Set(users.map((u) => Number(u.id)));
+      const fmtAmt = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(2));
+      const ts = BigInt(now());
+      const actorBig = BigInt(actor.uid);
+      let sent = 0;
+      for (const r of snap.rows) {
+        if (!alive.has(r.uid)) continue;
+        const total = roundAmount(Object.values(r.amounts).reduce((s, v) => s + v, 0));
+        const link = `[url /tournaments/${compId}]比赛详情页[/url]`;
+        const content = (
+          r.paid && total > 0
+            ? `恭喜！你在比赛「${comp.name}」中获得第 ${r.rank} 名，奖金 ¥${fmtAmt(total)} 已发放，详情见 ${link}`
+            : total > 0
+              ? `你在比赛「${comp.name}」中获得第 ${r.rank} 名，奖金 ¥${fmtAmt(total)} 待发放，详情见 ${link}`
+              : `你在比赛「${comp.name}」中获得第 ${r.rank} 名，感谢参赛！详情见 ${link}`
+        ).slice(0, MESSAGE_CONTENT_LIMIT);
+        await prisma.message.create({
+          data: {
+            fromUser: actorBig,
+            toUser: BigInt(r.uid),
+            content,
+            isRead: false,
+            isSystem: true,
+            createTime: ts,
+            updateTime: ts,
+          },
+        });
+        notifyUserUnread(r.uid);
+        sent++;
+      }
+      return {
+        ok: true,
+        message: `已向「${comp.name}」奖金名单的 ${sent} 名玩家发送系统通知`,
+        done: sent,
       };
     }
 
