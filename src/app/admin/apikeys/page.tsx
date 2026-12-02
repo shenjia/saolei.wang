@@ -9,8 +9,8 @@ import { AdminCard } from "@/components/admin/Widgets";
 import { AdminAction } from "@/components/admin/AdminAction";
 import { ApiKeyCreateForm } from "@/components/admin/ApiKeyCreateForm";
 import { ApiKeyRowActions } from "@/components/admin/ApiKeyRowActions";
-import { TrendChart, SERIES_COLORS, type Series } from "@/components/admin/Charts";
-import { dayStart } from "@/lib/admin/stats";
+import { TrendChart, type Series } from "@/components/admin/Charts";
+import { dayStart, dayIndexToDate } from "@/lib/admin/stats";
 import { formatDate } from "@/lib/format";
 import Link from "next/link";
 
@@ -19,33 +19,34 @@ export const metadata = { title: "API Key 管理 | 管理后台" };
 
 const N = (v: bigint | number | null | undefined): number => Number(v ?? 0);
 
-/** 今日调用走势（2026-10-25）：api_key_usage 小时桶（+08:00，口径同 stats.ts，不依赖时区） */
-async function todayUsage(keys: { id: bigint; name: string }[]): Promise<{
+/** 趋势线统一绿色系（2026-12-02 张老师定）：主亮绿与 key 详情页同源，其余按深浅区分序列 */
+const GREENS = ["#a6e22e", "#7ee787", "#3f9d4f", "#d7ff8c", "#5da43b", "#1e7a3c"];
+
+/** 近 7 日调用走势（2026-12-02 张老师定：今日小时图改 7 天按天图，趋势线统一绿色系）：
+ *  api_key_usage 按天桶（+08:00，口径同 stats.ts，不依赖时区）。
+ *  hour = FLOOR((t+28800)/3600)，故 FLOOR(hour/24) 即 +08:00 天序号 */
+async function weekUsage(keys: { id: bigint; name: string }[]): Promise<{
   labels: string[];
   series: Series[];
   total: number;
 }> {
-  const today0 = dayStart(0);
-  const hourBase = Math.floor((today0 + 28800) / 3600);
-  const rows = await prisma.$queryRaw<Array<{ h: bigint; k: bigint; c: bigint }>>`
-    SELECT hour - ${hourBase} AS h, \`key\` AS k, CAST(calls AS SIGNED) AS c
-    FROM api_key_usage WHERE hour >= ${hourBase}
+  const dayBase = Math.floor((dayStart(6) + 28800) / 86400);
+  const rows = await prisma.$queryRaw<Array<{ d: bigint; k: bigint; c: bigint }>>`
+    SELECT CAST(FLOOR(hour / 24) AS SIGNED) - ${dayBase} AS d, \`key\` AS k, CAST(calls AS SIGNED) AS c
+    FROM api_key_usage WHERE hour >= ${dayBase * 24}
   `;
-  const now = Math.floor(Date.now() / 1000);
-  const curHour = Math.floor((now + 28800) / 3600) - hourBase;
-  const nHours = Math.min(24, curHour + 1);
-  const labels = Array.from({ length: nHours }, (_, i) => `${i}时`);
+  const labels = Array.from({ length: 7 }, (_, i) => dayIndexToDate(dayBase + i));
 
   const nameOf = new Map<number, string>([[0, "草案 key（env）"]]);
   for (const k of keys) nameOf.set(Number(k.id), k.name);
 
   const byKey = new Map<number, number[]>();
   for (const r of rows) {
-    const h = N(r.h);
-    if (h < 0 || h >= nHours) continue;
+    const d = N(r.d);
+    if (d < 0 || d >= 7) continue;
     const kid = N(r.k);
-    const arr = byKey.get(kid) ?? new Array<number>(nHours).fill(0);
-    arr[h] += N(r.c);
+    const arr = byKey.get(kid) ?? new Array<number>(7).fill(0);
+    arr[d] += N(r.c);
     byKey.set(kid, arr);
   }
 
@@ -61,7 +62,7 @@ async function todayUsage(keys: { id: bigint; name: string }[]): Promise<{
       key: s.key,
       label: s.label,
       values: s.values,
-      color: SERIES_COLORS[i % SERIES_COLORS.length],
+      color: GREENS[i % GREENS.length],
     }));
 
   return {
@@ -74,7 +75,7 @@ async function todayUsage(keys: { id: bigint; name: string }[]): Promise<{
 export default async function AdminApiKeysPage() {
   await requireAdmin("administrator");
   const keys = await prisma.apiKey.findMany({ orderBy: { id: "desc" } });
-  const usage = await todayUsage(keys.map((k) => ({ id: k.id, name: k.name })));
+  const usage = await weekUsage(keys.map((k) => ({ id: k.id, name: k.name })));
 
   return (
     <>
@@ -87,11 +88,11 @@ export default async function AdminApiKeysPage() {
         <ApiKeyCreateForm />
       </AdminCard>
 
-      <AdminCard title={`今日调用走势（${usage.total.toLocaleString("zh-CN")} 次）`} more={<span className="sub">0 时起 · 累计到当前小时 · 点击图例下方合作方名看分接口统计 · <Link href="/admin/apikeys/0">草案 key（env）</Link></span>}>
-        {usage.labels.length > 1 ? (
-          <TrendChart dates={usage.labels} series={usage.series} unit=" 次" rawLabel height={200} legendHrefBase="/admin/apikeys" />
+      <AdminCard title={`近 7 日调用走势（${usage.total.toLocaleString("zh-CN")} 次）`} more={<span className="sub">按天合计 · 含今日 · 点击图例下方合作方名看分接口统计 · <Link href="/admin/apikeys/0">草案 key（env）</Link></span>}>
+        {usage.total > 0 ? (
+          <TrendChart dates={usage.labels} series={usage.series} unit=" 次" height={200} legendHrefBase="/admin/apikeys" />
         ) : (
-          <div className="admin_empty">今日暂无调用</div>
+          <div className="admin_empty">近 7 日暂无调用</div>
         )}
       </AdminCard>
 
