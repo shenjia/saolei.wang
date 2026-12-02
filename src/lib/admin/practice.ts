@@ -122,38 +122,51 @@ export async function getPracticeModes(days = 7): Promise<{
  *  spectate 允许旁观为 2026-11-30 第十列（开关 11-27 上线、排行模式专属；起记前
  *  旧局列为 0，7 日窗口一周自然补齐）
  *  旁观状态 sw_wview / 同练状态 sw_wpeer 为 2026-11-30 第十一、十二列（体验面板两个
- *  显示开关，当天上线当天起记——张老师定「也要在开关占比里统计」） */
+ *  显示开关，当天上线当天起记——张老师定「也要在开关占比里统计」）
+ *  time 显示计时 sw_time 为 2026-12-02 第十三列（开关 12-01 上线隔天接入埋点）
+ *  2026-12-02 张老师定：返回值按前台设置浮窗「体验 / 操作」两 tab 分组返回
+ *  （体验/操作分组与 OnlinePlay.tsx gs_panel_experience / gs_panel_operation 完全一致，
+ *  允许旁观已移出设置浮窗为排行专属钮，归入体验组展示）；
+ *  ⚠️ 铁律：练习设置今后新增任何开关，都必须同批接入埋点 payload、track API、
+ *  sw_* 落库列与本函数——联动统计不漏项 */
 export async function getPracticeSwitches(days = 7): Promise<{
-  items: { label: string; value: number }[];
+  exp: { label: string; value: number }[];
+  ops: { label: string; value: number }[];
   total: number;
 }> {
   const now = Math.floor(Date.now() / 1000);
   const todayIdx = Math.floor((now + 28800) / 86400);
   const fromIdx = Math.max(todayIdx - (days - 1), LEVEL_CLEAN_SINCE_DAY);
   const rows = await prisma.$queryRawUnsafe<{
-    qmark: bigint; stats: bigint; sndfb: bigint; shot: bigint; qretry: bigint; wheel: bigint; pixel: bigint; wall: bigint; webfs: bigint; spectate: bigint; wview: bigint; wpeer: bigint; plays: bigint;
+    qmark: bigint; stats: bigint; sndfb: bigint; shot: bigint; qretry: bigint; wheel: bigint; pixel: bigint; wall: bigint; webfs: bigint; spectate: bigint; wview: bigint; wpeer: bigint; time: bigint; plays: bigint;
   }[]>(
     `SELECT SUM(sw_qmark) qmark, SUM(sw_stats) stats, SUM(sw_sndfb) sndfb, SUM(sw_shot) shot,
             SUM(sw_qretry) qretry, SUM(sw_wheel) wheel, SUM(sw_pixel) pixel, SUM(sw_wall) wall,
-            SUM(sw_webfs) webfs, SUM(sw_spectate) spectate, SUM(sw_wview) wview, SUM(sw_wpeer) wpeer, SUM(plays) plays
+            SUM(sw_webfs) webfs, SUM(sw_spectate) spectate, SUM(sw_wview) wview, SUM(sw_wpeer) wpeer,
+            SUM(sw_time) time, SUM(plays) plays
      FROM practice_daily WHERE day >= ?`,
     fromIdx
   );
   const r = rows[0];
   return {
-    items: [
-      { label: "问号标记", value: N(r?.qmark) },
-      { label: "数据统计", value: N(r?.stats) },
-      { label: "声音反馈", value: N(r?.sndfb) },
-      { label: "自动截屏", value: N(r?.shot) },
-      { label: "快速重开", value: N(r?.qretry) },
-      { label: "滚轮缩放", value: N(r?.wheel) },
-      { label: "像素风格", value: N(r?.pixel) },
-      { label: "BV收集墙", value: N(r?.wall) },
-      { label: "网页全屏", value: N(r?.webfs) },
-      { label: "允许旁观", value: N(r?.spectate) },
+    // 体验组：与前台设置浮窗「体验设置」tab 同组同序（2026-12-02 张老师定）
+    exp: [
       { label: "旁观状态", value: N(r?.wview) },
       { label: "同练状态", value: N(r?.wpeer) },
+      { label: "BV收集墙", value: N(r?.wall) },
+      { label: "数据统计", value: N(r?.stats) },
+      { label: "自动截屏", value: N(r?.shot) },
+      { label: "声音反馈", value: N(r?.sndfb) },
+      { label: "显示计时", value: N(r?.time) },
+      { label: "网页全屏", value: N(r?.webfs) },
+      { label: "像素风格", value: N(r?.pixel) },
+      { label: "允许旁观", value: N(r?.spectate) }, // 排行专属钮（已移出设置浮窗），归体验组展示
+    ],
+    // 操作组：与前台设置浮窗「操作设置」tab 同组同序
+    ops: [
+      { label: "问号标记", value: N(r?.qmark) },
+      { label: "快速重开", value: N(r?.qretry) },
+      { label: "滚轮缩放", value: N(r?.wheel) },
     ],
     total: N(r?.plays),
   };

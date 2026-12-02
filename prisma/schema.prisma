@@ -1176,6 +1176,7 @@ model PracticeDaily {
   swSpectate Int    @default(0) @map("sw_spectate") // 允许旁观（2026-11-30 第十列；开关 11-27 上线，仅排行局有意义，老客户端缺省 0 稀释占比）
   swWview   Int    @default(0) @map("sw_wview") // 旁观状态（2026-11-30 第十一列；体验面板显示开关，右侧旁观人数徽标+「来了」提示；开关当天上线当天起记）
   swWpeer   Int    @default(0) @map("sw_wpeer") // 同练状态（2026-11-30 第十二列；体验面板显示开关，左侧「N人正在一起练习」；开关当天上线当天起记）
+  swTime    Int    @default(0) @map("sw_time") // 显示计时（2026-12-02 第十三列；开关 12-01 上线隔天接入埋点，起记前旧局 0 稀释占比；2026-12-02 张老师定：练习设置新增开关必须联动本系列列）
   createTime BigInt @default(0) @map("create_time") @db.BigInt // 当日首盘 Unix 秒
   updateTime BigInt @default(0) @map("update_time") @db.BigInt // 当日最近一盘 Unix 秒
 

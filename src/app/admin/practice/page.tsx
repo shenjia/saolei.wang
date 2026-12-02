@@ -6,6 +6,7 @@
 
 import { AdminCard } from "@/components/admin/Widgets";
 import { BarList, ColumnChart, Donut, TrendChart, type Series } from "@/components/admin/Charts";
+import { SwitchShareTabs } from "@/components/admin/SwitchShareTabs";
 import { PracticeRegionBoard } from "@/components/admin/PracticeRegionBoard";
 import { ServerStatusPanel } from "@/components/admin/ServerStatusPanel";
 import { getPracticeDays, getPracticeHourly, getPracticeModes, getPracticeSwitches, getPracticeTrend, getRegionToday, PRACTICE_LEVEL_COLORS, LEVEL_CLEAN_SINCE } from "@/lib/admin/practice";
@@ -83,29 +84,12 @@ export default async function AdminPracticePage() {
             )}
           </AdminCard>
           {/* 开关占比（2026-11-01 张老师定）：设置浮窗各开关打开比例——
-              val 列直接显百分比（22:56 定稿：去掉名称后缀的括号百分比，档位配色
-              >66% 绿 / >33% 黄 / 其余红）；分母=同期总盘数（老客户端缺省关，
-              起记日前旧局稀释占比）；像素风格 2026-11-10 第七列起记；
-              BV收集墙 2026-11-16 第八列起记（当天上线）；
-              网页全屏 2026-11-24 第九列起记（当天上线）；
-              允许旁观 2026-11-30 第十列起记（开关 11-27 上线，当天起记）；
-              旁观状态 / 同练状态 2026-11-30 第十一、十二列起记（体验面板显示开关，当天上线） */}
+              分母=同期总盘数（老客户端缺省关，起记日前旧局稀释占比）；
+              2026-12-02 张老师定：卡片拆「体验 / 操作」两筛选 tab（与前台设置浮窗
+              分组一致、默认体验），并接入第十三列「显示计时」；分组/档位配色/
+              百分比口径在 SwitchShareTabs.tsx 与 lib/admin/practice.ts getPracticeSwitches */}
           <AdminCard title="开关占比（近 7 天）" className="h100">
-            {switches.total > 0 ? (
-              <BarList
-                items={switches.items.map((s) => {
-                  const pct = Math.round((s.value / switches.total) * 100);
-                  return {
-                    label: s.label,
-                    value: pct,
-                    color: pct > 66 ? "#a6e22e" : pct > 33 ? "#fdc61d" : "#f92672",
-                  };
-                })}
-                unit="%"
-              />
-            ) : (
-              <div className="admin_empty">暂无开关数据（自今日起记）</div>
-            )}
+            <SwitchShareTabs exp={switches.exp} ops={switches.ops} total={switches.total} />
           </AdminCard>
         </div>
       </div>

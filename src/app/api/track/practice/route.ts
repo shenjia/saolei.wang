@@ -45,6 +45,9 @@ export async function POST(req: NextRequest) {
 // spectate 允许旁观（2026-11-30 第十列 sw_spectate；开关 11-27 上线，排行模式专属）
 // watchViewers 旁观状态（2026-11-30 第十一列 sw_wview）/ watchPeers 同练状态（第十二列 sw_wpeer）：
 // 体验面板两个显示开关，当天上线当天起记（2026-11-30 张老师定「也要在开关占比里统计」）
+// showTimer 显示计时（2026-12-02 第十三列 sw_time；开关 12-01 上线隔天接入，起记前旧局 0 稀释占比）
+// ⚠️ 铁律（2026-12-02 张老师定）：练习设置今后新增任何开关，都必须同批接入
+// payload 字段 + 本处解析 + sw_* 落库列 + 后台「开关占比」，联动统计不漏项
   const swQmark = body.qmark === true;
   const swStats = body.showStats === true;
   const swSndfb = body.sndFb === true;
@@ -57,6 +60,7 @@ export async function POST(req: NextRequest) {
   const swSpectate = body.spectate === true;
   const swWview = body.watchViewers === true;
   const swWpeer = body.watchPeers === true;
+  const swTime = body.showTimer === true;
   if (
     !LEVELS.has(level) ||
     /* csec 允许 0（2026-11-16 去厘秒化）：3BV=1 一击局真实成绩 0ms，胜局埋点
@@ -97,11 +101,11 @@ export async function POST(req: NextRequest) {
     INSERT INTO practice_daily (day, user_id, plays, wins, plays_beg, plays_int, plays_exp,
       wins_beg, wins_int, wins_exp, wins_cus, act_points, pts_beg, pts_int, pts_exp,
       mode_ranked, mode_nf, mode_ng, mode_sq, mode_combo,
-      sw_qmark, sw_stats, sw_sndfb, sw_shot, sw_qretry, sw_wheel, sw_pixel, sw_wall, sw_webfs, sw_spectate, sw_wview, sw_wpeer, create_time, update_time)
+      sw_qmark, sw_stats, sw_sndfb, sw_shot, sw_qretry, sw_wheel, sw_pixel, sw_wall, sw_webfs, sw_spectate, sw_wview, sw_wpeer, sw_time, create_time, update_time)
     VALUES (${day}, ${uid}, 1, ${wonInt}, ${begInc}, ${intInc}, ${expInc},
       ${winBegInc}, ${winIntInc}, ${winExpInc}, ${winCusInc}, ${pts}, ${ptsBeg}, ${ptsInt}, ${ptsExp},
       ${ranked ? 1 : 0}, ${nfOn ? 1 : 0}, ${ngOn ? 1 : 0}, ${sqOn ? 1 : 0}, ${comboOn ? 1 : 0},
-      ${swQmark ? 1 : 0}, ${swStats ? 1 : 0}, ${swSndfb ? 1 : 0}, ${swShot ? 1 : 0}, ${swQretry ? 1 : 0}, ${swWheel ? 1 : 0}, ${swPixel ? 1 : 0}, ${swWall ? 1 : 0}, ${swWebfs ? 1 : 0}, ${swSpectate ? 1 : 0}, ${swWview ? 1 : 0}, ${swWpeer ? 1 : 0}, ${now}, ${now})
+      ${swQmark ? 1 : 0}, ${swStats ? 1 : 0}, ${swSndfb ? 1 : 0}, ${swShot ? 1 : 0}, ${swQretry ? 1 : 0}, ${swWheel ? 1 : 0}, ${swPixel ? 1 : 0}, ${swWall ? 1 : 0}, ${swWebfs ? 1 : 0}, ${swSpectate ? 1 : 0}, ${swWview ? 1 : 0}, ${swWpeer ? 1 : 0}, ${swTime ? 1 : 0}, ${now}, ${now})
     ON DUPLICATE KEY UPDATE
       plays = plays + 1,
       wins = wins + ${wonInt},
@@ -133,6 +137,7 @@ export async function POST(req: NextRequest) {
       sw_spectate = sw_spectate + ${swSpectate ? 1 : 0},
       sw_wview = sw_wview + ${swWview ? 1 : 0},
       sw_wpeer = sw_wpeer + ${swWpeer ? 1 : 0},
+      sw_time = sw_time + ${swTime ? 1 : 0},
       update_time = ${now}
   `;
   // 小时分布桶（2026-10-27 /admin/practice 24h 图）：与主计数独立 UPSERT，
