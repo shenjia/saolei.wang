@@ -17,8 +17,9 @@
  * 新会话，state 与该场封口的每条 rep 都打上同一 sessionId。feed **只下发当前
  * 这一场的 rep**：玩家停止后不再下发录像；开新一场只下发新录像（上一场的
  * 旧 rep 仍在 index 里做 24h 滚动清理，但永不再下发）。
- * 「开新会话」判定：state 不存在（从未旁观 / 超时封口后已摘）、或**换局**且心跳
- * 已超 LIVE_STALE_MS（停了又开新局）、或旧 state 无 sessionId（部署遗留）。
+ * 「开新会话」判定：state 不存在（从未旁观；2026-12-02 方案B 起 sealIfStale
+ * 超时封口后**不再摘 state**）、或**换局**且心跳已超 LIVE_STALE_MS（停了又
+ * 开新局）、或旧 state 无 sessionId（部署遗留）。
  * 同局卡顿超时后恢复**沿用**——不是停止，否则同局被切成两场。
  *
  * 封口时机：换局（重开/切级别/新局）、局终 final 心跳、观众轮询发现的超时局。
@@ -43,6 +44,13 @@ const KEEP_COUNT = 20;
 const KEEP_MS = 24 * 60 * 60 * 1000;
 /** state 超过此时时长未心跳＝玩家已断线，观众轮询时触发封口（3s 心跳 × 4 倍余量） */
 export const LIVE_STALE_MS = 12_000;
+
+/** 列表宽限（2026-12-02 方案A 张老师定）：心跳停后此时间内、且本场/最近一场有
+ *  封口 rep 的玩家保留在「正在练习」列表，灰点标「上一局已结束」、点击不跳转
+ *  ——治局间空档（重开→新局首格前心跳停发）造成的列表人数 1↔0 闪烁（郭维兵
+ *  判例：高级连刷局间盯盘 >12s 即反复进出名单）。60s＝覆盖典型「重开后看盘
+ *  思考」空档；挂机局另由客户端心跳封顶（方案B）兜住，不会永挂 */
+export const LIVE_GRACE_MS = 60_000;
 
 /** 无观众快照降频间隔（2026-11-30 旁观快照减负方案①）：零观众是常态，原实现
  *  每 3s 全量拉快照——事件流含鼠标轨迹随局长膨胀到 MB 级，权威端 sort+stringify
@@ -465,14 +473,19 @@ export async function heartbeat(uid: number, gameId: string, level: VideoLevel, 
   }
   /* 旁观会话（2026-11-28 张老师定「停止后 feed 不应再下发录像，开新一场只下
    * 新录像」）——开新会话的判据，三条任一成立：
-   *   ① state 不存在（从未旁观 / 观众轮询 sealIfStale 超时封口后已摘 state）
+   *   ① state 不存在（从未旁观。2026-12-02 方案B 起 sealIfStale 超时封口后
+   *      **不再摘 state**——挂机恢复同局时读到旧 state＝会话沿用，见下方 ⚠️）
    *   ② **换局** 且 state 心跳已超时（玩家停了又回来开新局——没人轮询时 state
    *      残留，这是「上一场结束」的权威边界）
    *   ③ 旧 state 无 sessionId（部署前遗留，下一次心跳按新会话处理）
-   * 其余一律沿用（同一场内 3s 心跳保活 / 换局 / **同局卡顿 >12s 后恢复**）。
+   * 其余一律沿用（同一场内 3s 心跳保活 / 换局 / **同局卡顿 >12s 后恢复** /
+   * **2026-12-02 挂机（心跳封顶）后恢复同局**——state 保留，同局沿用会话）。
    * ⚠️ 同局超时**必须沿用**（11-28 02:11 沙箱实测踩到）：只看「心跳超时」会把
-   *    卡顿（切标签页 / 休眠恢复 / 网络抖动）误判成停止——同局被切成两场，
-   *    前半场的 rep 永不再下发，观众眼前录像凭空消失。
+   *    卡顿（切标签页 / 休眠恢复 / 网络抖动 / 挂机后回来）误判成停止——同局被
+   *    切成两场，前半场的 rep 永不再下发，观众眼前录像凭空消失。原实现靠
+   *    sealIfStale 摘 state 兜出「停止→新局」边界；2026-12-02 起改为「封口不
+   *    摘 state」+ 判据②的「换局」条件独立兜边界（停止后开新局必换 gameId），
+   *    挂机恢复同局从此天然沿用。
    * ⚠️ 必须在上方「换局封口」**之后**判定：seal() 抄的是 state 里的 sessionId，
    *    旧局要归到上一场——先封口再换会话，旧 rep 才不会被错标进新场。 */
   const now = Date.now();
@@ -615,7 +628,40 @@ function seal(uid: number, gameId: string, abandoned = false): boolean {
   const pending = pendingFile(uid, gameId);
   if (!existsSync(pending)) return false;
   const idx = getIndex(uid);
-  if (idx.reps.some((r) => r.gameId === gameId)) {
+  const dup = idx.reps.find((r) => r.gameId === gameId);
+  if (dup) {
+    /* 同局二次封口（2026-12-02 方案B 配套）：观众轮询 sealIfStale 兜底封的半局
+     * 快照（挂机/断线期间）之后，玩家恢复同局并打完，final 心跳带着完整 pending
+     * 再封一次。会话未断（state 还是本局且 sessionId 相符——封口不摘 state 后
+     * 挂机恢复必然如此）→ 用完整版**原子替换**半局并刷新 meta，观众端 feed
+     * 下发的就是完整录像；会话已断（sessionId 不符/缺失）＝旧口径：丢弃
+     * pending，不重复入队 */
+    const stNow = getState(uid);
+    if (stNow && stNow.gameId === gameId && stNow.sessionId && dup.sessionId === stNow.sessionId) {
+      try {
+        const st = statSync(pending);
+        /* 空壳局（无任何事件）不替换——EVF 解析会失败，观众端白等 */
+        if (st.size < 64) { try { unlinkSync(pending); } catch { /* 幂等 */ } return false; }
+        const rep = repFile(uid, gameId);
+        mkdirSync(path.dirname(rep), { recursive: true });
+        renameSync(pending, rep); // 同目录原子覆盖
+        /* meta 尺寸重解析（失败保留旧值）；won/scoreMs 从 state 刷新——
+           封口时 state 仍是本局（同 gameId 才走到这） */
+        try {
+          const v = parseEvf(new Uint8Array(readFileSync(rep)));
+          if (v.width > 0) dup.w = v.width;
+          if (v.height > 0) dup.h = v.height;
+        } catch { /* 回退旧尺寸 */ }
+        dup.won = stNow.won === true;
+        dup.scoreMs = stNow.scoreMs ?? dup.scoreMs;
+        dup.at = Date.now();
+        if (abandoned) dup.abandoned = true;
+        atomicWrite(indexFile(uid), JSON.stringify(idx));
+        return true;
+      } catch {
+        return false;
+      }
+    }
     try { unlinkSync(pending); } catch { /* 幂等 */ }
     return false;
   }
@@ -666,15 +712,20 @@ function seal(uid: number, gameId: string, abandoned = false): boolean {
   return true;
 }
 
-/** 观众轮询时兜底封口超时局（玩家关页/断线、没人发 final 的场景）。
+/** 观众轮询时兜底封口超时局（玩家关页/断线/挂机停发心跳、没人发 final 的场景）。
  * 2026-11-27 张老师定：玩家关掉「允许旁观」时**不摘 state**——allow=false
- * 留在 state 里，feed 据此区分「主动关闭旁观」与「超时离线」两种停止态。 */
+ * 留在 state 里，feed 据此区分「主动关闭旁观」与「超时离线」两种停止态。
+ * 2026-12-02 方案B：超时封口后**也不再摘 state**（原 unlinkSync 撤销）——
+ * 判活/名单/feed 全按 lastAt 超时判停（口径零变），摘与不摘只差「下次心跳
+ * 是否开新会话」：留 state＝挂机恢复**同局**时会话沿用，半局 rep 归属本场、
+ * final 完整版可替换下发；摘 state 会把恢复误判成新会话，本局 rep 永不下发
+ * （11-30「整局隐身」的放大版）。停止→开新局的会话边界由 heartbeat 判据②
+ * 「换局且超时」独立兜住，不依赖摘 state */
 export function sealIfStale(uid: number): boolean {
   const s = getState(uid);
   if (!s || s.allow === false) return false; // 关掉旁观：state 保留（feed 判停口径）
   if (Date.now() - s.lastAt < LIVE_STALE_MS) return false;
   if (seal(uid, s.gameId)) {
-    try { unlinkSync(stateFile(uid)); } catch { /* 幂等 */ }
     dropSnapCache(uid, s.gameId); // 局已超时封口：增量缓存随局作废
     return true;
   }
@@ -716,13 +767,21 @@ export function readSealedRep(uid: number, gameId: string): Uint8Array | null {
  *  （currentSessionReps 按 sessionId 过滤），早练过、现在进页闲逛的人按旧口径
  *  会出现在名单里，旁观者点进来却啥也看不到。名单口径与 feed 可下发内容对齐；
  *  **不论 allow**：allow 随行下发，由调用方决定要不要可旁观这一前提。全表扫
- *  state.json（玩家数有限，每个一次 readJson，量级 <100） */
+ *  state.json（玩家数有限，每个一次 readJson，量级 <100）。
+ *  2026-12-02 方案A 张老师定「列表宽限」：心跳停后 LIVE_GRACE_MS 内、本场/最近
+ *  一场有封口 rep 的玩家保留在列表（stale=true，客户端灰点标「上一局已结束」、
+ *  点击不跳转）——治局间空档（重开→新局首格前心跳停发）造成的 1↔0 闪烁；
+ *  挂机局由客户端心跳封顶（方案B）兜住，宽限到期自然退场，不会永挂 */
 export interface LivePracticer {
   uid: number;
-  /** 本场（当前旁观会话）已封口局数（≥1 才算；客户端每封一局 feed 才有内容） */
+  /** 本场（当前旁观会话）已封口局数（活跃行 ≥1 才算；宽限行＝所展示场次的封口数） */
   reps: number;
   /** 允许旁观（false＝玩家关了「允许旁观」或年龄闸强制关闭） */
   allow: boolean;
+  /** 宽限行（2026-12-02 方案A）：true＝心跳已停或本场尚无封口，按上一场刚结束
+   *  的宽限口径进列表——客户端灰点标「上一局已结束」、点击不跳转（feed 此时
+   *  恒空，跳转落空）。通知不受影响：liveStreamers 剔除宽限行 */
+  stale: boolean;
 }
 
 /** 正在练习（可被旁观）的玩家摘要——livePracticers() 的可旁观子集（供粉丝端
@@ -731,6 +790,17 @@ export interface LiveStreamer {
   uid: number;
   /** 本场已封口局数（≥1 才通知，与 LivePracticer.reps 同口径） */
   reps: number;
+}
+
+/** index 里最近一场（按最后封口时刻；reps 为 push 序 ≈ 时间序，prune 保序）
+ *  会话的统计——宽限展示用：宽限行展示的就是这一场（或当前场次）的封口数 */
+function lastSessionStats(idx: LiveRepIndex): { sid: string; count: number; lastAt: number } | null {
+  const last = idx.reps[idx.reps.length - 1];
+  if (!last) return null;
+  const sid = last.sessionId ?? "";
+  if (!sid) return { sid: "", count: 1, lastAt: last.at }; // 部署遗留无 sessionId：按单条算
+  const group = idx.reps.filter((r) => r.sessionId === sid);
+  return { sid, count: group.length, lastAt: group[group.length - 1]!.at };
 }
 
 export function livePracticers(): LivePracticer[] {
@@ -743,26 +813,46 @@ export function livePracticers(): LivePracticer[] {
   const c = g.__livePracticersCache;
   if (c && Date.now() - c.at < 3_000) return c.data;
   try {
+    const now = Date.now();
     const out: LivePracticer[] = [];
     for (const name of readdirSync(ROOT)) {
       const uid = Number(name);
       if (!Number.isInteger(uid) || uid <= 0) continue;
       const s = getState(uid);
-      if (!s || Date.now() - s.lastAt >= LIVE_STALE_MS) continue;
       const idx = getIndex(uid);
-      /* 本场（当前 sessionId）封口 rep ≥1 才算（2026-11-30 张老师定「至少玩完
-         一局（爆了也算）才出现在正在练习列表」）：旧口径「24h 窗口内有任意
-         封口局」会把早练过、现在进页闲逛的人算成正在练习——而 feed 只下发
-         本场录像（currentSessionReps 按 sessionId 过滤），旁观者点进来啥也
-         看不到。旧条目无 sessionId（部署遗留）＝永不匹配；state 无 sessionId
-         （理论不可达，防御）按 0 算 */
-      const sessionReps = s.sessionId
-        ? idx.reps.filter((r) => r.sessionId === s.sessionId).length
-        : 0;
-      if (sessionReps < 1) continue;
-      out.push({ uid, reps: sessionReps, allow: s.allow !== false });
+      const sid = s?.sessionId;
+      const allow = s?.allow !== false;
+      /* 本场（当前 sessionId）封口数。旧条目无 sessionId（部署遗留）＝永不匹配；
+         state 无 sessionId（理论不可达，防御）按 0 算 */
+      const sessionReps = sid ? idx.reps.filter((r) => r.sessionId === sid).length : 0;
+      /* 活跃行（2026-11-30 口径不变）：心跳新鲜且本场封口 ≥1 */
+      if (s && now - s.lastAt < LIVE_STALE_MS) {
+        if (sessionReps >= 1) {
+          out.push({ uid, reps: sessionReps, allow, stale: false });
+          continue;
+        }
+        /* 活跃但本场尚无封口（超时停练后开新一场 / 从未封口）：若最近一场在
+           宽限期内刚结束（方案A）→ 宽限灰点保留（治换场瞬间的 1↔0 闪烁）；
+           否则维持「至少玩完一局才进列表」（闲逛者不进） */
+        const ls = lastSessionStats(idx);
+        if (ls && now - ls.lastAt < LIVE_GRACE_MS) {
+          out.push({ uid, reps: ls.count, allow, stale: true });
+        }
+        continue;
+      }
+      /* 心跳已停（局间空档/挂机/退出，state 保留或缺失）：宽限口径——最近一次
+         活跃（心跳时刻与所展示场次最后封口时刻取大者——观众轮询兜底封口晚于
+         最后一次心跳）在 LIVE_GRACE_MS 内且有可展示场次 → 宽限灰点保留。
+         展示场次：本场有封口用本场；否则退最近一场（须非本场） */
+      const ls = lastSessionStats(idx);
+      const cur = sid && sessionReps >= 1
+        ? { count: sessionReps, lastAt: idx.reps.filter((r) => r.sessionId === sid).slice(-1)[0]!.at }
+        : ls && ls.sid !== sid ? ls : null;
+      if (!cur) continue;
+      if (now - Math.max(s?.lastAt ?? 0, cur.lastAt) >= LIVE_GRACE_MS) continue;
+      out.push({ uid, reps: cur.count, allow, stale: true });
     }
-    g.__livePracticersCache = { at: Date.now(), data: out };
+    g.__livePracticersCache = { at: now, data: out };
     return out;
   } catch {
     return [];
@@ -770,5 +860,7 @@ export function livePracticers(): LivePracticer[] {
 }
 
 export function liveStreamers(): LiveStreamer[] {
-  return livePracticers().filter((p) => p.allow).map(({ uid, reps }) => ({ uid, reps }));
+  /* 宽限行不进通知（2026-12-02 方案A）：「XXX正在练习」推的是正在练的人，
+     刚打完停在宽限里的人推出来语义不对 */
+  return livePracticers().filter((p) => p.allow && !p.stale).map(({ uid, reps }) => ({ uid, reps }));
 }

@@ -8,6 +8,9 @@
 //  ②allow（20:45 张老师定「未开旁观的玩家也应该出现在列表中并计数，只是不显示绿点」）：
 //    不论 allow 全给，随行下发 canWatch——false 时客户端不画绿点、第二行右侧显
 //    「未开启旁观」且点击不跳转；notify 仍只推可旁观者（liveStreamers＝allow 子集）
+//  ③宽限（2026-12-02 方案A 张老师定）：心跳停但上一场刚结束（60s 宽限内）的玩家
+//    保留在列表随行下发 stale——客户端灰点标「上一局已结束」、点击不跳转、不计观众；
+//    notify 不受影响（宽限行不进通知）。治局间空档造成的列表人数 1↔0 闪烁
 // 20:27 张老师定名单第二行「正在练习X级」：每行带 level（state.level），客户端按 LEVEL_NAMES 取名。
 // 2026-11-30 张老师定「未登录用户也应该可以看到在线练习列表，但去旁观时弹出登录窗口」：
 //  本接口**未登录可访问**（原 401 闸撤销）；未登录没有「自己」可排除（myUid=0），名单为全站。
@@ -45,6 +48,9 @@ interface OnlineStreamerRow {
   /** 可否旁观（20:45 张老师定）：false＝玩家关了「允许旁观」/年龄闸——进名单、计入 N，
    *  但无绿点、第二行显「未开启旁观」、点击不跳转（feed 对 allow=false 恒空） */
   canWatch: boolean;
+  /** 宽限行（2026-12-02 方案A）：true＝心跳已停但上一场刚结束（列表宽限 60s 内）
+   *  ——客户端灰点标「上一局已结束」、点击不跳转（feed 此时恒空）；不计入观众数 */
+  stale: boolean;
   /** 当前局级别（20:27 张老师定名单第二行「正在练习X级」）：心跳落盘的 state.level。
    *  ⚠️ VideoLevel 只有 beg/int/exp——心跳路由对非标准值（含自定义盘）一律回落 beg，
    *  服务端无法区分自定义盘，客户端按 LEVEL_NAMES 取名即可 */
@@ -87,10 +93,14 @@ export async function GET(req: Request) {
     }),
   ]);
   const scoreMap = new Map(scores.map((s) => [Number(s.id), Number(s.expTime ?? 0)]));
+  /* 名单行（LivePracticer）按 uid 索引：行循环遍历的是库结果 users，allow/stale
+     从名单行取（2026-12-02 方案A：宽限行也带 allow，口径统一走名单行） */
+  const candMap = new Map(candidates.map((c) => [c.uid, c]));
   const titleSys = parseTitleSystem(null);
   const rows: OnlineStreamerRow[] = [];
   for (const u of users) {
     const uid = Number(u.id);
+    const p = candMap.get(uid);
     const expTime = scoreMap.get(uid) ?? 0;
     const stNow = getState(uid); // 一次读取：comp 与 level 同源
     const t = await resolveTitleDisplay(
@@ -113,10 +123,14 @@ export async function GET(req: Request) {
       avatar,
       isDefault: avatar === DEFAULT_AVATAR,
       sex: u.sex,
-      canWatch: stNow?.allow !== false, // 与 livePracticers 同口径：state.allow 缺省＝允许
-      viewers: stNow?.allow !== false ? viewerCount(uid) : 0, // 关旁观恒 0（与心跳响应一致）
-      comp: !!stNow?.compId,
+      /* allow 直接取 LivePracticer（2026-12-02 方案A 宽限行也带 allow——state 超时
+         保留后 stNow 仍在，但口径统一走名单行防 state 已删的边缘不一致） */
+      canWatch: p?.allow ?? true,
+      /* 宽限行：观众早已散场（feed 恒空）——观众数/比赛标记一律归零 */
+      viewers: !(p?.stale) && stNow?.allow !== false ? viewerCount(uid) : 0,
+      comp: !(p?.stale) && !!stNow?.compId,
       level: stNow?.level ?? "beg",
+      stale: p?.stale ?? false,
       expTime,
     });
   }
