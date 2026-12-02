@@ -11,6 +11,7 @@
 // 服务端校验是唯一真值：每次保存都经 op 落库，本地只做输入合法性预判（非负数字）。
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { toast } from "@/components/Toast";
 import { confirmDialog } from "@/components/Confirm";
 import { postOp } from "@/components/admin/AdminAction";
@@ -65,6 +66,7 @@ export function PrizeTable({
   initialColumns,
   initialRows,
   users,
+  contentLimit,
 }: {
   tournamentId: number;
   prizeTotal: number;
@@ -74,6 +76,9 @@ export function PrizeTable({
   initialColumns: PrizeColumn[];
   initialRows: PrizeRow[];
   users: PrizeUser[];
+  /** 广播正文上限（RSC 从服务端 MESSAGE_CONTENT_LIMIT 直传——@/lib/message 带 prisma，
+   *  客户端组件不能 import，由页面转交保证前后端同一常量，同 FinisherListPopover 口径） */
+  contentLimit: number;
 }) {
   const [columns, setColumns] = useState<PrizeColumn[]>(initialColumns);
   const [rows, setRows] = useState<PrizeRow[]>(initialRows);
@@ -297,16 +302,31 @@ export function PrizeTable({
   };
 
   // ---------- 广播通知（2026-12-03 张老师需求） ----------
-  // 给名单里所有玩家各发一条系统通知（服务端逐人拼文案：名次 + 金额 + 发放状态）。
-  // 先确认防误触——广播出去的消息不可撤回，只能在消息页逐条清空
+  // 「全部」筛选：给名单里所有玩家各发一条系统通知（服务端逐人拼文案：名次 + 金额 + 发放状态）。
+  // 「已发放/未发放」筛选（01:01 张老师追加）：弹输入框让管理员自定义统一文案，
+  // 只发给当前筛选下的玩家。先确认防误触——广播出去的消息不可撤回，只能在消息页逐条清空。
+  // 输入弹层 createPortal 挂 body（后台页滚动容器内 fixed 会被裁剪，12-01 铁律）
+  const [bcastOpen, setBcastOpen] = useState(false);
+  const [bcastText, setBcastText] = useState("");
+  const limit = contentLimit || 200;
+
   const broadcast = async () => {
+    if (paidFilter !== "all") {
+      if (!viewRows.length) {
+        toast(`当前筛选（${paidFilter === "paid" ? "已发放" : "未发放"}）下没有玩家`);
+        return;
+      }
+      setBcastText("");
+      setBcastOpen(true);
+      return;
+    }
     const ok = await confirmDialog({
       title: "广播通知",
       message: (
         <>
           将向奖金名单的全部 <b>{rows.length}</b> 名玩家各发一条系统通知：
           <br />· 已发放的告知「奖金 ¥X 已发放」
-          <br />· 未发放但填了金额的告知「奖金 ¥X 待发放」
+          <br />· 未发放但填了金额的提醒尽快领取（比赛结束 7 天后仍未领取视为赞助雷网）
           <br />· 金额为 0 的只告知名次与感谢参赛
           <br />
           <em>发送后不可撤回，确认发送？</em>
@@ -322,6 +342,37 @@ export function PrizeTable({
       return;
     }
     toast(res.message ?? "已发送", "success", 2400);
+  };
+
+  // 筛选广播：自定义统一文案 → 预览确认 → 只发当前筛选（paid/unpaid）子集
+  const sendFilteredBroadcast = async () => {
+    const text = bcastText.trim();
+    if (!text) {
+      toast("请先填写广播内容");
+      return;
+    }
+    const filterLabel = paidFilter === "paid" ? "已发放" : "未发放";
+    const ok = await confirmDialog({
+      title: "发送系统广播",
+      message: `确认给奖金名单中「${filterLabel}」的 ${viewRows.length} 名玩家发送这条系统广播？\n每人收件箱会立即出现该消息，不可撤回。`,
+      content: (
+        <p className="finisher_bcast_preview">
+          {text.length > limit ? <span style={{ color: "#f92672" }}>超出 {text.length - limit} 字，发送时将被截断：</span> : null}
+          {text}
+        </p>
+      ),
+    });
+    if (!ok) return;
+    setBusy(true);
+    const res = await postOp("tournament.prize.broadcast", { id: tournamentId, filter: paidFilter, content: text });
+    setBusy(false);
+    if (!res.ok) {
+      toast(res.error ?? "发送失败", "error");
+      return;
+    }
+    toast(res.message ?? "已发送", "success", 2400);
+    setBcastOpen(false);
+    setBcastText("");
   };
 
   // ---------- 列管理 ----------
@@ -419,7 +470,11 @@ export function PrizeTable({
           type="button"
           className="admin_btn"
           disabled={busy}
-          title="给名单里所有玩家各发一条系统通知（带名次/金额/发放状态）"
+          title={
+            paidFilter === "all"
+              ? "给名单里所有玩家各发一条系统通知（带名次/金额/发放状态）"
+              : "自定义文案，发给当前筛选下的全部玩家"
+          }
           onClick={() => void broadcast()}
         >
           📢 广播通知
@@ -580,6 +635,60 @@ export function PrizeTable({
       <div className="admin_note" style={{ marginTop: 8 }}>
         名单＝已完赛选手（与完赛名单弹层同口径），名次与排行榜同源。标记「已发放」后，该金额会显示在前台比赛详情页「成绩」板块的「获得奖金」里，并计入选手的「累计奖金」。
       </div>
+      {/* 筛选广播输入弹层（2026-12-03 张老师 01:01 需求）：选中「已发放/未发放」筛选时
+          「广播通知」改为自定义统一文案，只发当前筛选子集。弹层挂 body（后台 fixed 铁律）；
+          z-index 9998 比 confirm_overlay(9999) 低一档——发送前还要叠确认框（同灯箱 9998
+          「确认框永远压在最上」的全站惯例） */}
+      {bcastOpen &&
+        createPortal(
+          <div
+            className="ban_overlay"
+            style={{ zIndex: 9998 }}
+            onClick={() => !busy && setBcastOpen(false)}
+          >
+            <div className="ban_dialog finisher_dialog" onClick={(e) => e.stopPropagation()}>
+              <div className="finisher_head">
+                <h1>
+                  广播通知（{paidFilter === "paid" ? "已发放" : "未发放"} {viewRows.length} 人）
+                </h1>
+              </div>
+              <p className="ban_desc">自定义文案将原样发送给当前筛选下的全部玩家，每人一条系统消息。</p>
+              <div className="finisher_bcast">
+                {/* 多行输入：回车=换行；Ctrl/Cmd+Enter 快捷发送（同完赛名单广播交互） */}
+                <textarea
+                  className="admin_textarea finisher_input"
+                  rows={3}
+                  placeholder={`输入广播内容（最多 ${limit} 字），发送给当前筛选的全部 ${viewRows.length} 人`}
+                  maxLength={limit}
+                  value={bcastText}
+                  disabled={busy}
+                  autoFocus
+                  onChange={(e) => setBcastText(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !e.nativeEvent.isComposing) {
+                      void sendFilteredBroadcast();
+                    }
+                  }}
+                />
+                <div className="ban_ops finisher_ops">
+                  <button
+                    type="button"
+                    className="admin_btn primary"
+                    disabled={busy}
+                    onClick={() => void sendFilteredBroadcast()}
+                  >
+                    {busy ? "发送中…" : "发送系统广播"}
+                  </button>
+                  <span className="finisher_opsspacer" />
+                  <button type="button" className="admin_btn" onClick={() => setBcastOpen(false)} disabled={busy}>
+                    关闭
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </>
   );
 }

@@ -9,6 +9,7 @@ import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { tourStatus, parsePrizePlan, parseScoreConfig } from "@/lib/tournament";
 import { loadPrizeSnapshot, columnTotals, paidTotalOf } from "@/lib/tournament-prize";
+import { MESSAGE_CONTENT_LIMIT } from "@/lib/message";
 import { AdminCard } from "@/components/admin/Widgets";
 import { PrizeTable, type PrizeUser } from "@/components/admin/PrizeTable";
 
@@ -131,6 +132,7 @@ export default async function AdminTournamentPrizePage({ params }: { params: Pro
             initialColumns={snap.columns}
             initialRows={snap.rows}
             users={userList}
+            contentLimit={MESSAGE_CONTENT_LIMIT}
           />
         )}
       </AdminCard>

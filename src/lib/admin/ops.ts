@@ -2258,11 +2258,13 @@ async function dispatch(
     }
 
     /**
-     * 奖金名单广播（2026-12-03 张老师需求）：给奖金管理页名单里的所有玩家各发一条
-     * 系统通知。文案逐人个性化（名次 + 金额 + 发放状态），三种形态：
-     *   · 已发放且金额 >0：恭喜 + 金额已发放
-     *   · 未发放但金额 >0：名次 + 金额待发放
-     *   · 金额为 0：只报名次与感谢参赛
+     * 奖金名单广播（2026-12-03 张老师需求）：给奖金管理页名单里的玩家发系统通知，两种形态：
+     *   · 不传 filter＝全量个性化广播（每人一条，带名次/金额/发放状态）：
+     *     已发放且金额 >0＝恭喜 + 金额已发放；未发放但金额 >0＝提醒尽快领取 + 领取期限
+     *     （比赛结束 7 天后的具体时刻，逾期仍未领取视为将奖金赞助给雷网——01:00 张老师定）；
+     *     金额为 0＝只报名次与感谢参赛
+     *   · filter=paid/unpaid＝筛选广播（01:01 张老师追加）：管理员自定义统一文案，
+     *     只发给该发放状态子集（前台筛选器选中「已发放/未发放」时的广播入口）
      * 收件人＝奖金快照名单（服务端 loadPrizeSnapshot 重算，不信任前端传 UID）；
      * 消息形态同全站广播：is_system=1、发件人=操作管理员（MessageFeed 显示「【系统广播】」）。
      * 金额格式化：整数不带小数，否则两位小数（与奖金页 fmtAmt 同口径）。
@@ -2272,13 +2274,25 @@ async function dispatch(
       if (!compId) return { ok: false, error: "参数错误：缺少比赛 ID" };
       const comp = await prisma.tournament.findUnique({
         where: { id: BigInt(compId) },
-        select: { name: true },
+        select: { name: true, endTime: true },
       });
       if (!comp) return { ok: false, error: `比赛 #${compId} 不存在` };
       const { snap } = await loadPrizeSnapshot(compId);
       if (!snap.rows.length) return { ok: false, error: "奖金名单为空，暂无可通知的玩家" };
+      // 筛选参数校验：缺省=null（个性化全量）；合法值 paid/unpaid（统一文案子集）
+      const filterRaw = String(p.filter ?? "").trim();
+      if (filterRaw !== "" && filterRaw !== "paid" && filterRaw !== "unpaid") {
+        return { ok: false, error: "筛选参数非法" };
+      }
+      const filter = filterRaw === "" ? null : (filterRaw as "paid" | "unpaid");
+      const custom = filter ? toText(p.content, MESSAGE_CONTENT_LIMIT) : "";
+      if (filter && !custom) return { ok: false, error: "请填写广播内容" };
+      const targets = filter ? snap.rows.filter((r) => (filter === "paid" ? r.paid : !r.paid)) : snap.rows;
+      if (!targets.length) {
+        return { ok: false, error: `奖金名单中没有「${filter === "paid" ? "已发放" : "未发放"}」的玩家` };
+      }
       // 收件人与 user_auth 求交——账号已注销/不存在的 uid 不落行（同 broadcastFinishers 口径）
-      const uidSet = new Set(snap.rows.map((r) => r.uid));
+      const uidSet = new Set(targets.map((r) => r.uid));
       const users = await prisma.userAuth.findMany({
         where: { id: { in: [...uidSet].map((n) => BigInt(n)) } },
         select: { id: true },
@@ -2286,20 +2300,28 @@ async function dispatch(
       if (!users.length) return { ok: false, error: "名单中的玩家账号均已注销，无可通知对象" };
       const alive = new Set(users.map((u) => Number(u.id)));
       const fmtAmt = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(2));
+      // 领取期限＝比赛结束 7 天后（北京时间 YYYY-MM-DD HH:mm，与清单页时间显示同口径 UTC+8 固定偏移）
+      const deadlineSec = Number(comp.endTime) + 7 * 86400;
+      const d = new Date((deadlineSec + 8 * 3600) * 1000);
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const deadlineStr = `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
       const ts = BigInt(now());
       const actorBig = BigInt(actor.uid);
       let sent = 0;
-      for (const r of snap.rows) {
+      for (const r of targets) {
         if (!alive.has(r.uid)) continue;
-        const total = roundAmount(Object.values(r.amounts).reduce((s, v) => s + v, 0));
         const link = `[url /tournaments/${compId}]比赛详情页[/url]`;
-        const content = (
-          r.paid && total > 0
-            ? `恭喜！你在比赛「${comp.name}」中获得第 ${r.rank} 名，奖金 ¥${fmtAmt(total)} 已发放，详情见 ${link}`
-            : total > 0
-              ? `你在比赛「${comp.name}」中获得第 ${r.rank} 名，奖金 ¥${fmtAmt(total)} 待发放，详情见 ${link}`
-              : `你在比赛「${comp.name}」中获得第 ${r.rank} 名，感谢参赛！详情见 ${link}`
-        ).slice(0, MESSAGE_CONTENT_LIMIT);
+        // 筛选广播＝统一文案原样发；个性化广播＝逐人拼名次/金额/发放状态
+        const content = filter
+          ? custom
+          : (() => {
+              const total = roundAmount(Object.values(r.amounts).reduce((s, v) => s + v, 0));
+              return r.paid && total > 0
+                ? `恭喜！你在比赛「${comp.name}」中获得第 ${r.rank} 名，奖金 ¥${fmtAmt(total)} 已发放，详情见 ${link}`
+                : total > 0
+                  ? `你在比赛「${comp.name}」中获得第 ${r.rank} 名，奖金 ¥${fmtAmt(total)} 待发放，请尽快领取；若 ${deadlineStr}（比赛结束 7 天后）仍未领取，视为将奖金赞助给雷网。详情见 ${link}`
+                  : `你在比赛「${comp.name}」中获得第 ${r.rank} 名，感谢参赛！详情见 ${link}`;
+            })().slice(0, MESSAGE_CONTENT_LIMIT);
         await prisma.message.create({
           data: {
             fromUser: actorBig,
@@ -2316,7 +2338,9 @@ async function dispatch(
       }
       return {
         ok: true,
-        message: `已向「${comp.name}」奖金名单的 ${sent} 名玩家发送系统通知`,
+        message: filter
+          ? `已向「${comp.name}」奖金名单中「${filter === "paid" ? "已发放" : "未发放"}」的 ${sent} 名玩家发送系统广播：「${custom.slice(0, 30)}${custom.length > 30 ? "…" : ""}」`
+          : `已向「${comp.name}」奖金名单的 ${sent} 名玩家发送系统通知`,
         done: sent,
       };
     }
