@@ -27,7 +27,8 @@ import { BOARD_SIZE } from "../src/lib/config";
 const BATCH = 500;
 
 async function main() {
-  let cursor = 0n;
+  // 注意：根 tsconfig target=ES2017，BigInt 字面量（0n）在 CI type-check 会挂，必须用 BigInt(0)
+  let cursor = BigInt(0);
   let done = 0, ok = 0, fail = 0, skip = 0;
   const t0 = Date.now();
   for (;;) {
