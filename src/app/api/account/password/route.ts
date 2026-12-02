@@ -2,7 +2,8 @@
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { getSession, hashPassword, verifyPassword } from "@/lib/auth";
+import { getSession, hashPassword, verifyPassword, setSession, revokeUserSessions } from "@/lib/auth";
+import { getClientIp } from "@/lib/net";
 
 export async function POST(req: Request) {
   const session = await getSession();
@@ -40,5 +41,14 @@ export async function POST(req: Request) {
       updateTime: BigInt(Math.floor(Date.now() / 1000)),
     },
   });
+  // 吊销全部旧会话（2026-12-02 张老师定）：改密码=凭据变更，其他已登录设备
+  // （含可能的盗号者手里的 cookie）≤60s 内全部失效；随后给当前设备重签新会话，
+  // 本人改完密码不被自己踢下线。
+  await revokeUserSessions(Number(auth.id));
+  await setSession(
+    { uid: Number(auth.id), username: auth.username, role: auth.role },
+    getClientIp(req),
+    req.headers.get("user-agent") ?? "",
+  );
   return NextResponse.json({ ok: true });
 }

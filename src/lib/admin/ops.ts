@@ -11,7 +11,7 @@ import { randomBytes } from "crypto";
 import path from "node:path";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { hashPassword } from "@/lib/auth";
+import { hashPassword, revokeUserSessions } from "@/lib/auth";
 import type { SessionUser } from "@/lib/auth";
 import { USER_ROLE, VIDEO_STATUS, VIDEO_LEVELS, isManager, NEWS_TYPE, countsInTotal, RANK_BAN_DURATIONS, RANK_BAN_PERMANENT, AREA_LIST } from "@/lib/config";
 import { decodeLegacyEntities, formatDate } from "@/lib/format";
@@ -172,6 +172,8 @@ export const OP_LEVELS: Record<string, AdminLevel> = {
   "user.setRankBan": "administrator",
   // 编辑玩家资料（2026-11-02 张老师需求）：处置面板可改玩家填写的资料（中文名/英文名等），超管专属
   "user.editProfile": "administrator",
+  // 踢下线（2026-12-02 张老师定）：吊销全部会话 cookie，不动密码不封号，超管专属
+  "user.kickSessions": "administrator",
   // 手动撤下头像（2026-11-19 张老师需求）：全站恢复默认图，实体文件保留，超管专属
   "user.removeAvatar": "administrator",
   // 给单个玩家发系统消息（2026-10-23）：manager 可用——与头像审核通知同级触达能力；
@@ -612,12 +614,36 @@ async function dispatch(
         where: { id: BigInt(id) },
         data: { password: hashPassword(password, auth.salt), updateTime: BigInt(now()) },
       });
+      // 重置密码同步吊销全部旧会话（2026-12-02 张老师定）：与前台改密同口径，
+      // 持有旧 cookie 的设备（含可能的盗号者）≤60s 内全部失效
+      await revokeUserSessions(id);
       await prisma.passwordToken.deleteMany({ where: { user: BigInt(id) } });
       // 明文密码只回显给操作人（气泡提示）；日志只留事实，不落明文（2026-10-27 修复）
       return {
         ok: true,
-        message: `重置 ${auth.username}（#${id}）密码为：${password}`,
+        message: `重置 ${auth.username}（#${id}）密码为：${password}（全部已登录设备已吊销，需重新登录）`,
         logDetail: `重置 ${auth.username}（#${id}）的密码`,
+      };
+    }
+
+    case "user.kickSessions": {
+      /* 踢下线（2026-12-02 张老师定，张一零号被判例）：吊销该玩家已签发的全部
+         会话 cookie——JWT 无服务端吊销，此前改密码也踢不掉存量 cookie。置
+         session_valid_after=now 后，iat 早于它的会话（含存量无 iat 的旧 token）
+         按 未登录 处理，≤60s（getSession 封禁探测缓存 TTL）全站生效。
+         不动密码不封号：本人重新登录即可，适合「账号被别人挂着」的处置场景。 */
+      const id = toId(p.id);
+      if (!id) return { ok: false, error: "参数错误：缺少玩家 ID" };
+      const user = await prisma.user.findUnique({
+        where: { id: BigInt(id) },
+        select: { chineseName: true },
+      });
+      if (!user) return { ok: false, error: "玩家不存在" };
+      await revokeUserSessions(id);
+      return {
+        ok: true,
+        message: `${user.chineseName}（#${id}）的全部已登录设备将在 1 分钟内被踢下线，需重新登录`,
+        logDetail: `吊销 ${user.chineseName}（#${id}）的全部会话`,
       };
     }
 

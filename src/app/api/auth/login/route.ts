@@ -62,7 +62,7 @@ export async function POST(req: Request) {
   }
 
   const uid = Number(auth.id);
-  await setSession({ uid, username: auth.username, role: auth.role }, getClientIp(req));
+  await setSession({ uid, username: auth.username, role: auth.role }, getClientIp(req), req.headers.get("user-agent") ?? "");
 
   // 更新登录统计（沿用旧站 user_stat 语义）
   await prisma.userStat.updateMany({

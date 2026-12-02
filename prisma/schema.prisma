@@ -73,6 +73,12 @@ model User {
   // 名单内用户不能给我发消息/评论我的录像/回复我的文章/关注我
   followBlocklist     String  @default("") @map("follow_blocklist") @db.VarChar(4000)
 
+  // 会话失效时间戳（2026-12-02 张老师定）：Unix 秒。会话 JWT 的 iat（签发时刻）
+  // 早于此值的会话一律按未登录处理——改密码 / 后台重置密码 / 「踢下线」时置为 now，
+  // 用于吊销已签发的全部会话（JWT 无服务端吊销，改密码本身踢不掉旧 cookie）。
+  // 0=不限制（存量默认）。getSession 内与封禁探测同一条 60s 节流查库校验。
+  sessionValidAfter BigInt @default(0) @map("session_valid_after") @db.BigInt
+
   // 2026-10-15 上线前性能审计新增：
   // (area, status) 服务地区榜/地区内页取人口（原 (area,sex) 不覆盖）；
   // (status) 服务首页注册人数 count（ACTIVE_USER 口径）
@@ -84,6 +90,23 @@ model User {
   @@index([lastLoginIp])
   @@index([createTime])
   @@map("user")
+}
+
+// 登录历史（2026-12-02 张老师需求）：每次真实登录（setSession）落一行。
+// 背景：user.last_login_ip 只存最近一次，排查账号被盗/共用（张一零号判例）时
+// 无历史可查，只能挖 8GB nginx 日志按时间窗反推。此表补齐：uid+ip+ua+时刻。
+// 只在 setSession（真正发会话）时写，日常活跃不落——量级=登录次数（≈人均每周几次）。
+model UserLoginLog {
+  id         BigInt @id @default(autoincrement()) @db.BigInt
+  userId     BigInt @map("user_id") @db.BigInt
+  ip         String @default("") @db.VarChar(45) // getClientIp 口径（XFF 链第一个公网 IP）
+  ua         String @default("") @db.VarChar(255) // User-Agent（截断 255）
+  createTime BigInt @default(0) @map("create_time") @db.BigInt // Unix 秒
+
+  @@index([userId, createTime]) // 玩家详情页「登录历史」倒序
+  @@index([createTime]) // 全站最近登录扫描
+  @@index([ip]) // 按 IP 反查共用账号（排查小号/盗号）
+  @@map("user_login_log")
 }
 
 model UserInfo {

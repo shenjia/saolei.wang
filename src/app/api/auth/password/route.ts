@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { randomBytes } from "crypto";
 import { prisma } from "@/lib/db";
-import { hashPassword } from "@/lib/auth";
+import { hashPassword, revokeUserSessions } from "@/lib/auth";
 import { consumeResetToken, createResetToken, sendResetEmail } from "@/lib/password-reset";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -35,6 +35,9 @@ export async function POST(req: NextRequest) {
       where: { id: BigInt(userId) },
       data: { password: hashPassword(password, salt), salt, updateTime: BigInt(Math.floor(Date.now() / 1000)) },
     });
+    // 吊销全部旧会话（2026-12-02 张老师定）：找回密码=怀疑凭据泄露或本人丢失，
+    // 所有已登录设备 ≤60s 内失效，需重新登录。
+    await revokeUserSessions(Number(userId));
     return NextResponse.json({ ok: true });
   }
 

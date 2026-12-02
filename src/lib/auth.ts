@@ -39,7 +39,10 @@ function b64url(buf: Buffer | string): string {
 
 function sign(payload: object, ttlSec: number): string {
   const header = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
-  const body = b64url(JSON.stringify({ ...payload, exp: Math.floor(Date.now() / 1000) + ttlSec }));
+  // iat（2026-12-02）：签发时刻 Unix 秒——配合 user.session_valid_after 吊销旧会话
+  // （iat 早于失效时间戳的 token 按 未签发 处理）。存量 token 无 iat 字段，凡被
+  // 吊销口径覆盖到的（validAfter>0）一律拒绝，登一次即换新格式。
+  const body = b64url(JSON.stringify({ ...payload, iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + ttlSec }));
   const sig = createHmac("sha256", secret()).update(`${header}.${body}`).digest("base64url");
   return `${header}.${body}.${sig}`;
 }
@@ -69,7 +72,7 @@ export interface SessionUser {
   role: number;
 }
 
-export async function setSession(user: SessionUser, ip = ""): Promise<void> {
+export async function setSession(user: SessionUser, ip = "", ua = ""): Promise<void> {
   const jar = await cookies();
   jar.set(SESSION_COOKIE, sign(user, SESSION_TTL), {
     httpOnly: true,
@@ -96,6 +99,32 @@ export async function setSession(user: SessionUser, ip = ""): Promise<void> {
   } catch {
     /* 忽略 */
   }
+  // 登录历史落行（2026-12-02 张老师需求）：user.last_login_ip 只存最近一次，
+  // 排查账号被盗/共用（张一零号判例：号在开封人在用、UA 是 Windows 而本人用 Mac）
+  // 无历史可查。每次真实登录落 uid+ip+ua+时刻，fire-and-forget 不阻断登录。
+  try {
+    await prisma.userLoginLog.create({
+      data: {
+        userId: BigInt(user.uid),
+        ip: ip.slice(0, 45),
+        ua: ua.slice(0, 255),
+        createTime: BigInt(Math.floor(Date.now() / 1000)),
+      },
+    });
+  } catch {
+    /* 历史落行失败不阻断登录 */
+  }
+}
+
+/** 吊销某用户已签发的全部会话（2026-12-02）：置 session_valid_after=now，
+ *  getSession 校验 iat<该值（含存量无 iat 的 token）一律按未登录处理。
+ *  生效延迟 ≤60s（getSession 的封禁探测缓存 TTL）。改密码 / 后台重置密码 /
+ *  「踢下线」操作统一走这里；当前设备要保活请随后重新 setSession 签新 token。 */
+export async function revokeUserSessions(uid: number): Promise<void> {
+  await prisma.user.update({
+    where: { id: BigInt(uid) },
+    data: { sessionValidAfter: BigInt(Math.floor(Date.now() / 1000)) },
+  });
 }
 
 /** 存量会话迁移补种（2026-10-28 多地域排行）：会话 cookie 原为 host-only（无
@@ -178,26 +207,31 @@ export function touchLastLogin(uid: number): void {
 // per-uid 60s 进程内缓存，命中 status=-1 一律按未登录处理（封禁 ≤1 分钟全站生效，
 // 与 ensureBansLifted 清扫节流同级）。查库失败沿用上次判定不阻断请求；
 // 解禁后缓存窗口内（≤60s）仍按封禁处理，可接受。
-const banProbeCache = new Map<number, { banned: boolean; at: number }>(); // uid -> 判定快照
+const banProbeCache = new Map<number, { banned: boolean; validAfter: bigint; at: number }>(); // uid -> 判定快照
 const BAN_PROBE_TTL_MS = 60_000;
 
-async function isSessionBanned(uid: number): Promise<boolean> {
+/** 会话吊销 + 封禁合并探测（2026-12-02 起 select 同时取两列，一条节流查库两用）：
+ *  返回 banned（status=-1）与 validAfter（session_valid_after，iat 早于它即未登录）。 */
+async function probeSession(uid: number): Promise<{ banned: boolean; validAfter: bigint }> {
   const hit = banProbeCache.get(uid);
   const now = Date.now();
-  if (hit && now - hit.at < BAN_PROBE_TTL_MS) return hit.banned;
+  if (hit && now - hit.at < BAN_PROBE_TTL_MS) return hit;
   let banned = false;
+  let validAfter = BigInt(0);
   try {
     const row = await prisma.user.findUnique({
       where: { id: BigInt(uid) },
-      select: { status: true },
+      select: { status: true, sessionValidAfter: true },
     });
     banned = row?.status === -1;
+    validAfter = row?.sessionValidAfter ?? BigInt(0);
   } catch {
     /* 查库失败沿用旧判定，下个节流窗口自然重试 */
   }
   if (banProbeCache.size > 10000) banProbeCache.clear(); // 防膨胀：粗暴清空即可，误清只是多一次查库
-  banProbeCache.set(uid, { banned, at: now });
-  return banned;
+  const snap = { banned, validAfter, at: now };
+  banProbeCache.set(uid, snap);
+  return snap;
 }
 
 export async function getSession(): Promise<SessionUser | null> {
@@ -206,10 +240,13 @@ export async function getSession(): Promise<SessionUser | null> {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  const user = verify<SessionUser>(token);
+  const user = verify<SessionUser & { iat?: number }>(token);
   if (user) {
-    // 封禁即断会话：status=-1 即使 JWT 有效也按未登录处理（不刷新活跃心跳）
-    if (await isSessionBanned(user.uid)) return null;
+    // 封禁即断会话（status=-1）+ 会话吊销（iat 早于 session_valid_after，2026-12-02）：
+    // 两者任一命中都按未登录处理（不刷新活跃心跳）。吊销含存量 token（无 iat 视作
+    // 签发于 0=早于任何失效时间戳）；改密码/重置密码/踢下线后 ≤60s 全站生效。
+    const { banned, validAfter } = await probeSession(user.uid);
+    if (banned || (validAfter > BigInt(0) && (user.iat ?? 0) < Number(validAfter))) return null;
     touchLastLogin(user.uid);
   }
   return user;

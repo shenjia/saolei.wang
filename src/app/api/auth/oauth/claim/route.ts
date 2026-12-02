@@ -65,7 +65,7 @@ export async function POST(req: Request) {
     }
   }
 
-  await setSession({ uid: Number(auth.id), username: auth.username, role: auth.role }, getClientIp(req));
+  await setSession({ uid: Number(auth.id), username: auth.username, role: auth.role }, getClientIp(req), req.headers.get("user-agent") ?? "");
   await clearOauthTicket();
   await prisma.userStat.updateMany({
     where: { id: auth.id },

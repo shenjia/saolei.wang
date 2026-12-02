@@ -4,12 +4,16 @@
 
 import { NextResponse } from "next/server";
 import { handleOauthCallback } from "@/lib/oauth-flow";
+import { getClientIp } from "@/lib/net";
 import { consumePopup, popupClosePage } from "@/lib/oauth";
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
   const { popup, next } = await consumePopup();
-  const res = await handleOauthCallback("qq", url.searchParams.get("code"), url.searchParams.get("state"));
+  const res = await handleOauthCallback("qq", url.searchParams.get("code"), url.searchParams.get("state"), {
+    ip: getClientIp(req),
+    ua: req.headers.get("user-agent") ?? "",
+  });
   if (!popup) return res;
   // 分支结果统一是 302；取出目标地址交给关窗页（兜底走登录页报错）
   let target = res.headers.get("location") ?? "/account/login?error=broken";

@@ -116,7 +116,7 @@ export async function POST(req: Request) {
     }
   }
 
-  await setSession({ uid, username: input.email, role: 0 }, ip);
+  await setSession({ uid, username: input.email, role: 0 }, ip, req.headers.get("user-agent") ?? "");
   return NextResponse.json({
     ok: true,
     chineseName: input.chineseName,

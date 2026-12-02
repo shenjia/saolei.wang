@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getSession } from "@/lib/auth";
+import { prisma } from "@/lib/db";
 import { USER_ROLE, RANK_BAN_PERMANENT } from "@/lib/config";
 import { getUserDetailAdmin } from "@/lib/admin/data";
 import { opLabel } from "@/lib/admin/log";
@@ -40,6 +41,14 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
 
   const [d, session] = await Promise.all([getUserDetailAdmin(uid), getSession()]);
   if (!d) notFound();
+  // 登录历史（2026-12-02 张老师需求）：最近 10 次真实登录（uid+ip+ua）——排查账号
+  // 被盗/共用（张一零号判例：人在开封上学，号上的活动 UA 却全是 Windows+Edge）。
+  // setSession 每次真实登录落一行（user_login_log）。
+  const loginLogs = await prisma.userLoginLog.findMany({
+    where: { userId: BigInt(uid) },
+    orderBy: { id: "desc" },
+    take: 10,
+  });
   const isSuper = session?.role === USER_ROLE.ADMINISTRATOR;
   const u = d.row;
   /* 2026-10-27 张老师实测：看自己的详情页也要能解除反作弊标记——处置面板本人也渲染，
@@ -392,6 +401,19 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
               />
             </div>
 
+            {/* 踢下线（2026-12-02 张老师定，张一零号判例）：吊销全部会话 cookie——
+                适合「账号被别人挂着」的处置（不动密码不封号，本人重新登录即可）；
+                本人视角隐藏（踢自己=把自己登出，自伤守卫同注销账号） */}
+            {!isSelf && (
+              <AdminAction
+                op="user.kickSessions"
+                params={{ id: u.id }}
+                label="踢下线（吊销全部会话）"
+                variant="danger"
+                sm={false}
+                confirm={`确认吊销「${u.chineseName}」的全部已登录会话？该玩家所有已登录设备将在 1 分钟内被迫退出（含可能的盗号者），需重新登录；不动密码不封号。`}
+              />
+            )}
             <AdminForm
               op="user.resetPassword"
               params={{ id: u.id }}
@@ -408,11 +430,51 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
               confirm="确认重置该玩家密码？旧密码立即失效。"
             />
             <div className="admin_hint" style={{ marginTop: 8 }}>
-              重置结果（含新密码）会以气泡提示显示，请复制后转告玩家；同时会使所有未过期的找回密码链接失效。操作日志只留「已重置」事实，不记密码明文。
+              重置结果（含新密码）会以气泡提示显示，请复制后转告玩家；同时会使所有未过期的找回密码链接失效、吊销该玩家全部已登录会话（需重新登录）。操作日志只留「已重置」事实，不记密码明文。
             </div>
           </AdminCard>
         )}
       </div>
+
+      {/* ---------- 登录历史（2026-12-02 张老师需求） ---------- */}
+      <AdminCard title="登录历史（最近 10 次）">
+        {loginLogs.length ? (
+          <div className="admin_scroll">
+            <table className="admin_table">
+              <thead>
+                <tr>
+                  <th className="num">时间</th>
+                  <th className="num">登录 IP</th>
+                  <th>User-Agent</th>
+                </tr>
+              </thead>
+              <tbody>
+                {loginLogs.map((l) => (
+                  <tr key={String(l.id)}>
+                    <td className="num">{formatDate(Number(l.createTime), "Y-m-d H:i")}</td>
+                    <td className="num">
+                      {l.ip ? (
+                        <Link className="link" href={`/admin/users?group=ip&dim=login&q=${encodeURIComponent(l.ip)}`}>
+                          {l.ip}
+                        </Link>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td>
+                      <span className="admin_hint" style={{ wordBreak: "break-all" }}>
+                        {l.ua || "—"}
+                      </span>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <div className="admin_hint">暂无记录——此表 2026-12-02 起记录，该玩家此后还没有过新的真实登录（日常浏览不落行，只记真实登录）。</div>
+        )}
+      </AdminCard>
 
       {/* ---------- 最近录像 ---------- */}
       <AdminCard title="最近录像" tight more={<Link href={`/admin/videos?q=${u.id}`}>该玩家全部录像 →</Link>}>

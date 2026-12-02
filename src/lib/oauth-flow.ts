@@ -19,7 +19,8 @@ function redirect(path: string): NextResponse {
 export async function handleOauthCallback(
   provider: "wechat" | "qq",
   code: string | null,
-  state: string | null
+  state: string | null,
+  meta?: { ip?: string; ua?: string } // 登录历史落行用（2026-12-02）：回调路由传 ip+ua
 ): Promise<NextResponse> {
   if (!(await checkState(state))) {
     return redirect("/account/login?error=state");
@@ -80,7 +81,7 @@ export async function handleOauthCallback(
   if (existing) {
     const auth = await prisma.userAuth.findUnique({ where: { id: existing.userId } });
     if (!auth) return redirect("/account/login?error=broken");
-    await setSession({ uid: Number(auth.id), username: auth.username, role: auth.role });
+    await setSession({ uid: Number(auth.id), username: auth.username, role: auth.role }, meta?.ip ?? "", meta?.ua ?? "");
     await prisma.userStat.updateMany({
       where: { id: auth.id },
       data: { loginTimes: { increment: 1 }, loginTime: now },
