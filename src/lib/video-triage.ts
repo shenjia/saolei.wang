@@ -17,13 +17,13 @@
 //   bit4 点击数低于理论最少点击数：cl < 下界（2026-10-31 张老师提议，cl 用
 //       video_metrics.cl＝flop 重放口径与后台「点击数」同源。2026-12-02 下界
 //       升级为 DOMS 精确最少点击数（triageVideo 现算落库 video_info.min_clicks
-//       后传入，见 lib/doms.ts；DOMS ≤ 贪心 ZiNi 恒成立，是更硬的物理下界），
-//       缺值回退 lib/zini.ts calZini 贪心估计——已知雷位最优解的最少点击，
-//       左/右/chord 各计 1，人类不可能比它更少，低于即事件流被剪辑或盘面被篡改。
-//       替代旧口径 cl<0.8×3BV：旧线是
-//       统计近似，天然低 zini 盘（高 chord 效率）被误伤（349311：3BV=25 zini=16 cl=18
-//       正常局被标记）；全站 1200 盘过审抽检 cl<zini 零命中、历史 bit4 命中 801 盘中
-//       740 盘在新口径下自动解除。盘面缺失（board 解析不出）回退旧 0.8×3BV 规则兜底）
+//       后传入，见 lib/doms.ts）：已知全部雷位时拆完本盘的理论最少操作数，
+//       数学上已证明最优，低于即事件流被剪辑或盘面被篡改，物理不可能。
+//       2026-12-02 张老师定：判据纯 DOMS——缺值（求解失败/盘面缺失）不再用
+//       贪心 ZiNi 中间层，直接落回旧 cl<0.8×3BV 统计线兜底（宁可多捞不可漏放。
+//       旧线是统计近似，天然高 chord 效率盘会被误伤：349311 3BV=25 zini=16
+//       cl=18 正常局被标记过；历史 bit4 命中 801 盘中 740 盘在 DOMS 口径下
+//       自动解除）。solvable=false 的残局盘同理落 0.8×3BV 线）
 //   bit5 （预留，原「首击延迟」信号已废——录像计时从首事件起算恒 0，无区分度）
 //   bit6 破个人纪录（time / 3bvs 任一将刷新，需调用方传入，见 triageVideo 注释）
 //   bit7 级别 TOP 榜（时间 TOP100 / 3bvs TOP10，同上由调用方判定传入）
@@ -77,7 +77,6 @@ import { prisma } from "./db";
 import { MIN_3BV_FOR_3BVS } from "./config";
 import { parseVideoBinary } from "./videoradar";
 import type { ParsedVideo } from "./rawvf";
-import { calZini } from "./zini";
 import { AUTO_REASON, PRESS_AVG_MS, STNB_TRIGGER, PATH_SPEED_TRIGGER, PATH_SPEED_MIN_TIME_MS, BLIND_RATE_TRIGGER, BLIND_RATE_MIN_BLINDS, BLIND_RATE_MIN_CLICKS, RANKED_FORCE_MANUAL_REVIEW, MV_PER_CLICK_TRIGGER, MV_MIN_DT_TRIGGER_MS, MIN_MV_BURST, PRESS_UNIFORM_SHARE, TOUCHPAD_MAX_PRESS_MS, DOUBLE_CLICK_WINDOW_MS, CLICK_OFFSET_DISTINCT_TRIGGER, CLICK_OFFSET_STD_TRIGGER, ZERO_PRESS_FRACTION_TRIGGER, TRAJ_MIN_CLICKS, TRAJ_MIN_MV, ZERO_PRESS_MIN_CLICKS, GAP_MODE_MIN_MS, GAP_MODE_SHARE_TRIGGER, GAP_MODE_MIN_COUNT, GAP_CADENCE_MIN_N, PRESS_SHORT_TRIGGER_MS, PRESS_SHORT_MIN_PAIRS, PRESS_MIN_SINGLE_CLICKS, CLIENT_MV_PER_CLICK_LEGAL_MIN, CLONE_MV_PER_CLICK_LEGAL_MIN, ACCOUNT_PRESS_SCAN_LIMIT, ACCOUNT_PRESS_MIN_VIDEOS, ACCOUNT_PRESS_MEDIAN_MS } from "./video-triage-limits";
 import { RANKED_SOFTWARE } from "./evfwrite";
 import { loadBlockedHistoryOf, lowTrustState } from "./lowtrust";
@@ -701,7 +700,7 @@ export function triageParsed(
   clientOwned: boolean = false,
   software: string | null = null,
   /** DOMS 精确最少点击数（2026-12-02，调用方现算/读库传入）：bit4 点击数下界的
-   *  首选口径（比贪心 ZiNi 更硬的物理下界）；null 时回退盘面现算 calZini */
+   *  唯一精确口径（纯 DOMS，张老师 2026-12-02 定）；null/无效时调用方落 0.8×3BV 统计线 */
   minClicks: number | null = null
 ): TriageResult {
   let reason = 0;
@@ -746,23 +745,16 @@ export function triageParsed(
     if (metrics.cls !== null && metrics.cls > CLS_TRIGGER) reason |= AUTO_REASON.CLS;
     if (metrics.path !== null && metrics.path === 0 && ps.cl > 20) reason |= AUTO_REASON.PATH0;
   }
-  // bit4 点击数低于理论下限（2026-10-31 张老师提议；2026-12-02 下界口径升级）：
-  // cl < 下界＝物理不可能。下界首选 DOMS 精确最少点击数（调用方传入，已落库
-  // video_info.min_clicks）；缺值回退贪心 ZiNi 现算；盘面缺失回退旧 cl<0.8×3BV
-  // 统计线兜底（宁可多捞不可漏放）。
+  // bit4 点击数低于理论下限（2026-10-31 张老师提议；2026-12-02 判据纯 DOMS）：
+  // cl < DOMS ＝物理不可能。下界唯一来源 DOMS 精确最少点击数（调用方传入，已落库
+  // video_info.min_clicks）；缺值（求解失败/盘面缺失/不可解）直接落回旧 cl<0.8×3BV
+  // 统计线兜底（宁可多捞不可漏放）——不再用贪心 ZiNi 中间层（张老师 2026-12-02 定）。
   // cl 优先 flop 重放口径（video_metrics.cl，与后台展示同源，自动双击 mr 计
   // Double++ 在内）；metrics 缺行/未传 cl 时回退事件流按下计数。
   const cl = metrics?.cl ?? ps.cl;
   if (cl > 0 && v.bbbv !== null && v.bbbv > 0) {
-    const boardOk = v.board && v.board.length === v.width * v.height;
-    const floor =
-      minClicks && minClicks > 0
-        ? minClicks
-        : boardOk
-          ? calZini(v.board, v.width, v.height)
-          : 0;
-    if (floor > 0) {
-      if (cl < floor) reason |= AUTO_REASON.CLICK_FLOOR;
+    if (minClicks && minClicks > 0) {
+      if (cl < minClicks) reason |= AUTO_REASON.CLICK_FLOOR;
     } else if (cl < v.bbbv * CLICK_FLOOR_RATIO) {
       reason |= AUTO_REASON.CLICK_FLOOR;
     }
@@ -877,11 +869,11 @@ export async function triageVideo(videoId: number, uploadExtra: TriageUploadExtr
       select: { stnb: true, cls: true, path: true, cl: true },
     });
 
-    /* DOMS 精确最少点击数（2026-12-02 引入，替换 ZiNi 估计作为 bit4 硬下界）：
+    /* DOMS 精确最少点击数（2026-12-02 引入，bit4 判据纯 DOMS 口径——张老师定）：
        上传/重分拣时按盘面现算并落库 video_info.min_clicks（详情页面板同源展示）。
        parsed.board 是解析器直出的纯雷位串（F/X 含旗编码只存在于 DB 串）。
        求解走 lib/doms.ts 全局并发闸（默认 2）+ 8s 超时；失败留 NULL 待回填，
-       bit4 回退贪心 ZiNi——绝不阻断分拣主流程 */
+       bit4 落 0.8×3BV 统计线兜底——绝不阻断分拣主流程 */
     let minClicks: number | null = null;
     try {
       const { solveMinClicks } = await import("./doms");
