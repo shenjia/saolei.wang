@@ -490,6 +490,8 @@ export interface IpGroupMember {
   chineseName: string;
   englishName: string;
   username: string;
+  /** 已注销（登录凭据已删：user.delete / user.merge 口径）——与封禁（status=-1 仍有凭据）区分 */
+  closed: boolean;
   status: number;
   createTime: number;
   lastLoginTime: number;
@@ -646,9 +648,11 @@ export async function getIpGroups(opts: {
       ip: string;
       username: string | null;
       ranked: number | boolean;
+      closed: number | boolean | null;
     }[]>(
       `SELECT u.id, u.chinese_name, u.english_name, u.create_time, u.last_login_time, u.status,
               u.${dim === "login" ? "last_login_ip" : "register_ip"} ip, a.username,
+              (a.id IS NOT NULL) closed,
               (s.sum_time IS NOT NULL AND s.sum_time > 0) ranked
         FROM \`user\` u
         LEFT JOIN user_auth a ON a.id = u.id
@@ -665,6 +669,9 @@ export async function getIpGroups(opts: {
         chineseName: String(r.chinese_name ?? ""),
         englishName: String(r.english_name ?? ""),
         username: String(r.username ?? ""),
+        // 凭据行被删即已注销（LEFT JOIN user_auth 取不到行）——username 为空不足以判定，
+        // 老账号可能本来就没设账号名，以 a.id 是否为 null 为准
+        closed: r.closed === null || Number(r.closed) === 0,
         status: N(r.status),
         createTime: N(r.create_time),
         lastLoginTime: N(r.last_login_time),

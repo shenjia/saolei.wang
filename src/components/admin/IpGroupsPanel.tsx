@@ -121,7 +121,12 @@ export async function IpGroupsPanel({ sp, tabs }: { sp: SP; tabs?: React.ReactNo
                       <td>
                         {show.map((m) => (
                           <span key={m.id} style={{ marginRight: 8, whiteSpace: "nowrap" }}>
-                            <Link className="link" href={`/admin/users/${m.id}`}>
+                            {/* 已注销账号深灰显示（2026-12-03 张老师需求）：凭据已删，与封禁区分 */}
+                            <Link
+                              className={m.closed ? "link ip_closed" : "link"}
+                              href={`/admin/users/${m.id}`}
+                              title={m.closed ? "已注销" : undefined}
+                            >
                               {m.chineseName}
                               <span className="pt_bubble">
                                 <PlayerTip id={m.id} name={m.chineseName} englishName={m.englishName} />
@@ -200,7 +205,7 @@ function ExpandedGroup({ q, data }: { q: string; data: Awaited<ReturnType<typeof
         </thead>
         <tbody>
           {members.map((m) => (
-            <tr key={m.id} className={m.status !== 0 ? "off" : undefined}>
+            <tr key={m.id} className={m.closed ? "off closed" : m.status !== 0 ? "off" : undefined}>
               <td className="c sub">{m.id}</td>
               <td>
                 <Link className="link" href={`/admin/users/${m.id}`}>
@@ -216,7 +221,11 @@ function ExpandedGroup({ q, data }: { q: string; data: Awaited<ReturnType<typeof
               <td className="sub">{m.lastLoginTime ? formatDate(m.lastLoginTime, "Y-m-d H:i") : "—"}</td>
               <td className="c">{m.ranked ? <span className="admin_tag ok">已上榜</span> : <span className="admin_tag plain">无</span>}</td>
               <td className="c">
-                {m.status === 0 ? (
+                {m.closed ? (
+                  <span className="admin_tag plain" title="登录凭据已删除（注销 / 账户合并），账号数据保留、无法再登录">
+                    已注销
+                  </span>
+                ) : m.status === 0 ? (
                   <span className="admin_tag ok">正常</span>
                 ) : (
                   <span className="admin_tag bad">已封禁</span>

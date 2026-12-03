@@ -582,6 +582,24 @@ table.admin_table a.link {
 table.admin_table a.link:hover {
   color: #a6e22e;
 }
+/* 封禁 / 已注销行整体置灰：td 文字走 tr.off td，但玩家名链接 a.link 自带显式色
+   （0,2,1）压过 td 的 color 继承，行灰了名字不灰——这里把链接一并压下去。
+   已注销（tr.closed / a.ip_closed，2026-12-03 张老师需求）用更深一档灰 #55554c，
+   与封禁行的 #6c6c61 肉眼可分；hover 仍回亮绿，保证灰行可点可辨。 */
+table.admin_table tr.off a.link {
+  color: #6c6c61;
+}
+table.admin_table tr.closed a.link,
+table.admin_table a.link.ip_closed {
+  color: #55554c;
+}
+table.admin_table tr.closed td.sub,
+table.admin_table tr.closed .sub {
+  color: #55554c;
+}
+table.admin_table tr.off a.link:hover {
+  color: #a6e22e;
+}
 /* 对决统计记录表（2026-11-11 10:39 张老师）：内容列收缩到内容宽，末尾空列（.sp）
    吸收余宽；空列保留行线，表格仍铺满整行——最右列右缘与趋势卡右缘对齐。
    11:05 张老师：空列限宽，空间不够时自动布局先压缩空列（内容优先），
