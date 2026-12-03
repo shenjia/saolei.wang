@@ -28,6 +28,7 @@ import { replayEvents } from "@/lib/videoradar";
 import { ONLINE_PROGRAM_MARKER } from "@/lib/avfwrite";
 import { RANKED_SOFTWARE } from "@/lib/evfwrite";
 import { ensureVideoTriage } from "@/lib/videometrics";
+import { sha256Tail96 } from "@/lib/videofile";
 import { LEVEL_MIN_3BV, VIDEO_STATUS, type VideoLevel } from "@/lib/config";
 import { checkSensitive } from "@/lib/sensitive";
 import { userTitleSnapshot } from "@/lib/queries";
@@ -178,8 +179,9 @@ async function main() {
       if (!["mvf", "avf", "evf"].includes(ext)) { counts.ext++; skipDetail.push({ id: v.id, reason: `ext=${ext || v.software}` }); continue; }
       if (buf.length > MAX_SIZE) { counts.size++; skipDetail.push({ id: v.id, reason: "size>500KB" }); continue; }
 
-      // ③ md5 查重
+      // ③ md5 查重；sha256 末 96 位第二指纹随行落库（2026-12-03）
       const hash = createHash("md5").update(buf).digest("hex");
+      const hash2 = sha256Tail96(buf);
       const md5Dup = await prisma.video.findFirst({ where: { hash }, select: { id: true } });
       if (md5Dup) { counts.md5Hit++; skipDetail.push({ id: v.id, reason: "md5 雷网已有", info: `leiwang#${md5Dup.id}` }); continue; }
 
@@ -251,7 +253,7 @@ async function main() {
         try { boardWithFlags = applyFlags(parsed.board, replayEvents(parsed).flagged); } catch { /* 降级纯雷位 */ }
         const video = await tx.video.create({
           data: {
-            level, user: BigInt(leiUid), hash,
+            level, user: BigInt(leiUid), hash, hash2,
             status: VIDEO_STATUS.NORMAL, // 10 待审
             expTime: BigInt(snap.expTime), ranked: snap.ranked ? BigInt(1) : BigInt(0),
             firstBv, pbBv,

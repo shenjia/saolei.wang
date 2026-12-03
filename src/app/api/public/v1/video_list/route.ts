@@ -60,12 +60,12 @@ export async function GET(req: Request) {
   const where = conds.length ? Prisma.sql`WHERE ${Prisma.join(conds, " AND ")}` : Prisma.empty;
 
   const rows = await prisma.$queryRaw<{
-    id: bigint; level: string; user: bigint; hash: string; status: number;
+    id: bigint; level: string; user: bigint; hash: string; hash2: string | null; status: number;
     create_time: bigint; review_time: bigint | null;
     real_time: number; board_3bv: number; noflag: number; no_record: number;
     software: string; version: string;
   }[]>`
-    SELECT v.id, v.level, v.user, v.hash, v.status, v.create_time, v.review_time,
+    SELECT v.id, v.level, v.user, v.hash, v.hash2, v.status, v.create_time, v.review_time,
            vi.real_time, vi.board_3bv, vi.noflag, vi.no_record, vi.software, vi.version
     FROM video v JOIN video_info vi ON vi.id = v.id
     ${where}
@@ -87,6 +87,8 @@ export async function GET(req: Request) {
       userId: Number(r.user),
       userName: brief?.chineseName ?? "?",
       hash: r.hash,
+      // 第二指纹（2026-12-03）：文件 sha256 hex 的末 96 位；存量回填前的旧行可能为 null
+      hash2: r.hash2,
       status: Number(r.status),
       uploadTime: Number(r.create_time),
       reviewTime: r.review_time ? Number(r.review_time) : 0,

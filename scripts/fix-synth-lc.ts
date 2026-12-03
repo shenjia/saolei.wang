@@ -33,6 +33,7 @@ import { prisma } from "../src/lib/db";
 import { parseEvf } from "../src/lib/evf";
 import { buildRankedEvf, RANKED_SOFTWARE } from "../src/lib/evfwrite";
 import { evfSignature } from "../src/core/src/lib/evf-sign";
+import { sha256Tail96 } from "../src/lib/videofile";
 
 const arg = (name: string) => {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
@@ -283,7 +284,8 @@ async function main() {
         }),
         prisma.video.update({
           where: { id: row.id },
-          data: { hash },
+          // hash2 = sha256 末 96 位与 MD5 同源同一缓冲区（2026-12-03）
+          data: { hash, hash2: sha256Tail96(newBuf) },
         }),
       ]);
       if (newDiskPath !== oldPath) unlinkSync(oldPath);

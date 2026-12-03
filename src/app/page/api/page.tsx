@@ -306,7 +306,8 @@ const APIS: ApiDoc[] = [
       "level": "beg",
       "userId": 1,
       "userName": "张砷镓",
-      "hash": "4cd9e3e261f76888be8d8919f06d0428",
+      "hash": "4cd9e3e261f76888be8d8919f06d0428",      // 文件 MD5（hex 32 位）
+      "hash2": "3fa1c2e9b8d74f60a25c81e97b04d3c6",     // 文件 SHA256 的末 96 位（hex 24 字符），2026-12-03 起提供；存量回填前的旧行可能为 null
       "status": 20,
       "uploadTime": 1167978360,
       "reviewTime": 1167978403,
@@ -325,6 +326,7 @@ const APIS: ApiDoc[] = [
       "realTime 毫秒；3bvs 已按站内口径算好（ROUND(board_3bv×1e6/real_time)），负值 = 成绩不被站内承认",
       "noRecord: true = 运气盘（上传时 3BV 低于级别下限：初级<2、中级<30、高级<100），允许上传但所有成绩不被站内承认、不入排行/纪录（3bvs 恒为负值）；另一类负值 3bvs = 3BV 低于有效统计限界（初级<10、中高级<4），noRecord 为 false",
       "nf: true = 无标雷（NF）录像；列表不含录像文件，需要文件用 video_info 的 fileUrl，网页回放链到 https://saolei.wang/video/{id}",
+      "hash 为文件 MD5（hex 32 位）；hash2 为文件 SHA256 的末 96 位（hex 24 字符，取 sha256 末 24 个字符），2026-12-03 起提供，历史存量按文件回填，未回填的旧行可能为 null",
     ],
   },
   {
@@ -342,7 +344,8 @@ const APIS: ApiDoc[] = [
       "level": "exp",
       "userId": 18290,
       "userName": "鞠泽恩",
-      "hash": "6d58634fbe0987003dda90f4a68944a7",
+      "hash": "6d58634fbe0987003dda90f4a68944a7",       // 文件 MD5（hex 32 位）
+      "hash2": "c74e91b0d8a24f35b6e07c9d2a58f1e3",      // 文件 SHA256 的末 96 位（hex 24 字符），2026-12-03 起提供；存量回填前的旧行可能为 null
       "status": 20,
       "uploadTime": 1753974216,
       "reviewTime": 1754020972,
@@ -373,6 +376,7 @@ const APIS: ApiDoc[] = [
       "noRecord: true = 运气盘（上传时 3BV 低于级别下限：初级<2、中级<30、高级<100），允许上传但所有成绩不被站内承认、不入排行/纪录（3bvs 恒为负值）",
       "fileUrl：录像文件（MVF/EVF 等）下载地址，前台「下载」按钮同款入口，直接 GET 即得文件本体（application/octet-stream），每次访问计一次下载；该路径全站限速 10 次/秒，批量拉取请自行排队",
       "metrics：cl 总点击（左+右+双）· ce 有效点击 · path 鼠标行程（16px/格折算）· ioe 效率（3BV/总点击）· stnb 判雷指标；null = 该录像重放指标尚未落盘",
+      "hash 为文件 MD5（hex 32 位）；hash2 为文件 SHA256 的末 96 位（hex 24 字符，取 sha256 末 24 个字符），2026-12-03 起提供，历史存量按文件回填，未回填的旧行可能为 null",
       "点击计数为站内 flop 引擎口径，与其他站点的派生口径可能不同，请勿混用",
     ],
   },

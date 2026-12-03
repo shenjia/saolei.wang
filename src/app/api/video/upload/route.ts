@@ -3,6 +3,7 @@
 //      → 签名注册校验 → 存文件 videos/Y/M/D/hash.ext → 事务写 video/video_info/video_stat
 
 import { createHash } from "crypto";
+import { sha256Tail96 } from "@/lib/videofile";
 import { existsSync, mkdirSync, writeFileSync } from "fs";
 import path from "path";
 import { NextResponse } from "next/server";
@@ -102,8 +103,9 @@ export async function uploadVideo(
   if (ext !== "mvf" && ext !== "avf" && ext !== "evf" && ext !== "rmv")
     return fail("只支持 mvf / avf / evf / rmv 格式的录像");
 
-  // md5 去重（移植 Video::hashExists）
+  // md5 去重（移植 Video::hashExists）；sha256 末 96 位第二指纹随行落库（2026-12-03）
   const hash = createHash("md5").update(buf).digest("hex");
+  const hash2 = sha256Tail96(buf);
   const dup = await prisma.video.findFirst({ where: { hash }, select: { id: true } });
   if (dup) return fail("此录像已被上传过");
 
@@ -326,6 +328,7 @@ export async function uploadVideo(
           level,
           user: BigInt(session.uid),
           hash,
+          hash2,
           status: VIDEO_STATUS.NORMAL,
           expTime: BigInt(snap.expTime),
           ranked: snap.ranked ? BigInt(1) : BigInt(0),

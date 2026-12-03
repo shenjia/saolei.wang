@@ -6,9 +6,19 @@
 
 import { createReadStream, existsSync, statSync } from "fs";
 import path from "path";
+import { createHash } from "crypto";
 import { Readable } from "stream";
 
 export const VIDEOS_ROOT = path.join(process.cwd(), "videos");
+
+/**
+ * 文件第二指纹（2026-12-03 张老师需求）：sha256 hex 的末 96 位 = 末 24 个 hex 字符。
+ * 与 hash（MD5）成对落库（video.hash2），对外经 /api/public/v1/* 的 hash2 字段公开。
+ * 上传/同步/修补各写入点必须与 MD5 同一缓冲区同事务计算写入，保证两个指纹同源。
+ */
+export function sha256Tail96(buf: Buffer): string {
+  return createHash("sha256").update(buf).digest("hex").slice(-24);
+}
 
 /** 主站兜底源（如 https://saolei.wang），未配置则本地缺失时直接 404 */
 export const VIDEO_FALLBACK_ORIGIN = (process.env.VIDEO_FALLBACK_ORIGIN || "").replace(/\/+$/, "");
