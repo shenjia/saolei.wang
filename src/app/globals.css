@@ -20618,6 +20618,15 @@ html.op-webfs .owb,
 html.op-fakefs .owb {
   display: none;
 }
+/* 溢出切换（2026-12-04 张老师定，见 .owb_fs 块头注释②）：展开态第一行卡片底边超出
+   视口 → JS 挂 .owb_ov。absolute 脱离文档流省出高度（棋盘 fit 收档靠组件派发的
+   resize）；visibility:hidden 保留布局——rect 仍可量，供视口变大后的恢复判定；
+   pointer-events:none 防不可见元素吃点击 */
+.owb.owb_ov {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
 .owb {
   /* 主板块下方、整行居中（20:22 张老师定）。legacy .box 左右 margin 8px、下 margin 16px：
      上留白收到 4px（板块自带 16px 下外距已够分隔），下不另加；与板块同宽区 */
@@ -20881,12 +20890,18 @@ html.op-fakefs .owb {
    加灰点。」
    宿主：OnlineWatchBar 用 createPortal 把 .owb_fs 挂进 .op_root（原生全屏只渲染
    全屏元素子树，挂在 .box 外看不见；网页全屏/伪全屏同理）。
-   显隐全交 CSS——与底部 .owb 的隐藏规则**互补**：.owb 仅在 html.op-webfs /
-   html.op-fakefs（网页全屏/伪全屏整页级遮挡）隐藏，.owb_fs 恰在这两种情形 +
-   原生 :fullscreen 显示，其余恒 display:none，两处永不同屏。
-   ⚠️ 原「≤880 低分辨率非全屏 → absolute 贴 .op_root 左下角」一档已于 2026-12-01
-   废弃（张老师定：移动端恢复板块下方完整列表 .owb，徽标不再出现——移动端无 hover，
-   点按触发的 sticky-hover 气泡压在棋盘上）。.owb_fs 现在只在全屏三形态出现。
+   显隐两路（互补，永不同屏）：
+   ① 全屏三形态——纯 CSS：.owb 仅在 html.op-webfs / html.op-fakefs（网页全屏/
+      伪全屏整页级遮挡）隐藏，.owb_fs 恰在这两种情形 + 原生 :fullscreen 显示。
+   ② 溢出切换（2026-12-04 张老师定「当底部的第一行在线列表无法完整显示时，就应该
+      切换到左边显示标签的布局」）——JS 判定：展开态第一行卡片底边超出视口（高度
+      放不下、锁滚不可达）→ .owb 挂 .owb_ov 隐藏、徽标挂 .owb_fs_low 显示
+      （absolute 贴 .op_root 左下角，即 2026-12-01 废弃的「≤880 非全屏」同定位，
+      触发条件从「视口宽度」改为「首行卡片高度溢出」）。仅练习页（旁观页无
+      .op_root 宿主不切换）；全屏三形态 JS 门控不挂类，仍走 ①。
+   ⚠️ 原「≤880 低分辨率非全屏 → absolute 贴 .op_root 左下角」一档 2026-12-01
+   曾废弃（移动端恢复板块下方完整列表 .owb——移动端无 hover，点按触发的
+   sticky-hover 气泡压在棋盘上），12-04 以「首行高度溢出」为触发条件恢复该定位。
    位置：全屏三形态宿主铺满视口 → fixed 贴**屏幕左下角**（与右下「x人正在旁观」
    徽标 .live_viewers_badge 全屏 fixed 规则对称，12px 留白）。
    气泡 .owb_fs_pop：朝上弹（bottom:100%+6px），hover 徽标即显；行＝ 绿/灰点 +
@@ -20907,8 +20922,16 @@ html.op-fakefs #online_play .op_root .owb_fs,
   left: 12px;
   bottom: 12px;
 }
-/* （2026-12-01 原「≤880 非全屏 .op_root 左下角」一档废弃：移动端恢复底部 .owb
-   完整列表，徽标仅在全屏三形态出现，见块头注释） */
+/* 溢出切换档（2026-12-04）：非全屏首行卡片高度溢出时 JS 挂 .owb_fs_low——absolute
+   贴 .op_root 左下角（#game_area 居中，.op_root 左缘即游戏区左缘；与旧 ≤880 一档
+   同定位）。特异性 (1,3,0)：压过基础 .owb_fs{display:none}（0,1,0）；全屏 fixed 规则
+   （html.op-webfs…=(1,3,1)）特异性更高，全屏态 JS 门控本就不挂类，两档不冲突 */
+#online_play .op_root .owb_fs.owb_fs_low {
+  display: flex;
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+}
 /* 盒子形态：1px 深灰描边圆角矩形 + 深色底，与 .live_viewers_badge 同语言 */
 #online_play .op_root .owb_fs {
   align-items: center;
