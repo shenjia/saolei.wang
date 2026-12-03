@@ -278,6 +278,11 @@ model Video {
   level      String  @db.Char(3)
   user       BigInt  @db.BigInt
   hash       String  @db.Char(32)
+  // ---- 第二指纹（2026-12-03 张老师需求）：文件 sha256 hex 的末 96 位（末 24 个 hex 字符）----
+  // 与 hash（MD5）一起对外公开（/api/public/v1/video_list、video_info 的 hash2 字段），
+  // 供合作方做更强的文件校验/去重。所有写入点（上传/外站同步/修补改名）必须与 hash 同源同事务写入；
+  // 存量由 scripts/backfill-hash2.ts 按文件现算回填，文件缺失/损坏的行保持 NULL
+  hash2      String? @db.Char(24)
   status     Int     @default(0) @db.SmallInt
   reviewUser BigInt? @map("review_user") @db.BigInt
   reviewTime BigInt? @map("review_time") @db.BigInt
@@ -1211,6 +1216,28 @@ model PracticeDaily {
   @@unique([day, userId])
   @@index([userId, day])
   @@map("practice_daily")
+}
+
+// 练习地区日汇总（2026-12-03 张老师定：/admin/practice 地区改按 IP 归属地统计，
+// 不再按用户注册省）。粒度 = 日×用户×IP省：每局 /api/track/practice 服务端
+// ipToArea(x-forwarded-for 真实客户端 IP) 解析省份，UPSERT 当日当用户当省一行
+// （plays+1、胜局 wins+1）；境外/内网/解析失败空 area 不落行（宁缺毋假）。
+// 2026-12-03 起记——历史 practice_daily 无地区维度，既往不咎（地区数据当天起才有）。
+// 同一玩家跨省出差会把当日盘拆进多行（COUNT DISTINCT user_id 人数仍准，
+// 胜率/延迟按 (user_id, area) 键连接天然对齐）。
+model PracticeAreaDaily {
+  id         BigInt @id @default(autoincrement()) @db.BigInt
+  day        Int // +08:00 切天序号（与 practice_daily 同算法）
+  userId     BigInt @map("user_id") @db.BigInt // 含游客 0=游客聚合（同 practice_daily 口径）
+  area       String @db.VarChar(12) // IP 归属省（剥后缀省名，与 user.area / ranked_rtt_log.area 同口径；空串不落行）
+  plays      Int // 该省尝试盘数（含踩雷）
+  wins       Int // 该省完成盘数
+  createTime BigInt @default(0) @map("create_time") @db.BigInt // 当日该省首盘 Unix 秒
+  updateTime BigInt @default(0) @map("update_time") @db.BigInt // 当日该省最近一盘 Unix 秒
+
+  @@unique([day, userId, area])
+  @@index([day, area]) // 后台地区聚合 WHERE day=? GROUP BY area 走索引叶子
+  @@map("practice_area_daily")
 }
 
 // 练习小时分布（2026-10-27 张老师定：/admin/practice 24 小时分布图，一周聚合）。

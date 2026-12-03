@@ -302,11 +302,11 @@ export interface RegionTodayRow {
 }
 
 /** 全国各地区今日明细（2026-10-31 张老师需求）：练习盘数/人数/胜率来自
- *  practice_daily 当天按 user.area 聚合（游客 user_id=0 无地区、空 area 不计）；
- *  平均延迟/延迟范围来自 ranked_rtt_log 当天（排行局采样，无数据的省显示 —）。
- *  2026-11-05 张老师定：排行模式是练习里的一个模式，地区级延迟不再按上报 IP 省
- *  （10-28 旧口径）归属——统一 JOIN user 按注册省聚合，与盘数口径一致；
- *  否则注册省≠IP 省的玩家会把延迟落进无练习盘的省，产出「0 人 0 盘却有延迟」的行。
+ *  practice_area_daily 当天按 IP 归属省聚合（2026-12-03 张老师定改 IP 口径，
+ *  替代原 JOIN user.area 注册省——注册地≠实际所在地的玩家会被算进错误的省；
+ *  游客 user_id=0 也参与，境外/内网/解析失败无行不计）；
+ *  平均延迟/延迟范围来自 ranked_rtt_log 当天（本就按 IP 省落 area，2026-12-03
+ *  起与盘数口径重新天然对齐——11-05 因盘数走注册省而改延迟对齐注册省的口径废止）。
  *  按盘数从高到低排列。 */
 export async function getRegionToday(): Promise<RegionTodayRow[]> {
   const now = Math.floor(Date.now() / 1000);
@@ -315,48 +315,45 @@ export async function getRegionToday(): Promise<RegionTodayRow[]> {
   const pRows = await prisma.$queryRawUnsafe<
     { area: string; players: bigint; plays: bigint; wins: bigint }[]
   >(
-    `SELECT u.area area, COUNT(DISTINCT pd.user_id) players, SUM(pd.plays) plays, SUM(pd.wins) wins
-     FROM practice_daily pd JOIN user u ON u.id = pd.user_id
-     WHERE pd.day = ? AND pd.user_id <> 0 AND u.area <> ''
-     GROUP BY u.area`,
+    `SELECT area, COUNT(DISTINCT user_id) players, SUM(plays) plays, SUM(wins) wins
+     FROM practice_area_daily
+     WHERE day = ?
+     GROUP BY area`,
     day
   );
   const rRows = await prisma.$queryRawUnsafe<
     { area: string; g: bigint; avg: number; mn: number; mx: number }[]
   >(
-    // 2026-11-05 张老师定：地区级延迟改按玩家注册省聚合（原 10-28 IP 省口径废止，
-    // 与 practice_daily 的 user.area 盘数口径对齐——排行模式是练习的一个模式，
-    // 延迟必须落进玩家练习盘所在的省，杜绝 0 人 0 盘却有延迟的行）
-    `SELECT u.area area, COUNT(*) g, AVG(rtt) avg, MIN(rtt) mn, MAX(rtt) mx
-     FROM ranked_rtt_log r JOIN user u ON u.id = r.user_id
-     WHERE r.create_time >= ? AND r.rtt > 0 AND u.area <> ''
-     GROUP BY u.area`,
+    `SELECT area, COUNT(*) g, AVG(rtt) avg, MIN(rtt) mn, MAX(rtt) mx
+     FROM ranked_rtt_log
+     WHERE create_time >= ? AND rtt > 0 AND area <> ''
+     GROUP BY area`,
     dayStart
   );
   // 行展开玩家明细（2026-11-02 五次张老师）：同日按 (user_id, area) 聚合，
-  // 盘数/胜率来自 practice_daily，延迟三值来自 ranked_rtt_log；姓名/性别/军衔查库
+  // 盘数/胜率来自 practice_area_daily，延迟三值来自 ranked_rtt_log；姓名/性别/军衔查库
   const pdRows = await prisma.$queryRawUnsafe<
     { user_id: bigint; area: string; plays: bigint; wins: bigint }[]
   >(
-    `SELECT pd.user_id, u.area area, SUM(pd.plays) plays, SUM(pd.wins) wins
-     FROM practice_daily pd JOIN user u ON u.id = pd.user_id
-     WHERE pd.day = ? AND pd.user_id <> 0 AND u.area <> ''
-     GROUP BY pd.user_id, u.area`,
+    `SELECT user_id, area, SUM(plays) plays, SUM(wins) wins
+     FROM practice_area_daily
+     WHERE day = ?
+     GROUP BY user_id, area`,
     day
   );
-  // 延迟三值按 user_id 聚合（2026-11-02 六次张老师：注册地区≠IP 归属省时键错位——
-  // 本人 rtt 样本记在 IP 省（如河南）、练习盘数记在注册省（如陕西），此前按
-  // uid:area 连接永远对不上，展开列表恒 —。延迟是「这个人的」，挂进他
-  // practice_daily 所在省的行展示更合理；省份行级延迟仍按 IP 省口径（rRows）不动）
+  // 延迟三值按 (user_id, area) 聚合（2026-12-03 改：11-05 曾因「盘数记注册省、
+  // 延迟记 IP 省」键错位而把两侧统一到注册省；现在盘数也走 IP 省，键重新天然
+  // 对齐——排行局上报与练习计数同在 /api/track/practice 一个请求里，同一 IP
+  // 同一省，(user_id, area) 直连即可）
   const prRows = await prisma.$queryRawUnsafe<
-    { user_id: bigint; g: bigint; avg: number; mn: number; mx: number }[]
+    { user_id: bigint; area: string; g: bigint; avg: number; mn: number; mx: number }[]
   >(
-    `SELECT user_id, COUNT(*) g, AVG(rtt) avg, MIN(rtt) mn, MAX(rtt) mx
+    `SELECT user_id, area, COUNT(*) g, AVG(rtt) avg, MIN(rtt) mn, MAX(rtt) mx
      FROM ranked_rtt_log WHERE create_time >= ? AND rtt > 0 AND area <> ''
-     GROUP BY user_id`,
+     GROUP BY user_id, area`,
     dayStart
   );
-  const rttByUid = new Map(prRows.map((r) => [N(r.user_id), { avg: Math.round(N(r.avg)), mn: N(r.mn), mx: N(r.mx) }]));
+  const rttByUid = new Map(prRows.map((r) => [`${N(r.user_id)}:${r.area}`, { avg: Math.round(N(r.avg)), mn: N(r.mn), mx: N(r.mx) }]));
   type Merge = { uid: number; area: string; plays: number; wins: number; avg: number | null; mn: number | null; mx: number | null };
   const merge = new Map<string, Merge>();
   for (const r of pdRows) {
@@ -364,15 +361,17 @@ export async function getRegionToday(): Promise<RegionTodayRow[]> {
     merge.set(`${uid}:${r.area}`, { uid, area: r.area, plays: N(r.plays), wins: N(r.wins), avg: null, mn: null, mx: null });
   }
   for (const m of merge.values()) {
-    const rt = rttByUid.get(m.uid);
+    const rt = rttByUid.get(`${m.uid}:${m.area}`);
     if (rt) {
       m.avg = rt.avg;
       m.mn = rt.mn;
       m.mx = rt.mx;
     }
   }
-  // 批量补姓名/性别/军衔（军衔=高级时间阈值 + 雷界第一人特判，同负载面板口径）
-  const detailUids = [...new Set([...merge.values()].map((m) => m.uid))];
+  // 批量补姓名/性别/军衔（军衔=高级时间阈值 + 雷界第一人特判，同负载面板口径）。
+  // 游客（user_id=0）只进省份行的人数/盘数，不进玩家明细——无姓名/性别/军衔可展示，
+  // 且明细表玩家名是硬编码 /user/{uid} 链接，uid=0 会出死链
+  const detailUids = [...new Set([...merge.values()].map((m) => m.uid).filter((uid) => uid > 0))];
   const detailMap = new Map<string, RegionTodayPlayer[]>();
   if (detailUids.length) {
     const [users, scores, kingId] = await Promise.all([
@@ -389,6 +388,7 @@ export async function getRegionToday(): Promise<RegionTodayRow[]> {
     const uMap = new Map(users.map((u) => [Number(u.id), u]));
     const eMap = new Map(scores.map((s) => [Number(s.id), s.expTime ?? 0]));
     for (const m of merge.values()) {
+      if (m.uid === 0) continue; // 游客不进玩家明细（见 detailUids 过滤注释）
       const u = uMap.get(m.uid);
       const list = detailMap.get(m.area) ?? [];
       list.push({
@@ -421,8 +421,8 @@ export async function getRegionToday(): Promise<RegionTodayRow[]> {
       detail: detailMap.get(r.area) ?? [],
     };
   });
-  // 延迟已改按注册省聚合（2026-11-05），与盘数同口径：排行局上报与练习计数同在
-  // 一个请求里（同一 uid、同一 day），有延迟样本的玩家必然有当日 practice_daily
-  // 行，且两侧都过滤空 area——不再存在「只有延迟、无练习盘」的省，无需补行
+  // 延迟与盘数同按 IP 省口径（2026-12-03）：排行局上报与练习计数同在
+  // /api/track/practice 一个请求里（同一 uid、同一 IP、同一省），有延迟样本的
+  // 玩家必然有当日 practice_area_daily 行——无「只有延迟、无练习盘」的省，无需补行
   return rows.sort((a, b) => b.plays - a.plays || b.players - a.players || a.area.localeCompare(b.area));
 }

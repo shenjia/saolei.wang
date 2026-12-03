@@ -10,6 +10,8 @@
 // （张老师定稿：初级胜=1 败=0；中级胜=2、败局完成率≥50%=1；高级完成率≥50% 按
 // floor(率×10)，胜局恒=10；自定义胜=1。录像口径不变）。服务端逐盘计点后累加落库，
 // 不信任客户端算好的分；floor 逐盘取整不可反推，故不存 solvedBv/bbbv 原始和。
+// 2026-12-03 加地区日汇总 practice_area_daily：每盘按请求 IP 归属省 UPSERT
+// （日×用户×省粒度），后台 /admin/practice 地区卡数据源，见 lib/admin/practice.ts。
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
@@ -152,6 +154,24 @@ export async function POST(req: NextRequest) {
         update_time = ${now}
     `;
   } catch { /* ignore：小时分布缺一桶可接受 */ }
+  // 地区日汇总（2026-12-03 张老师定：/admin/practice 地区改按 IP 归属地统计，
+  // 替代 practice_daily JOIN user.area 的注册省口径）：每盘 ipToArea 解析
+  // x-forwarded-for 真实客户端 IP 的归属省，UPSERT 日×用户×省一行。与下面
+  // ranked_rtt_log 同一解析函数同一口径；境外/内网/解析失败空 area 不落行
+  // （宁缺毋假）。失败静默——地区卡是运营数据，缺行不影响主计数。
+  try {
+    const ipArea = await ipToArea(getClientIp(req));
+    if (ipArea) {
+      await prisma.$executeRaw`
+        INSERT INTO practice_area_daily (day, user_id, area, plays, wins, create_time, update_time)
+        VALUES (${day}, ${uid}, ${ipArea}, 1, ${wonInt}, ${now}, ${now})
+        ON DUPLICATE KEY UPDATE
+          plays = plays + 1,
+          wins = wins + ${wonInt},
+          update_time = ${now}
+      `;
+    }
+  } catch { /* ignore：地区汇总缺一行可接受 */ }
   // 排行延迟埋点（2026-10-28 张老师需求）：排行局带 rtt（客户端每秒 WS 探测的
   // 最近采样）时落一行 ranked_rtt_log。地区按请求方 IP 归属地统计（张老师 13:18 拍板，
   // 替代此前的 user.area 注册快照口径）——取 x-forwarded-for 真实客户端 IP，
