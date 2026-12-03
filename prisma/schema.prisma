@@ -1221,15 +1221,16 @@ model PracticeDaily {
 // 练习地区日汇总（2026-12-03 张老师定：/admin/practice 地区改按 IP 归属地统计，
 // 不再按用户注册省）。粒度 = 日×用户×IP省：每局 /api/track/practice 服务端
 // ipToArea(x-forwarded-for 真实客户端 IP) 解析省份，UPSERT 当日当用户当省一行
-// （plays+1、胜局 wins+1）；境外/内网/解析失败空 area 不落行（宁缺毋假）。
-// 2026-12-03 起记——历史 practice_daily 无地区维度，既往不咎（地区数据当天起才有）。
+// （plays+1、胜局 wins+1）；境外/内网/解析失败归「未知」也落行统计
+// （21:49 张老师定）。2026-12-03 起记——历史 practice_daily 无地区维度，
+// 既往不咎（地区数据当天起才有）。
 // 同一玩家跨省出差会把当日盘拆进多行（COUNT DISTINCT user_id 人数仍准，
 // 胜率/延迟按 (user_id, area) 键连接天然对齐）。
 model PracticeAreaDaily {
   id         BigInt @id @default(autoincrement()) @db.BigInt
   day        Int // +08:00 切天序号（与 practice_daily 同算法）
   userId     BigInt @map("user_id") @db.BigInt // 含游客 0=游客聚合（同 practice_daily 口径）
-  area       String @db.VarChar(12) // IP 归属省（剥后缀省名，与 user.area / ranked_rtt_log.area 同口径；空串不落行）
+  area       String @db.VarChar(12) // IP 归属省（剥后缀省名，同 user.area 口径）；「未知」=境外/内网/解析失败
   plays      Int // 该省尝试盘数（含踩雷）
   wins       Int // 该省完成盘数
   createTime BigInt @default(0) @map("create_time") @db.BigInt // 当日该省首盘 Unix 秒

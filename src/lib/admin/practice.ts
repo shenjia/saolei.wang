@@ -304,9 +304,11 @@ export interface RegionTodayRow {
 /** 全国各地区今日明细（2026-10-31 张老师需求）：练习盘数/人数/胜率来自
  *  practice_area_daily 当天按 IP 归属省聚合（2026-12-03 张老师定改 IP 口径，
  *  替代原 JOIN user.area 注册省——注册地≠实际所在地的玩家会被算进错误的省；
- *  游客 user_id=0 也参与，境外/内网/解析失败无行不计）；
+ *  游客 user_id=0 也参与；境外/内网/解析失败归「未知」行照常统计显示，
+ *  地图侧无此省不高亮不气泡，表格行正常）；
  *  平均延迟/延迟范围来自 ranked_rtt_log 当天（本就按 IP 省落 area，2026-12-03
- *  起与盘数口径重新天然对齐——11-05 因盘数走注册省而改延迟对齐注册省的口径废止）。
+ *  起与盘数口径重新天然对齐——11-05 因盘数走注册省而改延迟对齐注册省的口径废止；
+ *  「未知」无延迟样本恒 —，延迟埋点侧空 area 仍不落行不变）。
  *  按盘数从高到低排列。 */
 export async function getRegionToday(): Promise<RegionTodayRow[]> {
   const now = Math.floor(Date.now() / 1000);

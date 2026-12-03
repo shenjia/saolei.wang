@@ -157,20 +157,18 @@ export async function POST(req: NextRequest) {
   // 地区日汇总（2026-12-03 张老师定：/admin/practice 地区改按 IP 归属地统计，
   // 替代 practice_daily JOIN user.area 的注册省口径）：每盘 ipToArea 解析
   // x-forwarded-for 真实客户端 IP 的归属省，UPSERT 日×用户×省一行。与下面
-  // ranked_rtt_log 同一解析函数同一口径；境外/内网/解析失败空 area 不落行
-  // （宁缺毋假）。失败静默——地区卡是运营数据，缺行不影响主计数。
+  // ranked_rtt_log 同一解析函数；境外/内网/解析失败归「未知」也落行统计
+  // （2026-12-03 21:49 张老师定）。失败静默——地区卡是运营数据，缺行不影响主计数。
   try {
-    const ipArea = await ipToArea(getClientIp(req));
-    if (ipArea) {
-      await prisma.$executeRaw`
-        INSERT INTO practice_area_daily (day, user_id, area, plays, wins, create_time, update_time)
-        VALUES (${day}, ${uid}, ${ipArea}, 1, ${wonInt}, ${now}, ${now})
-        ON DUPLICATE KEY UPDATE
-          plays = plays + 1,
-          wins = wins + ${wonInt},
-          update_time = ${now}
-      `;
-    }
+    const ipArea = (await ipToArea(getClientIp(req))) || "未知";
+    await prisma.$executeRaw`
+      INSERT INTO practice_area_daily (day, user_id, area, plays, wins, create_time, update_time)
+      VALUES (${day}, ${uid}, ${ipArea}, 1, ${wonInt}, ${now}, ${now})
+      ON DUPLICATE KEY UPDATE
+        plays = plays + 1,
+        wins = wins + ${wonInt},
+        update_time = ${now}
+    `;
   } catch { /* ignore：地区汇总缺一行可接受 */ }
   // 排行延迟埋点（2026-10-28 张老师需求）：排行局带 rtt（客户端每秒 WS 探测的
   // 最近采样）时落一行 ranked_rtt_log。地区按请求方 IP 归属地统计（张老师 13:18 拍板，
