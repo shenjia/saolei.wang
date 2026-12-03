@@ -307,7 +307,7 @@ const APIS: ApiDoc[] = [
       "userId": 1,
       "userName": "张砷镓",
       "hash": "4cd9e3e261f76888be8d8919f06d0428",      // 文件 MD5（hex 32 位）
-      "hash2": "3fa1c2e9b8d74f60a25c81e97b04d3c6",     // 文件 SHA256 的末 96 位（hex 24 字符），2026-12-03 起提供；存量回填前的旧行可能为 null
+      "hash2": "3fa1c2e9b8d74f60a25c81e97b04d3c6",     // 文件 SHA256 的末 96 位（hex 24 字符）
       "status": 20,
       "uploadTime": 1167978360,
       "reviewTime": 1167978403,
@@ -345,7 +345,7 @@ const APIS: ApiDoc[] = [
       "userId": 18290,
       "userName": "鞠泽恩",
       "hash": "6d58634fbe0987003dda90f4a68944a7",       // 文件 MD5（hex 32 位）
-      "hash2": "c74e91b0d8a24f35b6e07c9d2a58f1e3",      // 文件 SHA256 的末 96 位（hex 24 字符），2026-12-03 起提供；存量回填前的旧行可能为 null
+      "hash2": "c74e91b0d8a24f35b6e07c9d2a58f1e3",      // 文件 SHA256 的末 96 位（hex 24 字符）
       "status": 20,
       "uploadTime": 1753974216,
       "reviewTime": 1754020972,
