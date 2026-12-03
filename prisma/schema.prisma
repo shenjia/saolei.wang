@@ -394,6 +394,13 @@ model VideoInfo {
   // 见 lib/doms.ts）。上传分拣（triageVideo）时由求解器子进程计算落库；NULL＝
   // 求解失败/未回填——消费方按「无值」降级（展示层显示 *；triage bit4 回退贪心 ZiNi）
   minClicks  Int?    @map("min_clicks") @db.Int
+  // 对局完成时刻（2026-12-03 张老师需求：全量落库 + 上传自动提取）：Unix 毫秒。
+  // 来源＝录像文件头（EVF u64 结束时间戳 / MVF 开局墙钟+用时 / RMV 明文 TIMESTAMP），
+  // 提取函数 lib/videofile.ts extractFinishedTime（上传与回填同一口径）。
+  // NULL＝文件头不携带（AVF 即 Arbiter 默认不写时间戳，占库 79%；pre-0.97 MVF）
+  // 或头时间未通过合法性校验（完成时刻不在 [2006-01-01, 上传时刻+60min] 内）——绝不杜撰。
+  // 用途：按真实打局时间做时间窗分析（上传时间会因「打完一批再传」失真）。
+  finishedTime BigInt? @map("finished_time") @db.BigInt
   // 比赛标识（2026-11-14 张老师需求）：录像文件内嵌的赛事标识字段——
   // evf＝race_identifier（元扫雷 v0.1–v0.4 头部标准字段，元/Vienna 比赛工具写入）；
   // rmv＝玩家信息第 4 段 token（ms-toollib RmvVideo 权威判例即 race_identifier，

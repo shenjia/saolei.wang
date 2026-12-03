@@ -59,3 +59,107 @@ export async function openVideoStream(
     return null; // 主站超时/网络故障 → 按 404 处理，前端已有失败气泡提示
   }
 }
+
+/* ---- 录像完成时间（2026-12-03 张老师需求：全量落库，上传时自动提取） ----
+ *
+ * 口径：完成时间 = 文件头记录的「开局墙钟时刻」+ 本局用时（real_time）。
+ * 只读文件头前 ~300 字节，不解析事件流；拿不到一律返回 null（不杜撰）。
+ *
+ * 各格式头部分布（生产库 2026-12-03 全量实测）：
+ *   - EVF v0.4（元扫雷 / Saolei.wang，~5%）：头带 u64 微秒 start/end，直接取 end
+ *   - MVF 0.97 / funny（Clone，~14%）：offset 74 起明文 月 日 年(int2LE) 时 分 秒
+ *       · 2006/2007 版 offset 71；「lost head」版 offset 7；pre-0.97 无日期
+ *   - RMV（Vienna，<0.1%）：明文 TIMESTAMP:<unix 秒>
+ *   - AVF（Arbiter，~79%）：头有「[…|」时间戳槽位但 Arbiter 默认不写，
+ *       全库 330,341 个文件 2013–2026 **逐个实测 100% 为空** → 恒 null
+ * 时区：MVF 记录的是玩家本机墙钟且无时区信息，本站用户几乎全在 +08:00，
+ *       统一按 Asia/Shanghai 解释；EVF/RMV 是绝对时刻，无时区歧义。
+ * 合法性：结果必须满足 0 < finished <= 上传时刻 + 60min（时钟漂移容差），
+ *         否则视为文件头不可信返回 null——绝不把非法值写进库。
+ *         容差定 60min 的依据（本地 5.7 万 MVF 实测）：完成时刻晚于上传时刻的 3411 条里
+ *         3045 条（89%）落在 5~60min——是玩家本机时钟与服务器钟差，数据本身可信；
+ *         超 1h 的是年份错位 10 年（某批 Clone 写头 bug）/ 数月钟差，不可信。
+ */
+const SHANGHAI_OFFSET_MS = 8 * 3600 * 1000;
+/** 完成时刻允许晚于上传时刻的上限：玩家本机钟 vs 服务器钟差（见上方依据） */
+const FINISHED_CLOCK_TOLERANCE_MS = 60 * 60 * 1000;
+/** 完成时刻下限：2006-01-01T00:00:00+08:00 */
+const FINISHED_MIN_MS = Date.UTC(2005, 11, 31, 16, 0, 0);
+
+/** 把「+08:00 墙钟的年月日时分秒」转成 UTC epoch 毫秒（不依赖进程时区） */
+function wallClockShanghai(y: number, mo: number, d: number, h: number, mi: number, s: number): number | null {
+  if (!(y >= 2000 && y <= 2100 && mo >= 1 && mo <= 12 && d >= 1 && d <= 31 && h <= 23 && mi <= 59 && s <= 59)) {
+    return null;
+  }
+  const t = Date.UTC(y, mo - 1, d, h, mi, s) - SHANGHAI_OFFSET_MS;
+  return Number.isFinite(t) ? t : null;
+}
+
+function readMvfFinished(buf: Buffer): number | null {
+  if (buf.length < 100) return null;
+  let off = -1;
+  if (buf[0] === 0x11 && buf[1] === 0x4d) {
+    const yc = buf[27];
+    if (yc === 0x35 || yc === 0x38) off = 74; // '5' → 0.97 / '8' → funny mode
+    else if (yc === 0x36 || yc === 0x37) off = 71; // '6'/'7' → 2006/2007
+  } else if (buf[0] === 0x00 && buf[1] === 0x00) {
+    off = 7; // 丢了头部信息的 0.97
+  }
+  if (off < 0 || off + 9 > buf.length) return null;
+  const mo = buf[off];
+  const d = buf[off + 1];
+  const y = buf.readUInt16BE(off + 2); // mvf.ts Reader.int2 = u8*256+u8，大端
+  return wallClockShanghai(y, mo, d, buf[off + 4], buf[off + 5], buf[off + 6]);
+}
+
+function readEvfFinished(buf: Buffer): number | null {
+  /* v0.4 头（与 evf.ts parseEvf 字段顺序逐一对齐，本地样本 diff_ms 与 rtime 实测吻合）：
+     ver(1) summary(1) settings(1) h(1) w(1) mines(2) cell(1) mode(2) bbbv(2) rtime(4)
+     → country(2) @16 → startTime(8) @18 → endTime(8) @26
+     v0.1–v0.3 时间戳是字符串且仅「元*」/Vienna 来源可解析，站内客户端 v3 返回 null（同 parseLegacyTimestamps） */
+  if (buf.length < 34 || buf[0] !== 4) return null;
+  const endUs = buf.readBigUInt64BE(26);
+  if (endUs === BigInt(0)) return null;
+  const ms = Number(endUs / BigInt(1000));
+  return Number.isFinite(ms) && ms > 0 ? ms : null;
+}
+
+function readRmvFinished(buf: Buffer): number | null {
+  // 玩家信息段明文「…#TIMESTAMP:<unix 秒>#」，前 600 字节内必有
+  const head = buf.subarray(0, 600).toString("latin1");
+  const m = /#TIMESTAMP:(\d{9,11})#/.exec(head);
+  if (!m) return null;
+  const s = Number(m[1]);
+  return Number.isFinite(s) && s > 0 ? s * 1000 : null;
+}
+
+/**
+ * 从录像文件头提取「本局完成时刻」（Unix 毫秒）。
+ * @param buf     文件字节（只需头部，传入整文件亦可）
+ * @param ext     mvf / avf / evf / rmv（小写）
+ * @param timeMs  本局用时（real_time 毫秒）——MVF/RMV 头只记开局时刻，需加上用时
+ * @param nowMs   上传时刻，用于合法性校验；缺省取 Date.now()
+ */
+export function extractFinishedTime(
+  buf: Buffer,
+  ext: string,
+  timeMs: number,
+  nowMs: number = Date.now()
+): number | null {
+  let start: number | null = null;
+  try {
+    if (ext === "evf") start = readEvfFinished(buf);
+    else if (ext === "mvf") start = readMvfFinished(buf);
+    else if (ext === "rmv") start = readRmvFinished(buf);
+    else return null; // avf：全库实测时间戳槽位 100% 为空
+  } catch {
+    return null;
+  }
+  if (start === null || !Number.isFinite(timeMs) || timeMs < 0) return null;
+  const finished = ext === "evf" ? start : start + timeMs;
+  /* 下限：完成时刻不得早于 2006-01-01（全站最早录像 2006-10，早于此只能是玩家本机时钟错——
+     本地实测 92 条「2000 年完成、2007 年上传」）。完成早于上传本身合法（先打后传），
+     不设「早于上传 N 天」上限，由使用方按需过滤 */
+  if (!(finished >= FINISHED_MIN_MS && finished <= nowMs + FINISHED_CLOCK_TOLERANCE_MS)) return null;
+  return Math.round(finished);
+}

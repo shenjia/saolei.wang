@@ -3,7 +3,7 @@
 //      → 签名注册校验 → 存文件 videos/Y/M/D/hash.ext → 事务写 video/video_info/video_stat
 
 import { createHash } from "crypto";
-import { sha256Tail96 } from "@/lib/videofile";
+import { sha256Tail96, extractFinishedTime } from "@/lib/videofile";
 import { existsSync, mkdirSync, writeFileSync } from "fs";
 import path from "path";
 import { NextResponse } from "next/server";
@@ -172,6 +172,10 @@ export async function uploadVideo(
      改打 video_info.no_record=1——允许上传但所有成绩划掉、不入排行/纪录/聚合/本BV标记，
      录像本体照常展示。历史录像不受追溯（库内标记制，非现算） */
   const noRecord = (parsed.bbbv ?? 0) < LEVEL_MIN_3BV[level];
+
+  /* 对局完成时刻（2026-12-03 张老师需求）：只读文件头，拿不到为 null（不杜撰）。
+     排名局 EVF 的头时间戳＝权威 overAt（服务器时钟），同样走这里。 */
+  const finishedTime = extractFinishedTime(buf, ext, parsed.timeMs);
 
   /* 比赛自动分拣（2026-11-13 二期张老师定）：录像标识包含「进行中比赛」的标识
      （competition.code，6 位随机码）→ 自动挂接该比赛。任何上传通道通用
@@ -357,6 +361,8 @@ export async function uploadVideo(
           realTime: parsed.timeMs,
           // 运气盘标记（2026-11-02 张老师定）：低于级别 3BV 下限允许上传但不记成绩
           noRecord,
+          // 对局完成时刻（2026-12-03 张老师需求）：文件头提取，头不携带（AVF 等）为 null
+          finishedTime: finishedTime === null ? undefined : BigInt(finishedTime),
           // 排名局录像签名（2026-10-27 张老师要求）：对实际存储字节算 HMAC 存库，
           // 之后分拣/巡检可随时比对——文件被篡改即验出。普通上传为 null
           ...(options?.rankedInternal

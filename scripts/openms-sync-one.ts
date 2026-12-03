@@ -28,7 +28,7 @@ import { replayEvents } from "@/lib/videoradar";
 import { ONLINE_PROGRAM_MARKER } from "@/lib/avfwrite";
 import { RANKED_SOFTWARE } from "@/lib/evfwrite";
 import { ensureVideoTriage } from "@/lib/videometrics";
-import { sha256Tail96 } from "@/lib/videofile";
+import { sha256Tail96, extractFinishedTime } from "@/lib/videofile";
 import { LEVEL_MIN_3BV, VIDEO_STATUS, type VideoLevel } from "@/lib/config";
 import { checkSensitive } from "@/lib/sensitive";
 import { userTitleSnapshot } from "@/lib/queries";
@@ -261,12 +261,15 @@ async function main() {
             createTime: ts, updateTime: ts,
           },
         });
+        // 对局完成时刻（2026-12-03）：文件头提取；同步是回溯导入，上限取对方站上传时刻
+        const finishedTime = extractFinishedTime(buf, ext, parsed.timeMs, Number(ts) * 1000);
         await tx.videoInfo.create({
           data: {
             id: video.id, filepath, signature: parsed.player,
             software: parsed.program, version: parsed.version,
             noflag: parsed.noflag, board: boardWithFlags,
             board3bv: parsed.bbbv ?? 0, realTime: parsed.timeMs, noRecord,
+          finishedTime: finishedTime === null ? undefined : BigInt(finishedTime),
             // 比赛标识（2026-11-14 张老师需求）：文件内嵌赛事字段原样落库；无则不写
             ...(parsed.race ? { race: parsed.race } : {}),
             createTime: ts, updateTime: ts,
