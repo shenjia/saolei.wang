@@ -5071,7 +5071,7 @@ body #page.ranking_old .ranking_box {
   left: 50%;
   top: 50%;
   transform: translate(-50%, -50%);
-  z-index: 10000; /* 高于登录浮窗 .login_overlay(9999)，登录成功气泡要压在浮窗之上 */
+  z-index: 10300; /* 全站最上层（2026-12-03）：压过确认框 confirm_overlay(10200) 与一切弹窗——合并失败回弹弹窗时 toast 要浮在其上可见 */
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -14923,7 +14923,11 @@ body #page .word_terms .desc {
 .confirm_overlay {
   position: fixed;
   inset: 0;
-  z-index: 9999;
+  /* 层级铁律（2026-12-03）：确认框 10200 压过一切普通弹窗（.ban_overlay/.login_overlay
+     等全部 ≤10100）——此前与普通弹窗同为 9999，靠 DOM 顺序决胜，后台 MergeUserDialog
+     这类 createPortal 挂 body 末尾的弹窗触发 confirmDialog 时，确认框被压在下面
+     （张老师实测「点了确认合并，二次确认弹窗被自己盖住」）。Toast(10300) 再压确认框 */
+  z-index: 10200;
   display: flex;
   align-items: center;
   justify-content: center;

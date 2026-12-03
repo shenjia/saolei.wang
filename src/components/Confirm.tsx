@@ -1,7 +1,10 @@
 "use client";
 
-// 通用确认浮窗（2026-10-24 张老师要求）：替换前台所有 window.confirm 系统模态框。
+/* ---------- 通用确认浮窗（2026-10-24 张老师要求）：替换前台所有 window.confirm 系统模态框。
 // 视觉与登录浮窗 / 纪事浮窗同款（遮罩 + 暗玻璃面板，样式见 globals.css .confirm_overlay）。
+// 层级约定（2026-12-03）：confirm_overlay 10200 压过一切普通弹窗（ban_overlay 系/login_overlay
+// ≤10100，此前同 9999 靠 DOM 顺序决胜，后台 portal 弹窗触发二次确认时被压住——张老师实测）；
+// Toast(10300) 再压确认框。 */
 // 用法：
 //   const ok = await confirmDialog({ title: "清空消息", message: "确定清空所有消息吗？" });
 //   可选 confirmText / cancelText / danger（危险操作确认键红字）/ message 可传 JSX（<em> 标红）。
