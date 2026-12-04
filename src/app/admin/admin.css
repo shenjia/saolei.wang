@@ -2167,3 +2167,64 @@ table.admin_table.prize_table tr.prize_foot td {
   color: #c2c2b8;
   font-weight: 600;
 }
+
+/* ---------- 按 UID 查询最近对局 + 对局回看（2026-12-04 张老师定） ---------- */
+/* 筛选条右侧说明：暗灰小字，不与查询按钮抢视觉 */
+.rp_hint_inline {
+  color: #75715e;
+  font-size: 12px;
+}
+/* 列表里的 gameId：等宽、单行截断（hover title 看全），不撑宽表格 */
+.rp_gid {
+  display: inline-block;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  color: #939387;
+}
+/* 回看页 meta 行：键值对的横向松散排列，自动换行 */
+.rp_meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  align-items: center;
+  padding: 10px 16px;
+  margin-bottom: 14px;
+  background: #26261f;
+  border: 1px solid #49483e;
+  border-radius: 4px;
+  font-size: 13px;
+  color: #b1b1a4;
+}
+.rp_meta b {
+  color: #e6db74;
+}
+/* 回看页棋盘宿主：复用前台详情页的 #video_view 作用域样式（银框/倍率），
+   这里只收窄容器并清 .play_board 的浮动，不让它在后台壳里铺满 */
+ul.rp_host {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+ul.rp_host > li.main {
+  width: 100%;
+}
+ul.rp_host .video_cell.box {
+  display: flow-root;
+  max-width: 1040px;
+  margin: 0;
+  padding: 14px 16px;
+}
+ul.rp_host .video_cell .info {
+  display: flow-root;
+}
+.rp_hint {
+  clear: both;
+  color: #75715e;
+  font-size: 12px;
+  padding-top: 10px;
+}

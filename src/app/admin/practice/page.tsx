@@ -4,7 +4,11 @@
 // 配色（张老师定）：总盘亮灰 #b1b1a4、自定义紫 #ae81ff、初中高复用前台
 // 绿 #a6e22e / 橙 #f79646 / 金 #fdc61d（同 admin_tag.lv_* 与前台 hover 配色）。
 
+import { Suspense } from "react";
+import Link from "next/link";
 import { AdminCard } from "@/components/admin/Widgets";
+import { AdminFilters } from "@/components/admin/AdminFilters";
+import { RankedGamesPanel } from "@/components/admin/RankedGamesPanel";
 import { BarList, ColumnChart, Donut, TrendChart, type Series } from "@/components/admin/Charts";
 import { SwitchShareTabs } from "@/components/admin/SwitchShareTabs";
 import { PracticeRegionBoard } from "@/components/admin/PracticeRegionBoard";
@@ -14,7 +18,11 @@ import { getPracticeDays, getPracticeHourly, getPracticeModes, getPracticeSwitch
 export const dynamic = "force-dynamic";
 export const metadata = { title: "练习数据 | 管理后台" };
 
-export default async function AdminPracticePage() {
+export default async function AdminPracticePage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  // 按 UID 查询最近对局（2026-12-04 张老师定）：URL ?uid= 承载状态（可分享）
+  const sp = await searchParams;
+  const uidRaw = typeof sp.uid === "string" ? sp.uid.trim() : "";
+  const queryUid = /^\d{1,12}$/.test(uidRaw) ? Number(uidRaw) : 0;
   const [trend, hourly, days, modes, switches, regionToday] = await Promise.all([
     getPracticeTrend(30),
     getPracticeHourly(7),
@@ -60,6 +68,19 @@ export default async function AdminPracticePage() {
       {/* 2026-11-01 张老师定稿：大板块＝左列「地图/负载」竖排 + 右列「地区明细」通高；
           大板块右侧竖排「级别占比/模式占比」；下面「练习趋势 + 24 小时分布」一行。
           地图/明细双向联动壳在 PracticeRegionBoard（hover 状态客户端持有） */}
+      {/* 按 UID 查询最近对局（2026-12-04 张老师定：排行模式练习无论胜负都落盘备查，
+          胜局 30 天 / 败局 7 天轮转；列表显示时间/成绩/级别/3BV 完成进度，可跳转回看）。
+          筛选条与列表分两张卡：AdminFilters 是客户端组件须 Suspense；有 uid 才渲染列表 */}
+      <AdminCard tight>
+        <Suspense fallback={<div className="admin_filterbar">筛选项加载中…</div>}>
+          <AdminFilters
+            fields={[{ name: "uid", type: "search", placeholder: "玩家 UID（排行局含胜败）", width: "260px" }]}
+            right={<span className="rp_hint_inline">仅排行模式对局；非排行的在线练习局不经权威进程、不落盘</span>}
+          />
+        </Suspense>
+      </AdminCard>
+      {queryUid > 0 && <RankedGamesPanel uid={queryUid} />}
+
       <div style={{ display: "flex", gap: 14, alignItems: "stretch", flexWrap: "wrap" }}>
         <div style={{ flex: "1 1 840px", minWidth: 0, display: "flex" }}>
           <AdminCard className="h100 pc_big">

@@ -2351,11 +2351,22 @@ export function VideoReplayProvider({
   noflag,
   boardStr,
   minClicks,
+  srcUrl,
   children,
 }: {
   /** Board 组件渲染的 id="board_{boardId}"，play() 时据此定位棋盘 DOM */
   boardId: number;
+  /** 文件路径（/videos 之后的相对路径）。决定解析器扩展名（avf/mvf/rmv/evf）；
+   *  传了 srcUrl 时只取其扩展名，路径本身不再参与取数 */
   filepath: string;
+  /** 数据源 URL 覆写（2026-12-04 后台对局回看）：缺省按 `/videos${filepath}` 取
+   *  静态文件（详情页/旁观页口径不变）；传入时数据拉取改打此 URL——用于**非静态
+   *  库文件**的鉴权下发（后台 /api/admin/ranked-replay 按 gameId 现取权威快照转 EVF，
+   *  no-store，绝不进 CDN）。⚠️ 覆写时 flop 兜底播放器（站内解析失败/尺寸不符时）
+   *  拿到的也是这个 URL：flop 按 URL 末段猜格式、**带查询串会解析失败**——调用方
+   *  须用纯路径形式（如 /api/admin/ranked-replay/<uid>/<gameId>）。本站权威快照
+   *  导出恒为 EVF、站内解析器确定可读，设计上不落 flop */
+  srcUrl?: string;
   /** 文件版本号（video_info.update_time）：文件被服务端重写（统计回填类）后据此绕开 CDN 缓存 */
   fileVer?: number;
   /** 库内权威用时（毫秒，video_info.real_time）：进度条总长与播放终点以库为准 */
@@ -2461,7 +2472,7 @@ export function VideoReplayProvider({
   /* 起播请求在途标记（二十一期：startEngine 防抖，见其注释） */
   const loadingRef = useRef(false);
 
-  const uri = `/videos${filepath}`;
+  const uri = srcUrl || `/videos${filepath}`;
   /* 数据拉取专用缓存破坏参数（2026-11-02，353011 案）：文件被服务端重写（统计回填类）后
      ESA 边缘缓存（/videos/ expires 30d）会长时间供旧文件，站内统计面板跟着错——
      带 video_info.update_time 作版本参数精准绕开；flop 兜底播放器 uri 保持不带查询串
