@@ -118,6 +118,10 @@ const EXP_DIM = { x: 30, y: 16 };
    级别、都应保证显示比例不低于 1.71」）：fitZoom 结果与切级别读回的记忆倍率都
    以此兜底；全屏态不受此限（全屏有自己的 fit） */
 const MIN_WINDOW_ZOOM = 1.71;
+/* 「面板悬停＝手动模式」的主动位移阈值（2026-12-04）：结算面板出现后鼠标在面板内
+   移动累计不足此像素＝「面板自己撞上鼠标」而非用户主动悬停，不停倒计时。
+   8px ≈ 手部微抖上限，远小于「把鼠标挪到面板上看数据」的正常行程 */
+const PANEL_HOVER_MOVE_PX = 8;
 
 /* 刷新续播（2026-11-29 张老师需求「旁观页看到一半原地刷新，feed 还是同一局，
  * 应该续上之前的进度」）。根因：刷新后 played 集清空 → feed 按「played 为空＝
@@ -1680,8 +1684,44 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   /* 鼠标此刻是否在结算面板区域内（2026-12-01 张老师定「鼠标在结算面板区域内
      移动就停止倒计时，只能手动进入下一局」）：panel 内 enter/move 置 true、
      leave 置 false——计数启动 effect 里据此拦住「hover 期间候选到达」的自动
-     重启；配合 hoverHoldRef（本计过一轮停过即整轮手动） */
+     重启；配合 hoverHoldRef（本计过一轮停过即整轮手动）
+   *
+   * ⚠️ 「面板撞上鼠标」不算悬停（2026-12-04 张老师报「网页全屏的状态下不能
+   * 倒计时自动下一局，每次都要手动点」根修）：网页全屏时布局是「统计面板 |
+   * 棋盘铺满 | 结算面板」三块横向顶满，结算面板紧贴棋盘右缘（+14px）——观众
+   * 点完全屏/调完倍率鼠标正停在棋盘右半边，一局放完面板**凭空出现在鼠标底下**，
+   * 浏览器随即补派 mouseenter/mousemove → 首版（12-01）onMouseEnter 直接置
+   * panelHoverRef+hoverHoldRef → 倒计时被拦、只能手动。窗口态面板离棋盘远，
+   * 鼠标不常落在那儿，所以只有全屏态「每次都要手动点」。
+   * 判据：面板进入可见态时对鼠标位置拍快照（panelBornMouseRef），面板内
+   * mousemove 与快照比——位移 < PANEL_HOVER_MOVE_PX 视为「面板自己撞上来」
+   * 不置位；真动过才算主动悬停（12-01 语义不变）。enter 不再直接置位 */
   const panelHoverRef = useRef(false);
+  const panelBornMouseRef = useRef<{ x: number; y: number } | null>(null);
+  const lastMouseRef = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => { lastMouseRef.current = { x: e.clientX, y: e.clientY }; };
+    window.addEventListener("mousemove", onMove, { passive: true });
+    return () => window.removeEventListener("mousemove", onMove);
+  }, []);
+  /* 面板出现时拍快照：phase 进 ended 的那一拍记下此刻鼠标坐标（place() 的
+   * 阶梯重测会多次搬动面板，快照只拍一次——以首次进入 ended 为准） */
+  useEffect(() => {
+    if (phase === "ended") panelBornMouseRef.current = lastMouseRef.current ? { ...lastMouseRef.current } : null;
+  }, [phase]);
+  /* 面板内移动：与快照比位移。够大＝主动悬停（置位 + 停表）；不够大＝面板
+   * 撞上来/手抖，不置位。已置位后不再比较（本轮恒手动，与 12-01 一致） */
+  const onPanelMove = useCallback((e: React.MouseEvent) => {
+    if (panelHoverRef.current) return;
+    const born = panelBornMouseRef.current;
+    if (born) {
+      const dx = e.clientX - born.x, dy = e.clientY - born.y;
+      if (dx * dx + dy * dy < PANEL_HOVER_MOVE_PX * PANEL_HOVER_MOVE_PX) return;
+    }
+    panelHoverRef.current = true;
+    onNextHover(true);
+  }, [onNextHover]);
+  const onPanelLeave = useCallback(() => { panelHoverRef.current = false; }, []);
   /* ended 态下候选到达（2026-11-27 14:54 张老师报：玩家打完新一局「下一局」
      亮起但没有倒计时）。口径：**按钮亮起即开始计时**——统一 N=3 秒
      （21:44 张老师定：原「短踩雷局<15% 3 秒、其余 5 秒」的两档收并，5 秒偏长）；
@@ -2095,14 +2135,15 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         </div>
         {/* 右：结算面板（练习页 .gresult 同款悬浮：标题评级 + 雷达 + 下一局按钮；
             仅 ended 态显示——播放中隐藏，19:06 张老师定）。
-            鼠标在面板区域内移动即停倒计时（2026-12-01 张老师定：不止按钮，整块
-            面板——enter/move 都停、本轮只手动；鼠标停留期间候选到达也不自动重启） */}
+            鼠标在面板区域内主动移动即停倒计时（2026-12-01 张老师定：不止按钮，整块
+            面板——本轮只手动；鼠标停留期间候选到达也不自动重启）。2026-12-04 修：
+            面板在鼠标底下**冒出来**不算悬停（见 panelHoverRef 注释），只有真动过
+            （位移 ≥ PANEL_HOVER_MOVE_PX）才进手动模式 */}
         <div
           className={`gresult live_result${showEnd && stats ? " show" : ""}`}
           ref={resultRef}
-          onMouseEnter={() => { panelHoverRef.current = true; onNextHover(true); }}
-          onMouseMove={() => { panelHoverRef.current = true; onNextHover(true); }}
-          onMouseLeave={() => { panelHoverRef.current = false; }}
+          onMouseMove={onPanelMove}
+          onMouseLeave={onPanelLeave}
         >
           {showEnd && stats && (
             <>
