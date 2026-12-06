@@ -463,7 +463,7 @@ export async function reviewVideo(
   reviewerRole: number,
   videoId: number,
   status: number,
-  opts: { skipWatchCheck?: boolean } = {}
+  opts: { skipWatchCheck?: boolean; silent?: boolean } = {}
 ): Promise<{ ok: boolean; error?: string }> {
   if (!isManager(reviewerRole)) return { ok: false, error: "没有审核权限" };
   if (![VIDEO_STATUS.BANNED, VIDEO_STATUS.NORMAL, VIDEO_STATUS.REVIEWED].includes(status as 0 | 10 | 20)) {
@@ -720,8 +720,10 @@ export async function reviewVideo(
   // 屏蔽通知（2026-10-23 张老师需求）：录像被屏蔽后系统消息告知本人，正文带
   // 详情页可点链接（MSG_LINK_RE 语法）。放事务外——通知失败不应把屏蔽操作带崩
   // （成绩回退/级联清理已提交，消息属锦上添花）；文案不带理由（张老师拍板）。
+  // silent（2026-12-06）：存量清理脚本静默屏蔽——文件早已丢失的「死录像」下架
+  // 不该打扰玩家（本人没有任何可感知变化，榜单成绩本就随屏蔽自动回退）。
   const rv0 = rvOut.v;
-  if (status === VIDEO_STATUS.BANNED && rv0) {
+  if (status === VIDEO_STATUS.BANNED && rv0 && !opts.silent) {
     try {
       const lv = LEVEL_NAMES[rv0.level as keyof typeof LEVEL_NAMES] ?? rv0.level;
       await sendSystemMessage(
