@@ -38,6 +38,7 @@ export default async function AdminDonatePage() {
           <AdminCard title="登记赞助">
             <div className="admin_note" style={{ marginBottom: 10 }}>
               收款到账后在此登记：填写玩家 ID（自动识别），留空即为匿名赞助；金额单位为元（可带小数）。
+              登记成功后日期、玩家 ID 与金额都会保留，方便连续登记多笔；同一人连续两笔金额相同时会先弹确认，防止重复登记。
             </div>
             <DonateForm />
           </AdminCard>
