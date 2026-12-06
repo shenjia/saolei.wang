@@ -540,6 +540,8 @@ export function PrizeTable({
                 <tr key={r.uid} className={r.paid ? "prize_paid" : undefined}>
                   <td className="c sub">{r.rank}</td>
                   <td className="player">
+                    {/* #ID 前缀（2026-12-06 张老师需求）：后台按 ID 找人核对打款，同后台搜索记录页 #uid 的 .sub 暗灰口径 */}
+                    <span className="sub" style={{ marginRight: 5 }}>#{r.uid}</span>
                     <AvatarCell id={r.uid} name={u?.name ?? `UID ${r.uid}`} englishName={u?.englishName ?? ""} sex={u?.sex ?? 1} gender="small" />
                   </td>
                   {/* 成绩列（2026-12-01 张老师加）：与排行榜同源总分，hover 出同款计算过程气泡 */}
