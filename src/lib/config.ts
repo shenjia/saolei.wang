@@ -440,6 +440,14 @@ export const TERM_3BVS_TIP = "平均每秒完成的 3BV，衡量扫雷速度。"
 export const TERM_STNB_TIP = "综合用时与 3BV 完成度的竞速评分，越大越好。";
 
 // 棋盘尺寸（移植 board.js）
+/** 练习局备查录像的软件名标识（EVF Program 段，2026-12-07 张老师定「非排行练习模式
+ *  也要存录像备查」）。练习局与排行局导出的 EVF 软件名原本相同（都是 "Saolei.wang"），
+ *  无法区分来源——客户端给备查录像写本标识，服务端**只认这个名字**落盘
+ *  （lib/practice-rep.ts）；副作用是正收益：这些文件被拿去手动上传会被软件白名单
+ *  （rawvf.checkProgramVersion）当未知软件拒收，进不了库。
+ *  放在 config（零依赖）：练习页客户端组件与服务端路由共用同一来源，改一处两边生效。 */
+export const PRACTICE_REP_SOFTWARE = "Saolei.wang Practice";
+
 export const BOARD_SIZE: Record<VideoLevel, { x: number; y: number }> = {
   beg: { x: 8, y: 8 },
   int: { x: 16, y: 16 },

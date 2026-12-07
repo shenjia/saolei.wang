@@ -48,7 +48,9 @@ function onlineNorm(events: OnlineEvent[]): NormEvent[] {
   });
 }
 
-function exportedNorm(events: ReturnType<typeof parseEvf>["events"]): NormEvent[] {
+/** 导出（2026-12-07 非排行练习录像备查）：服务端对客户端自报 EVF 做重放校验要复用
+ *  同一转换，避免两份「EvfEvent → NormEvent」漂移。纯函数，导出零副作用 */
+export function exportedNorm(events: ReturnType<typeof parseEvf>["events"]): NormEvent[] {
   const out: NormEvent[] = [];
   for (const e of events) {
     if (!e.mouse) continue;
@@ -77,7 +79,7 @@ function rawEventLines(events: OnlineEvent[]): string[] {
   return out;
 }
 
-function exportedEventLines(events: ReturnType<typeof parseEvf>["events"]): string[] {
+export function exportedEventLines(events: ReturnType<typeof parseEvf>["events"]): string[] {
   const out: string[] = [];
   for (const e of events) {
     if (!e.mouse || e.mouse === "mv") continue;

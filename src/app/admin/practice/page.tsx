@@ -70,12 +70,14 @@ export default async function AdminPracticePage({ searchParams }: { searchParams
           地图/明细双向联动壳在 PracticeRegionBoard（hover 状态客户端持有） */}
       {/* 按 UID 查询最近对局（2026-12-04 张老师定：排行模式练习无论胜负都落盘备查，
           胜局 30 天 / 败局 7 天轮转；列表显示时间/成绩/级别/3BV 完成进度，可跳转回看）。
+          2026-12-07 张老师定：非排行练习局也存录像备查（客户端自报、仅登录用户、7 天），
+          列表合并两类来源并**逐行标注是否排行模式**；练习局带服务端重放校验结果，不符标红。
           筛选条与列表分两张卡：AdminFilters 是客户端组件须 Suspense；有 uid 才渲染列表 */}
       <AdminCard tight>
         <Suspense fallback={<div className="admin_filterbar">筛选项加载中…</div>}>
           <AdminFilters
-            fields={[{ name: "uid", type: "search", placeholder: "玩家 UID（排行局含胜败）", width: "260px" }]}
-            right={<span className="rp_hint_inline">仅排行模式对局；非排行的在线练习局不经权威进程、不落盘</span>}
+            fields={[{ name: "uid", type: "search", placeholder: "玩家 UID（排行 + 练习，含胜败）", width: "260px" }]}
+            right={<span className="rp_hint_inline">排行局＝权威进程落盘；练习局＝玩家浏览器上报（客户端自报，服务端校验自洽性）</span>}
           />
         </Suspense>
       </AdminCard>

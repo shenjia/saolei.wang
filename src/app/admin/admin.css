@@ -2228,3 +2228,29 @@ ul.rp_host .video_cell .info {
   font-size: 12px;
   padding-top: 10px;
 }
+
+/* ---------- 对局列表：模式标注 + 校验列（2026-12-07 非排行练习录像备查） ---------- */
+/* 校验状态徽标：权威/自洽 绿、不符 红（hover 列出全部不符项）、未知 灰 */
+.rp_chk {
+  display: inline-block;
+  padding: 1px 7px;
+  border: 1px solid #49483e;
+  border-radius: 3px;
+  font-size: 11px;
+  color: #939387;
+  white-space: nowrap;
+}
+.rp_chk_ok {
+  border-color: rgba(166, 226, 46, 0.35);
+  color: #a6e22e;
+}
+.rp_chk_bad {
+  border-color: rgba(249, 38, 114, 0.5);
+  color: #f92672;
+  font-weight: 600;
+  cursor: help;
+}
+/* 校验不符行：左侧一道红线，整行不压暗（要能看清内容） */
+table.admin_table tr.rp_bad td:first-child {
+  box-shadow: inset 2px 0 0 rgba(249, 38, 114, 0.7);
+}

@@ -7,8 +7,15 @@
 // 对局落在哪台权威进程由 gameId 前缀决定（北京 a/b 无地域前缀、hz/cd/gz/xa 带前缀），
 // 列表须**问遍所有节点再合并**；单局回看则按 gameId 前缀定向到所在节点。
 // 节点清单与 api/admin/authority-status 同源（同 env 约定），这里抽成共享函数。
+//
+// 2026-12-07 张老师定「非排行练习模式也要存录像备查；后台标注每次练习是否排行模式」：
+// 本模块的 listAllGames 把两类来源合并成统一行（mode 字段区分）——
+//   · ranked ＝ 排行局：权威进程快照（服务端权威，胜 30 天 / 败 7 天）
+//   · practice＝ 非排行练习局：客户端自报 EVF 落盘（lib/practice-rep，7 天），
+//              带 check 校验结果——界面必须标「练习·客户端自报」，校验不过标红。
 
 import { buildRankedEvf } from "@/lib/evfwrite";
+import { listPracticeRep, type PracticeRepMeta } from "@/lib/practice-rep";
 import { authorityAuthHeaders, authorityBaseFor } from "@/core/src/lib/authority-endpoint";
 
 export interface AuthorityNode {
@@ -190,4 +197,62 @@ export function snapshotToAdminEvf(g: AuthoritySnapshot, playerLabel: string): U
     startedAtMs: g.startedAt && g.startedAt > 0 ? g.startedAt : undefined,
     endedAtMs: g.overAt && g.overAt > 0 ? g.overAt : undefined,
   });
+}
+
+/* ---- 统一对局行（2026-12-07）：排行局 + 非排行练习局合并 ---- */
+export type AdminGameMode = "ranked" | "practice";
+
+export interface AdminGameRow {
+  mode: AdminGameMode;
+  gameId: string;
+  won: boolean;
+  level: string;
+  nf: boolean;
+  bbbv: number;
+  /** 已完成 3BV；null＝无法得知（旧权威快照无 state） */
+  solvedBv: number | null;
+  scoreMs: number;
+  /** 局终时刻（毫秒） */
+  finishedAt: number;
+  /** 仅 practice：服务端重放校验结果（ranked 恒 null——权威进程的数据本身就是权威） */
+  check: PracticeRepMeta["check"] | null;
+}
+
+export interface AdminGamesResult {
+  /** 按 finishedAt 新→旧 */
+  items: AdminGameRow[];
+  nodes: { name: string; ok: boolean }[];
+  /** 排行局条数 / 练习局条数（截断前的全量计数，供页面说明） */
+  rankedCount: number;
+  practiceCount: number;
+  /** 练习局 meta 读不出/损坏的条数（>0 提示存储异常） */
+  practiceErrors: number;
+}
+
+/** 按 uid 列最近对局（两类来源合并）。limit 作用于合并后的结果。
+ *  排行局：问遍所有权威节点 /games（单节点失败不中断）；练习局：读本机落盘目录
+ *  （data/practice-rep——只有网站机有，非本机无数据属正常，不报错）。 */
+export async function listAllGames(uid: number, limit = 50): Promise<AdminGamesResult> {
+  const [ranked, practice] = await Promise.all([
+    listRankedGames(uid, limit),
+    Promise.resolve().then(() => listPracticeRep(uid, limit)),
+  ]);
+  const rows: AdminGameRow[] = [
+    ...ranked.items.map((g): AdminGameRow => ({
+      mode: "ranked", gameId: g.gameId, won: g.won, level: g.level, nf: g.nf,
+      bbbv: g.bbbv, solvedBv: g.solvedBv, scoreMs: g.scoreMs, finishedAt: g.finishedAt, check: null,
+    })),
+    ...practice.items.map((m): AdminGameRow => ({
+      mode: "practice", gameId: m.gameId, won: m.won, level: m.level, nf: m.nf,
+      bbbv: m.bbbv, solvedBv: m.solvedBv, scoreMs: m.scoreMs, finishedAt: m.finishedAt, check: m.check,
+    })),
+  ];
+  rows.sort((a, b) => b.finishedAt - a.finishedAt);
+  return {
+    items: rows.slice(0, limit),
+    nodes: ranked.nodes,
+    rankedCount: ranked.total,
+    practiceCount: practice.items.length,
+    practiceErrors: practice.errors,
+  };
 }

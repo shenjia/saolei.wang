@@ -6,11 +6,15 @@
 // 纯路径形式让兜底即便触发也不会因查询串坏掉。
 // EVF 口径与旁观页 snapshotToEvf 一致：won 恒按未完成局导出（观看用途，
 // 绝不入 video 表、不参与排行）；真实胜负由列表接口的 meta 展示。
+//
+// 2026-12-07 非排行练习局（客户端自报录像，lib/practice-rep）：gameId 以 "p-" 开头
+// 的直接回落盘的 EVF 原字节（不重导出——保留客户端上报原样，备查要看的就是原件）。
 
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdminApi } from "@/lib/admin/guard";
 import { prisma } from "@/lib/db";
 import { fetchAuthoritySnapshot, snapshotToAdminEvf } from "@/lib/admin/ranked-games";
+import { readPracticeRepEvf } from "@/lib/practice-rep";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +28,20 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ uid: string
   const uid = Number(uidRaw);
   if (!/^\d{1,12}$/.test(uidRaw) || !Number.isInteger(uid) || uid <= 0 || !GAME_ID_RE.test(gameId) || gameId.length < 8 || gameId.length > 80) {
     return NextResponse.json({ error: "参数非法" }, { status: 400 });
+  }
+
+  if (gameId.startsWith("p-")) {
+    const rep = readPracticeRepEvf(uid, gameId);
+    if (!rep) {
+      return NextResponse.json({ error: "练习局录像不存在或已过期（保留 7 天）" }, { status: 404 });
+    }
+    return new NextResponse(Buffer.from(rep.evf), {
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": `inline; filename="${gameId}.evf"`,
+        "Cache-Control": "no-store",
+      },
+    });
   }
 
   const snap = await fetchAuthoritySnapshot(uid, gameId);
