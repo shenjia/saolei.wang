@@ -1,8 +1,8 @@
 // 存量回填 video.hash2（2026-12-03 张老师需求）：按 video_info.filepath 读文件，
-// 现算 sha256 hex 末 96 位（末 24 个 hex 字符）落 video.hash2；NULL 行全部补齐。
+// 现算 sha256 hex 前 96 位（前 24 个 hex 字符）落 video.hash2；NULL 行全部补齐。
 //
-// 口径与上传/同步/修补管线一致（src/lib/videofile.ts:sha256Tail96）：
-//   hash2 = sha256(文件字节) hex 的 slice(-24)
+// 口径与上传/同步/修补管线一致（src/lib/videofile.ts:sha256Head96）：
+//   hash2 = sha256(文件字节) hex 的 slice(0, 24)
 // 边界处理：
 //   · 文件缺失（本地 dev 不带全量文件 / 历史丢失）→ 跳过记数，行保持 NULL，可重跑补
 //   · filepath 为空（2008 残留 /Video/% 旧路径）→ 跳过记数，行保持 NULL
@@ -73,7 +73,7 @@ async function main() {
           if (!existsSync(p) || !statSync(p).isFile()) {
             missing++;
           } else {
-            const hash2 = (await sha256HexOf(p)).slice(-24);
+            const hash2 = (await sha256HexOf(p)).slice(0, 24);
             await prisma.$executeRawUnsafe(`UPDATE saolei.video SET hash2 = ? WHERE id = ?`, hash2, r.id);
             ok++;
           }

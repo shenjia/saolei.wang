@@ -33,7 +33,7 @@ import { applyFlags } from "@/lib/videoflags";
 import { replayEvents } from "@/lib/videoradar";
 import { ONLINE_PROGRAM_MARKER } from "@/lib/avfwrite";
 import { RANKED_SOFTWARE } from "@/lib/evfwrite";
-import { sha256Tail96, extractFinishedTime } from "@/lib/videofile";
+import { sha256Head96, extractFinishedTime } from "@/lib/videofile";
 import { ensureVideoTriage } from "@/lib/videometrics";
 import { LEVEL_MIN_3BV, VIDEO_STATUS, type VideoLevel } from "@/lib/config";
 import { checkSensitive } from "@/lib/sensitive";
@@ -252,9 +252,9 @@ export async function importOne(row: Row, leiUid: number): Promise<Outcome> {
   if (!lines || !ext) return { kind: "skip", reason: "解析失败（三种格式均不匹配）" };
 
   // ④ MD5 查重（下载后算；对方 API 暂不提供 file_md5，定稿后可提前过滤省流量）
-  // sha256 末 96 位第二指纹随行落库（2026-12-03，与 MD5 同源同一缓冲区）
+  // sha256 前 96 位第二指纹随行落库（2026-12-03，与 MD5 同源同一缓冲区）
   const hash = createHash("md5").update(buf).digest("hex");
-  const hash2 = sha256Tail96(buf);
+  const hash2 = sha256Head96(buf);
   const md5Dup = await prisma.video.findFirst({ where: { hash }, select: { id: true } });
   if (md5Dup) return { kind: "skip", reason: `md5 雷网已有 #${md5Dup.id}`, hash };
 

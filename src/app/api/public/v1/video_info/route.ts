@@ -71,7 +71,7 @@ export async function GET(req: Request) {
       userId: Number(r.user),
       userName: brief?.chineseName ?? "?",
       hash: r.hash,
-      // 第二指纹（2026-12-03）：文件 sha256 hex 的末 96 位；存量回填前的旧行可能为 null
+      // 第二指纹（2026-12-03）：文件 sha256 hex 的前 96 位；存量回填前的旧行可能为 null
       hash2: r.hash2,
       status: Number(r.status), // 10=待审 20=已通过（屏蔽 0 不返回）
       uploadTime: Number(r.create_time),

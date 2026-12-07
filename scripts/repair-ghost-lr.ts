@@ -21,7 +21,7 @@ import { prisma } from "../src/lib/db";
 import { buildRankedEvf, RANKED_SOFTWARE } from "../src/lib/evfwrite";
 import { evfSignature } from "../src/core/src/lib/evf-sign";
 import { authorityBaseFor, authorityAuthHeaders } from "../src/core/src/lib/authority-endpoint";
-import { sha256Tail96 } from "../src/lib/videofile";
+import { sha256Head96 } from "../src/lib/videofile";
 
 const arg = (name: string) => {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
@@ -146,10 +146,10 @@ async function main() {
           data: { filepath: newFilepath, evfSig: evfSignature(new Uint8Array(newBuf)) },
         }),
         // Video.hash 与文件名 md5 同步（10-28 铁律：修补必须改名换 hash）；
-        // hash2 = sha256 末 96 位与 MD5 同源同一缓冲区（2026-12-03）
+        // hash2 = sha256 前 96 位与 MD5 同源同一缓冲区（2026-12-03）
         prisma.video.update({
           where: { id: BigInt(id) },
-          data: { hash: createHash("md5").update(newBuf).digest("hex"), hash2: sha256Tail96(newBuf) },
+          data: { hash: createHash("md5").update(newBuf).digest("hex"), hash2: sha256Head96(newBuf) },
         }),
       ]);
       if (newDiskPath !== oldPath) unlinkSync(oldPath);

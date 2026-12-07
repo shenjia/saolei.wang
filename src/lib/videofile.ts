@@ -12,12 +12,13 @@ import { Readable } from "stream";
 export const VIDEOS_ROOT = path.join(process.cwd(), "videos");
 
 /**
- * 文件第二指纹（2026-12-03 张老师需求）：sha256 hex 的末 96 位 = 末 24 个 hex 字符。
+ * 文件第二指纹（2026-12-03 张老师需求）：sha256 hex 的前 96 位 = 前 24 个 hex 字符。
+ * （2026-12-07 张老师定「改成前 96 位」——与开源扫雷网口径对齐；原为末 24 位，存量已全量重算）
  * 与 hash（MD5）成对落库（video.hash2），对外经 /api/public/v1/* 的 hash2 字段公开。
  * 上传/同步/修补各写入点必须与 MD5 同一缓冲区同事务计算写入，保证两个指纹同源。
  */
-export function sha256Tail96(buf: Buffer): string {
-  return createHash("sha256").update(buf).digest("hex").slice(-24);
+export function sha256Head96(buf: Buffer): string {
+  return createHash("sha256").update(buf).digest("hex").slice(0, 24);
 }
 
 /** 主站兜底源（如 https://saolei.wang），未配置则本地缺失时直接 404 */

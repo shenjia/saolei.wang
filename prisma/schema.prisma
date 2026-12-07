@@ -278,7 +278,8 @@ model Video {
   level      String  @db.Char(3)
   user       BigInt  @db.BigInt
   hash       String  @db.Char(32)
-  // ---- 第二指纹（2026-12-03 张老师需求）：文件 sha256 hex 的末 96 位（末 24 个 hex 字符）----
+  // ---- 第二指纹（2026-12-03 张老师需求）：文件 sha256 hex 的前 96 位（前 24 个 hex 字符）----
+  // （2026-12-07 张老师定「改成前 96 位」与开源扫雷网口径对齐；原为末 24 位，存量已全量重算）
   // 与 hash（MD5）一起对外公开（/api/public/v1/video_list、video_info 的 hash2 字段），
   // 供合作方做更强的文件校验/去重。所有写入点（上传/外站同步/修补改名）必须与 hash 同源同事务写入；
   // 存量由 scripts/backfill-hash2.ts 按文件现算回填，文件缺失/损坏的行保持 NULL
