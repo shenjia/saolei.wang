@@ -1880,6 +1880,65 @@ span.record[data-tip]:hover::before,
 .live_gate .live_gate_rank[data-tip]:hover::before {
   opacity: 1;
 }
+/* 称号气泡实元素化（2026-12-09 张老师要求）：hover 气泡加称号全名并按对应色渲染
+   「元帅：高级纪录 < 40秒」——CSS attr() 无法分段着色，改实元素 .tb_tip，四类宿主
+   （TitleBadge 军衔/旧版两分支 + 旁观页 live_host_title / live_gate_rank）内嵌。
+   视觉口径完全沿用上方 data-tip 气泡：底 #1e1f1c / 边 #656355 / 圆角 3 /
+   padding 1px 7px / 12px / nowrap / 6px 间隙 / 下指 drop-shadow 描边三角。
+   data-tip 属性保留：宿主 position:relative（1820 起）与 gsearch 灭泡（21339 起）
+   等规则依赖；伪元素气泡在含 .tb_tip 的宿主上用 :has() 灭掉，两套不并存。
+   ⚠️ 称号名色值由组件内联（TITLE_COLORS / classic.color / host.titleColor），
+   不能复用宿主 em 的分级 class——body a.title:hover em.X 提亮规则（7739 起）
+   会波及气泡内同名 em。⚠️ 灭泡规则须带 [data-tip] 提权压过上方 (0,3,1) 的
+   .live_watch/.live_gate 宿主伪元素规则（:is 取最高参 .live_watch .live_host_title
+   (0,2,0) + [data-tip] + :has(.tb_tip)(0,1,0) = (0,4,0)） */
+:is(a.title, span.title, .live_watch .live_host_title, .live_gate .live_gate_rank)[data-tip]:has(.tb_tip)::after,
+:is(a.title, span.title, .live_watch .live_host_title, .live_gate .live_gate_rank)[data-tip]:has(.tb_tip)::before {
+  content: none;
+}
+.tb_tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: #1e1f1c;
+  color: #f8f8f2;
+  border: 1px solid #656355;
+  border-radius: 3px;
+  padding: 1px 7px;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.08s;
+  z-index: 9999;
+}
+/* 下指小三角——几何/描边完全同上方 data-tip ::before（drop-shadow 水平叠边），
+   定位基准改为气泡自身：top:100% 从 padding-box 底边起、高 7px——上 1px 盖住
+   气泡底边框，下 6px 伸出，尖端恰好落在宿主顶（6px 间隙收口，与 data-tip 版
+   bottom:100% 基于宿主的几何完全等价） */
+.tb_tip::before {
+  content: "";
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 6px solid transparent;
+  border-bottom: 0;
+  border-top: 7px solid #1e1f1c;
+  filter: drop-shadow(1px 0 0 #656355) drop-shadow(-1px 0 0 #656355);
+}
+/* 称号名与条件文案之间的分隔冒号（暗灰），条件文案继承气泡亮白 */
+.tb_tip .tb_sep {
+  color: #939387;
+}
+a.title:hover .tb_tip,
+span.title:hover .tb_tip,
+.live_watch .live_host_title:hover .tb_tip,
+.live_gate .live_gate_rank:hover .tb_tip {
+  opacity: 1;
+}
 /* 相对时间 hover 详细时间气泡（2026-11-01 张老师要求）：新闻/录像/评论/论坛/消息等
    所有相对时间处由 RelTime 组件输出 .reltime[data-tip]，hover 立即弹出「Y年n月j日 H:i:s」。
    视觉复用上方军衔徽章同款（暗底 #1e1f1c / #49483e 边 / 12px），置于元素上方弹出 */
@@ -2038,6 +2097,17 @@ a.avatar_link:hover .pt_bubble,
     transform: none;
     transition: opacity 0.08s;
   }
+  /* 称号气泡 .tb_tip 同款防裁（2026-12-09 气泡实元素化）：作者军衔与作者名同格，
+     居中弹左半出盒被滚动容器裁掉，同口径左对齐 */
+  #video_view .video_cell .meta_area .tb_tip {
+    left: 0;
+    transform: none;
+    transition: opacity 0.08s;
+  }
+  #video_view .video_cell .meta_area .tb_tip::before {
+    left: 10px;
+    transform: none;
+  }
   /* 左对齐变体的三角（11:36 加三角）：气泡左缘贴宿主左缘、向右展开，三角居中会偏离
      窄姓名——改贴气泡左起 10px（≈padding 7px + 半个字），仍指向宿主姓名。双层同移 */
   #video_view .video_cell .meta_area .pt_bubble::before,
@@ -2045,7 +2115,8 @@ a.avatar_link:hover .pt_bubble,
     left: 10px;
     transform: none;
   }
-  #video_view .video_cell .meta_area a:hover .pt_bubble {
+  #video_view .video_cell .meta_area a:hover .pt_bubble,
+  #video_view .video_cell .meta_area :is(a, span):hover .tb_tip {
     transform: none;
   }
 }
@@ -7100,16 +7171,19 @@ body #page.two_columns li.main {
   body #page .box:has(.table) .bbs_star::after,
   body #page .box:has(.table) .bbs_top::after,
   body #page .box:has(.table) :is(a.avatar_link, .ranking_name a) .pt_bubble,
+  body #page .box:has(.table) :is(a.title, span.title) .tb_tip,
   body #page .box:has(.ranking_table) :is(a.title, span.title, span.record, span.reltime)[data-tip]::after,
   body #page .box:has(.ranking_table) del[data-tip]::after,
   body #page .box:has(.ranking_table) .bbs_star::after,
   body #page .box:has(.ranking_table) .bbs_top::after,
   body #page .box:has(.ranking_table) :is(a.avatar_link, .ranking_name a) .pt_bubble,
+  body #page .box:has(.ranking_table) :is(a.title, span.title) .tb_tip,
   body #page .box:has(.scores) :is(a.title, span.title, span.record, span.reltime)[data-tip]::after,
   body #page .box:has(.scores) del[data-tip]::after,
   body #page .box:has(.scores) .bbs_star::after,
   body #page .box:has(.scores) .bbs_top::after,
-  body #page .box:has(.scores) :is(a.avatar_link, .ranking_name a) .pt_bubble {
+  body #page .box:has(.scores) :is(a.avatar_link, .ranking_name a) .pt_bubble,
+  body #page .box:has(.scores) :is(a.title, span.title) .tb_tip {
     display: none;
   }
   body #page .box:has(.table) :is(a.title, span.title, span.record, span.reltime)[data-tip]:hover::after,
@@ -7117,16 +7191,19 @@ body #page.two_columns li.main {
   body #page .box:has(.table) .bbs_star:hover::after,
   body #page .box:has(.table) .bbs_top:hover::after,
   body #page .box:has(.table) :is(a.avatar_link, .ranking_name a):hover .pt_bubble,
+  body #page .box:has(.table) :is(a.title, span.title):hover .tb_tip,
   body #page .box:has(.ranking_table) :is(a.title, span.title, span.record, span.reltime)[data-tip]:hover::after,
   body #page .box:has(.ranking_table) del[data-tip]:hover::after,
   body #page .box:has(.ranking_table) .bbs_star:hover::after,
   body #page .box:has(.ranking_table) .bbs_top:hover::after,
   body #page .box:has(.ranking_table) :is(a.avatar_link, .ranking_name a):hover .pt_bubble,
+  body #page .box:has(.ranking_table) :is(a.title, span.title):hover .tb_tip,
   body #page .box:has(.scores) :is(a.title, span.title, span.record, span.reltime)[data-tip]:hover::after,
   body #page .box:has(.scores) del[data-tip]:hover::after,
   body #page .box:has(.scores) .bbs_star:hover::after,
   body #page .box:has(.scores) .bbs_top:hover::after,
-  body #page .box:has(.scores) :is(a.avatar_link, .ranking_name a):hover .pt_bubble {
+  body #page .box:has(.scores) :is(a.avatar_link, .ranking_name a):hover .pt_bubble,
+  body #page .box:has(.scores) :is(a.title, span.title):hover .tb_tip {
     display: block;
   }
   /* 右列相对时间/无效成绩气泡右对齐防 hover 闪条：居中弹（left:50%
@@ -7151,14 +7228,22 @@ body #page.two_columns li.main {
      #video_view .meta_area .pt_bubble（1859 起，滚动容器无法外扩维持左对齐）。 */
   body #page .box:has(.table) :is(a.avatar_link, .ranking_name a) .pt_bubble,
   body #page .box:has(.ranking_table) :is(a.avatar_link, .ranking_name a) .pt_bubble,
-  body #page .box:has(.scores) :is(a.avatar_link, .ranking_name a) .pt_bubble {
+  body #page .box:has(.scores) :is(a.avatar_link, .ranking_name a) .pt_bubble,
+  /* 称号气泡同款防裁（2026-12-09 气泡加称号全名后 112~205px，居中弹左半出盒被裁）：
+     军衔徽章恒随名字出现在名字列（上传者/作者/排行名列），与 .pt_bubble 同位同口径 */
+  body #page .box:has(.table) :is(a.title, span.title) .tb_tip,
+  body #page .box:has(.ranking_table) :is(a.title, span.title) .tb_tip,
+  body #page .box:has(.scores) :is(a.title, span.title) .tb_tip {
     left: 0;
     transform: none;
     transition: opacity 0.08s;
   }
   body #page .box:has(.table) :is(a.avatar_link, .ranking_name a):hover .pt_bubble,
   body #page .box:has(.ranking_table) :is(a.avatar_link, .ranking_name a):hover .pt_bubble,
-  body #page .box:has(.scores) :is(a.avatar_link, .ranking_name a):hover .pt_bubble {
+  body #page .box:has(.scores) :is(a.avatar_link, .ranking_name a):hover .pt_bubble,
+  body #page .box:has(.table) :is(a.title, span.title):hover .tb_tip,
+  body #page .box:has(.ranking_table) :is(a.title, span.title):hover .tb_tip,
+  body #page .box:has(.scores) :is(a.title, span.title):hover .tb_tip {
     transform: none;
   }
 }
@@ -21339,6 +21424,11 @@ html.op-fakefs #online_play .op_root .owb_fs,
 .gsearch_row .title[data-tip]::after,
 .gsearch_row .title[data-tip]::before {
   content: none;
+}
+/* 浮窗内实元素称号气泡一并禁（2026-12-09 气泡实元素化）：同上条口径，
+   浮窗窄行放不下 112~205px 气泡，且浮窗挂 body 直下、无滚动容器防裁规则兜底 */
+.gsearch_row .tb_tip {
+  display: none;
 }
 /* 空间不够隐藏军衔文字（2026-12-01 张老师需求）：行内主文本折叠出省略号时
    GlobalSearch 给该行挂 .gs_tight——军衔只留徽章图标，文字隐藏让位给名字；

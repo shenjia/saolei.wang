@@ -1977,9 +1977,19 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
               : <img className="live_avatar" src={host.avatar} alt={host.name} />}
             <Link href={`/user/${uid}`} className="live_gate_name" prefetch={false}>{host.name}</Link>
             <span className={`gender ${host.sex ? "male" : "female"}`} aria-label={host.sex ? "男" : "女"} />
+            {/* 军衔名 hover 条件气泡（2026-12-01 张老师要求，首页 TitleBadge 同款文案；
+                2026-12-09 气泡加称号全名并按对应色渲染，实元素 .tb_tip 同 TitleBadge）：
+                data-tip 属性保留供宿主定位/灭泡规则使用；预备役等无条件文案的军衔不挂 */}
             <span className="live_gate_rank" data-tip={titleConditionText(host.title) || undefined}>
               <RankBadge title={host.title} />
               <span className="live_gate_rank_name" style={{ color: host.titleColor }}>{host.title}</span>
+              {titleConditionText(host.title) ? (
+                <span className="tb_tip" aria-hidden="true">
+                  <span style={{ color: host.titleColor }}>{host.title}</span>
+                  <span className="tb_sep">：</span>
+                  <span>{titleConditionText(host.title)}</span>
+                </span>
+              ) : null}
             </span>
             <span className="live_gate_rest">没有在练习</span>
           </div>
@@ -2003,11 +2013,19 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           <Link href={`/user/${uid}`} className="live_host_name" prefetch={false}>{host.name}</Link>
           {/* 英文名不再显示（2026-11-27 21:12 张老师定） */}
           <span className={`gender ${host.sex ? "male" : "female"}`} aria-label={host.sex ? "男" : "女" } />
-          {/* 军衔名 hover 条件气泡（2026-12-01 张老师要求，首页 TitleBadge 同款文案）：
-              data-tip 走全站 title[data-tip] 三角气泡；预备役等无条件文案的军衔不挂 */}
+          {/* 军衔名 hover 条件气泡（2026-12-01 张老师要求，首页 TitleBadge 同款文案；
+              2026-12-09 气泡加称号全名并按对应色渲染，实元素 .tb_tip 同 TitleBadge）：
+              data-tip 属性保留供宿主定位/灭泡规则使用；预备役等无条件文案的军衔不挂 */}
           <span className="live_host_title" data-tip={titleConditionText(host.title) || undefined}>
             <RankBadge title={host.title} />
             <span style={{ color: host.titleColor }}>{host.title}</span>
+            {titleConditionText(host.title) ? (
+              <span className="tb_tip" aria-hidden="true">
+                <span style={{ color: host.titleColor }}>{host.title}</span>
+                <span className="tb_sep">：</span>
+                <span>{titleConditionText(host.title)}</span>
+              </span>
+            ) : null}
           </span>
           {/* 比赛模式（2026-11-27 20:30 张老师定）：「正在练习」换「正在参加
               {比赛全称}（剩余…）」——20:54 定：前缀「正在参加」是暗灰文字不是
