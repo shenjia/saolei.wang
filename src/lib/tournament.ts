@@ -127,6 +127,14 @@ export interface TourRow {
   alias: string; // 比赛代号（""=未设置；详情页链接优先用 /tournaments/<alias>，2026-11-19）
   name: string;
   shortName: string;
+  /** 英文版四项（2026-12-10 张老师需求：英文站比赛页显示用）。""=未填。
+   *  ⚠️ 查询层语言中立——两种语言的原值都带，**由渲染层按 locale 挑**（未填回落中文）。
+   *  绝不在查询层按语言挑值：本文件多处结果走 unstable_cache / 跨语言共享。 */
+  nameEn: string;
+  shortNameEn: string;
+  rulesEn: string;
+  /** 分配方案英文版（逐行，parsePrizePlan 同口径；[]=未填） */
+  prizeLinesEn: string[];
   status: TournamentStatus;
   start: number;
   end: number;
@@ -265,6 +273,10 @@ export async function getTournamentPage(page: number, uid?: number, pageSize?: n
       alias: c.alias ?? "",
       name: c.name,
       shortName: c.shortName,
+      nameEn: c.nameEn ?? "",
+      shortNameEn: c.shortNameEn ?? "",
+      rulesEn: c.rulesEn ?? "",
+      prizeLinesEn: parsePrizePlan(c.prizePlanEn ?? ""),
       status: tourStatus(c.startTime, c.endTime, now),
       start: Number(c.startTime),
       end: Number(c.endTime),
@@ -1714,12 +1726,13 @@ export async function matchTourByRace(
 export async function findTourByCodeInWindow(
   code: string,
   createTimeSec: number
-): Promise<{ id: bigint; shortName: string } | null> {
+): Promise<{ id: bigint; shortName: string; shortNameEn: string } | null> {
   const ts = BigInt(Math.floor(createTimeSec));
-  return prisma.tournament.findFirst({
+  const hit = await prisma.tournament.findFirst({
     where: { code, startTime: { lte: ts }, endTime: { gte: ts } },
-    select: { id: true, shortName: true },
+    select: { id: true, shortName: true, shortNameEn: true },
   });
+  return hit ? { ...hit, shortNameEn: hit.shortNameEn ?? "" } : null;
 }
 
 /** 个人会话标识判据（共用）：race 命中**未过期**会话且上传时刻在会话窗内 → 返回比赛 id。
@@ -2663,6 +2676,10 @@ export async function getTournamentDetail(
     alias: c.alias ?? "",
     name: c.name,
     shortName: c.shortName,
+    nameEn: c.nameEn ?? "",
+    shortNameEn: c.shortNameEn ?? "",
+    rulesEn: c.rulesEn ?? "",
+    prizeLinesEn: parsePrizePlan(c.prizePlanEn ?? ""),
     status: tourStatus(c.startTime, c.endTime, now),
     start: Number(c.startTime),
     end: Number(c.endTime),

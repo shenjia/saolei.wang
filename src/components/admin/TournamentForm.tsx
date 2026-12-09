@@ -4,6 +4,9 @@
 // 字段：比赛全名 / 简称（3-4字）/ 比赛标识（默认留空，可手填或点「随机生成」5位码）/
 //       起止时间（datetime-local，北京时间）/ 比赛规则 /
 //       发起人 ID / 总奖金（元）/ 分配方案（每行一名次，如「第一名 ¥600」）。
+// 英文版四项（2026-12-10 张老师需求）：英文全名 / 英文缩写 / 分配方案英文版 / 比赛规则英文版，
+//       与中文项左右对称成对；均可留空，英文站比赛页留空时回落中文原文。
+// 发起人 ID 在「总奖金」右侧（2026-12-10 张老师定：原在简称右侧，该位让给英文缩写）。
 // 提交走统一 /api/admin/action（tournament.add / tournament.edit）。
 // 编辑模式：清单行「编辑」按钮派发 sl-comp-edit 事件回填，可取消。
 
@@ -16,6 +19,14 @@ export interface TourFormRow {
   id: number;
   name: string;
   shortName: string;
+  /** 英文全名（""=未填；2026-12-10 英文站显示用） */
+  nameEn: string;
+  /** 英文缩写（""=未填，如 8th GSC） */
+  shortNameEn: string;
+  /** 分配方案英文版（""=未填） */
+  prizePlanEn: string;
+  /** 比赛规则英文版（""=未填） */
+  rulesEn: string;
   code: string; // 统一比赛标识（""=未设置，比赛开始后自动生成不可改）
   alias: string; // 比赛代号（""=未设置；用于详情页链接 /tournaments/<alias>）
   windowHours: number; // 个人计时窗口小时数（0=统一计时集体赛）
@@ -39,7 +50,22 @@ function cstInput(sec: number): string {
   return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}T${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
 }
 
-const EMPTY = { name: "", shortName: "", code: "", alias: "", startTime: "", endTime: "", rules: "", creatorId: "", prizeTotal: "", prizePlan: "" };
+const EMPTY = {
+  name: "",
+  shortName: "",
+  nameEn: "",
+  shortNameEn: "",
+  code: "",
+  alias: "",
+  startTime: "",
+  endTime: "",
+  rules: "",
+  rulesEn: "",
+  creatorId: "",
+  prizeTotal: "",
+  prizePlan: "",
+  prizePlanEn: "",
+};
 
 /** 新建默认起止时间（张老师 2026-11-13：当天北京 20:00 起，7 日后 20:00 止） */
 function defaultTimeInput(offsetDays: number): string {
@@ -92,14 +118,19 @@ export function TournamentForm() {
       setValues({
         name: d.name,
         shortName: d.shortName,
+        // 英文版四项回填：旧清单行事件不带这些键 → 归一成空串
+        nameEn: d.nameEn ?? "",
+        shortNameEn: d.shortNameEn ?? "",
         code: d.code ?? "",
         alias: d.alias ?? "",
         startTime: cstInput(d.startSec),
         endTime: cstInput(d.endSec),
         rules: d.rules,
+        rulesEn: d.rulesEn ?? "",
         creatorId: String(d.creatorId),
         prizeTotal: String(d.prizeTotal),
         prizePlan: d.prizePlan,
+        prizePlanEn: d.prizePlanEn ?? "",
       });
       setLevels(d.levels.length ? [...ALL_LEVELS].filter((a) => d.levels.includes(a)) : [...ALL_LEVELS]);
       setScoreMode(d.scoreMode ?? "");
@@ -240,13 +271,17 @@ export function TournamentForm() {
       const payload = {
         name: values.name,
         shortName: values.shortName,
+        nameEn: values.nameEn,
+        shortNameEn: values.shortNameEn,
         code,
         startTime: values.startTime.replace("T", " "),
         endTime: values.endTime.replace("T", " "),
         rules: values.rules,
+        rulesEn: values.rulesEn,
         creatorId: values.creatorId,
         prizeTotal: values.prizeTotal,
         prizePlan: values.prizePlan,
+        prizePlanEn: values.prizePlanEn,
         levels,
         scoreMode,
         scoreConfig,
@@ -277,6 +312,9 @@ export function TournamentForm() {
 
   const labelStyle = { display: "flex", flexDirection: "column", gap: 4, fontSize: 13, color: "#939387" } as const;
   const twoCol = { display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 } as const;
+  // 英文版栏（2026-12-10）：与左侧中文项左右对称成对。label 文案后缀「英文站显示用」
+  // 提示用途；占位符给站内既定译法示例（金羊杯 The Nth Gold Sheep Cup / Nth GSC）
+  const enLabelStyle = { ...labelStyle, color: "#75715e" } as const;
 
   return (
     <form
@@ -301,17 +339,32 @@ export function TournamentForm() {
         </div>
       )}
 
-      <label style={labelStyle}>
-        比赛全名
-        <input
-          className="admin_input"
-          maxLength={100}
-          placeholder="如：第一届元旦冲榜赛"
-          value={values.name}
-          onChange={(e) => set("name", e.target.value)}
-        />
-      </label>
+      {/* 比赛全名 + 英文全名（2026-12-10：右侧对称增加英文全名） */}
+      <div style={twoCol}>
+        <label style={labelStyle}>
+          比赛全名
+          <input
+            className="admin_input"
+            maxLength={100}
+            placeholder="如：第一届元旦冲榜赛"
+            value={values.name}
+            onChange={(e) => set("name", e.target.value)}
+          />
+        </label>
+        <label style={enLabelStyle}>
+          英文全名（英文站显示用，可留空）
+          <input
+            className="admin_input"
+            maxLength={200}
+            placeholder="如：The 1st New Year Sprint"
+            value={values.nameEn}
+            onChange={(e) => set("nameEn", e.target.value)}
+          />
+        </label>
+      </div>
 
+      {/* 比赛简称 + 英文缩写（2026-12-10：右侧对称增加英文缩写；原右侧「发起人 ID」
+          移到下方「总奖金」右侧） */}
       <div style={twoCol}>
         <label style={labelStyle}>
           比赛简称（3-4 字）
@@ -323,14 +376,14 @@ export function TournamentForm() {
             onChange={(e) => set("shortName", e.target.value)}
           />
         </label>
-        <label style={labelStyle}>
-          发起人 ID
+        <label style={enLabelStyle}>
+          英文缩写（英文站显示用，可留空）
           <input
             className="admin_input"
-            inputMode="numeric"
-            placeholder="如：10001"
-            value={values.creatorId}
-            onChange={(e) => set("creatorId", e.target.value)}
+            maxLength={30}
+            placeholder="如：NYS"
+            value={values.shortNameEn}
+            onChange={(e) => set("shortNameEn", e.target.value)}
           />
         </label>
       </div>
@@ -435,6 +488,17 @@ export function TournamentForm() {
             placeholder="如：1000"
             value={values.prizeTotal}
             onChange={(e) => set("prizeTotal", e.target.value)}
+          />
+        </label>
+        {/* 发起人 ID（2026-12-10 张老师定：从「比赛简称」右侧移到「总奖金」右侧） */}
+        <label style={labelStyle}>
+          发起人 ID
+          <input
+            className="admin_input"
+            inputMode="numeric"
+            placeholder="如：10001"
+            value={values.creatorId}
+            onChange={(e) => set("creatorId", e.target.value)}
           />
         </label>
       </div>
@@ -545,29 +609,56 @@ export function TournamentForm() {
         )}
       </div>
 
-      <label style={labelStyle}>
-        分配方案（每行一名次，前台 hover 总奖金时展示）
-        <textarea
-          className="admin_textarea"
-          rows={3}
-          maxLength={500}
-          placeholder={"第一名 ¥600\n第二名 ¥300\n第三名 ¥100"}
-          value={values.prizePlan}
-          onChange={(e) => set("prizePlan", e.target.value)}
-        />
-      </label>
+      {/* 分配方案 + 英文版（2026-12-10：右侧增加英文版，英文站 hover 总奖金时展示） */}
+      <div style={twoCol}>
+        <label style={labelStyle}>
+          分配方案（每行一名次，前台 hover 总奖金时展示）
+          <textarea
+            className="admin_textarea"
+            rows={3}
+            maxLength={500}
+            placeholder={"第一名 ¥600\n第二名 ¥300\n第三名 ¥100"}
+            value={values.prizePlan}
+            onChange={(e) => set("prizePlan", e.target.value)}
+          />
+        </label>
+        <label style={enLabelStyle}>
+          分配方案英文版（英文站显示用，可留空）
+          <textarea
+            className="admin_textarea"
+            rows={3}
+            maxLength={1000}
+            placeholder={"1st ¥600\n2nd ¥300\n3rd ¥100"}
+            value={values.prizePlanEn}
+            onChange={(e) => set("prizePlanEn", e.target.value)}
+          />
+        </label>
+      </div>
 
-      <label style={labelStyle}>
-        比赛规则
-        <textarea
-          className="admin_textarea"
-          rows={4}
-          maxLength={1000}
-          placeholder="如：初级、中级盘各一次，取最好成绩排名；须使用站内练习页指定模式完成，成绩自动计入。"
-          value={values.rules}
-          onChange={(e) => set("rules", e.target.value)}
-        />
-      </label>
+      <div style={twoCol}>
+        <label style={labelStyle}>
+          比赛规则
+          <textarea
+            className="admin_textarea"
+            rows={4}
+            maxLength={1000}
+            placeholder="如：初级、中级盘各一次，取最好成绩排名；须使用站内练习页指定模式完成，成绩自动计入。"
+            value={values.rules}
+            onChange={(e) => set("rules", e.target.value)}
+          />
+        </label>
+        <label style={enLabelStyle}>
+          比赛规则英文版（英文站显示用，可留空）
+          <textarea
+            className="admin_textarea"
+            rows={4}
+            maxLength={2000}
+            placeholder="E.g. One Beginner and one Intermediate game, ranked by best score; play in the designated mode on the Play page and the result is counted automatically."
+            value={values.rulesEn}
+            onChange={(e) => set("rulesEn", e.target.value)}
+          />
+        </label>
+      </div>
 
       <div>
         <button type="submit" className="admin_btn primary" disabled={busy}>
@@ -575,6 +666,9 @@ export function TournamentForm() {
         </button>
         <span className="admin_hint" style={{ marginLeft: 10 }}>
           比赛标识默认留空；设置后前台录像页按标识匹配显示比赛简称与链接
+        </span>
+        <span className="admin_hint" style={{ marginLeft: 10 }}>
+          右侧灰色英文项供英文站（minesweepers.cn）显示，留空则英文站显示中文原文
         </span>
       </div>
     </form>

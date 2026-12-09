@@ -1680,6 +1680,14 @@ model Tournament {
   // 快照对应的 rev + 重建时刻（与 tournament_rank_snapshot 同一事务写入）：过期判据只看这两列
   rankSnapRev BigInt @default(0) @map("rank_snap_rev") @db.BigInt
   rankSnapAt BigInt @default(0) @map("rank_snap_at") @db.BigInt // 快照重建时刻 Unix 秒
+  // 英文版四列（2026-12-10 张老师需求：英文站比赛页显示用）。空串=未填，英文站回落对应中文
+  // 原文（存量比赛零影响）。name_en / short_name_en 宽度与中文列一致；prize_plan_en /
+  // rules_en 比中文列宽——中文列是历史口径偏紧（金羊杯 12 届分配方案 74 字已近 500 上限），
+  // 英文译文更长，给到不截断即可。
+  nameEn       String @default("") @map("name_en") @db.VarChar(200) // 英文全名（如 The 8th Gold Sheep Cup）
+  shortNameEn  String @default("") @map("short_name_en") @db.VarChar(30) // 英文缩写（如 8th GSC）
+  prizePlanEn  String @default("") @map("prize_plan_en") @db.VarChar(1000) // 分配方案英文版（每行一名次）
+  rulesEn      String @default("") @map("rules_en") @db.VarChar(2000) // 比赛规则英文版（纯文本）
 
   @@index([startTime, endTime]) // 状态排序/筛选
   @@map("tournament")

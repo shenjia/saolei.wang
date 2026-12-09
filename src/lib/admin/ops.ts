@@ -81,6 +81,33 @@ function parseIncludeLevels(v: unknown): string {
   return (picked.length ? picked : VALID).join(",");
 }
 
+/** 比赛英文版字段（2026-12-10 张老师需求：英文站比赛页显示用）。
+ *  四列落库口径：非空串=已填，空串=未填（英文站渲染层回落对应中文原文）。
+ *  ⚠️ edit 语义与 code/alias 同例——**参数缺省（undefined）=保持原值不动**：改版前
+ *  的浏览器旧 bundle 提交 edit 时不带这四个键，若按空串落库会把已填译文静默清空
+ *  （2026-11-28 「旧 bundle 继续打旧路径」同类事故）。要清空须显式传空串。 */
+const TOUR_EN_LIMITS = { nameEn: 200, shortNameEn: 30, prizePlanEn: 1000, rulesEn: 2000 } as const;
+type TourEnFields = Record<keyof typeof TOUR_EN_LIMITS, string>;
+
+/** add：四字段取值（缺省/非串一律归一成空串） */
+function parseTourEnAdd(p: Record<string, unknown>): TourEnFields {
+  return {
+    nameEn: toText(p.nameEn, TOUR_EN_LIMITS.nameEn),
+    shortNameEn: toText(p.shortNameEn, TOUR_EN_LIMITS.shortNameEn),
+    prizePlanEn: toText(p.prizePlanEn, TOUR_EN_LIMITS.prizePlanEn),
+    rulesEn: toText(p.rulesEn, TOUR_EN_LIMITS.rulesEn),
+  };
+}
+
+/** edit：只返回「显式传入」的字段（undefined 的键不出现在返回值里 → update 不触碰该列） */
+function parseTourEnEdit(p: Record<string, unknown>): Partial<TourEnFields> {
+  const out: Partial<TourEnFields> = {};
+  (Object.keys(TOUR_EN_LIMITS) as (keyof typeof TOUR_EN_LIMITS)[]).forEach((k) => {
+    if (p[k] !== undefined) out[k] = toText(p[k], TOUR_EN_LIMITS[k]);
+  });
+  return out;
+}
+
 /** 成绩计算方式落库校验（张老师 2026-11-13 四期；2026-11-21 多数据项改造）：
  *  返回 [mode, configJSON] 或 null=非法。
  *  sum_topn={"metric":..,"desc":..,"beg":n,...,"floor":{"beg":x,...}}
@@ -1889,6 +1916,7 @@ async function dispatch(
     // ---------- 比赛（2026-11-13 张老师需求：前台「比赛」页数据源）----------
     // 发起：全名/简称/起止(北京时间 YYYY-MM-DD HH:mm)/规则/发起人ID/总奖金/分配方案；
     // 比赛标识 code 默认留空（2026-11-18 起：后台表单可手填或点「随机生成」）。
+    // 英文版四列（2026-12-10）：nameEn/shortNameEn/prizePlanEn/rulesEn 可留空，英文站显示用。
 
     case "tournament.add": {
       const name = toText(p.name, 100);
@@ -1943,6 +1971,8 @@ async function dispatch(
           scoreMode: sc?.mode ?? "",
           scoreConfig: sc?.config ?? "",
           createTime: BigInt(now()),
+          // 英文版四列（2026-12-10）：可留空，空串=未填
+          ...parseTourEnAdd(p),
         },
       });
       // 「报名开始」动态（2026-11-13 二期：详情页动态板块首条事件）
@@ -2033,6 +2063,8 @@ async function dispatch(
           includeLevels: parseIncludeLevels(p.levels),
           scoreMode: scEdit?.mode ?? "",
           scoreConfig: scEdit?.config ?? "",
+          // 英文版四列：只更新显式传入的键（旧 bundle 不带键 → 保持原值）
+          ...parseTourEnEdit(p),
         },
       });
       // 名次快照打脏（2026-11-28）：计分方式/收录级别/窗口/起止时刻任一变化都改排行

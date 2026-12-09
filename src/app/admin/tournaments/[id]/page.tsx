@@ -256,6 +256,9 @@ export default async function AdminCompetitionDetailPage({
               </>,
             )}
             {info("简称", comp.shortName)}
+            {/* 英文版四项（2026-12-10）：已填才显示，未填不占行 */}
+            {comp.nameEn && info("英文全名", comp.nameEn)}
+            {comp.shortNameEn && info("英文缩写", comp.shortNameEn)}
             {info("比赛代号", <span className="mono">{comp.alias || "—"}</span>)}
             {info("比赛标识", <span className="mono">{comp.code || "—"}</span>)}
             {
@@ -279,7 +282,13 @@ export default async function AdminCompetitionDetailPage({
                 "—"
               ),
             )}
+            {comp.prizePlanEn &&
+              info(
+                "分配方案（英文）",
+                <span style={{ whiteSpace: "pre-line" }}>{parsePrizePlan(comp.prizePlanEn).join("\n")}</span>,
+              )}
             {info("比赛规则", <span style={{ whiteSpace: "pre-line" }}>{comp.rules}</span>)}
+            {comp.rulesEn && info("比赛规则（英文）", <span style={{ whiteSpace: "pre-line" }}>{comp.rulesEn}</span>)}
             {info(
               "统计",
               <>

@@ -199,6 +199,11 @@ export default async function AdminCompetitionsPage({
                           id: Number(r.id),
                           name: r.name,
                           shortName: r.shortName,
+                          // 英文版四项（2026-12-10）：回填进编辑表单
+                          nameEn: r.nameEn,
+                          shortNameEn: r.shortNameEn,
+                          prizePlanEn: r.prizePlanEn,
+                          rulesEn: r.rulesEn,
                           code: r.code ?? "",
                           alias: r.alias ?? "",
                           windowHours: r.windowHours ?? 0,
