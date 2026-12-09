@@ -149,7 +149,9 @@ export function ReviewEntry({
     // 且禁用，只能刷新页面才能再点。busy 只应表示「请求在途」，不该跨越请求生命周期。
     setBusy(false);
     if (res.ok) {
-      toast(`已通过${res.done ?? counts.exempt}个录像`, "success", 2400);
+      // SUB 大关祝贺评论条数（2026-12-09）：服务端缺省开启，这里不传参、只回显实际新发条数
+      const cong = res.congrats ?? 0;
+      toast(`已通过${res.done ?? counts.exempt}个录像${cong > 0 ? `，祝贺评论${cong}条` : ""}`, "success", cong > 0 ? 3600 : 2400);
       // 本地先收敛（免核定清零，剩手审则按钮只剩玫瑰红），router.refresh 用
       // 服务端权威数校正（部分失败时免核定不清零会自动回显）
       setCounts((c) => ({ ...c, exempt: 0 }));

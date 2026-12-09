@@ -12,6 +12,7 @@ import { LEVEL_NAMES, NEWS_TYPE, ORDER_NAMES, TITLES, TITLE_CLASSES, TITLE_CLASS
 import { score3bvs, scoreTime, TIME_YEAR, isRecent } from "@/lib/format";
 import { RelTime } from "./RelTime";
 import type { NewsItem } from "@/lib/queries";
+import { subMilestone } from "@/lib/sub-milestone";
 import { AvatarCell, TitleBadge } from "./Cells";
 import { DeltaArrow } from "./RankingRows";
 import { fmtTourScore } from "@/lib/tour-metric";
@@ -25,20 +26,6 @@ function formatScore(order: string, value: number): string {
 function formatDelta(order: string, oldScore: number, newScore: number): string {
   const dv = Math.abs(newScore - oldScore);
   return (dv / 1000).toFixed(3);
-}
-
-/** 高级时间破纪录突破整数大关（SUB30~SUB100，2026-10-16 张老师定；2026-10-25 张老师定 SUB60 以下改 5s 一档）：
-    60~100 每 10s 一档、55~30 每 5s 一档，取本条已跨过的大关中最深一档（一次跨多档时显示与成绩一致的最深档）。
-    只认高级时间纪录（军衔口径只看高级时间）；首创行旧成绩为 0，天然不出标签 */
-function subMilestone(od: string | undefined, lv: string | undefined, oldMs: number, newMs: number): number | null {
-  if (od !== "time" || lv !== "exp") return null;
-  const oldSec = oldMs / 1000;
-  const newSec = newMs / 1000;
-  for (let g = 30; g <= 100; g += 5) {
-    if (g > 60 && g % 10 !== 0) continue; // 60 以上只留 10s 档（60/70/80/90/100）
-    if (oldSec >= g && newSec < g) return g; // 升序遍历，首个命中即最深跨档
-  }
-  return null;
 }
 
 /** SUB 大关标签颜色 = 该秒数对应军衔档的文字色（SUB40→元帅金、SUB50→少将亮橙、SUB60→少校暗橙…）。

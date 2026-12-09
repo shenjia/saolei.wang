@@ -245,6 +245,9 @@ export function AdminReviewList({
   const [banConfirm, setBanConfirm] = useState<"page" | "all" | null>(null);
   /** 批量屏蔽 → 低信任分流勾选（2026-10-28 张老师需求；2026-10-29 起默认不勾；单条屏蔽走 confirmDialogChecked） */
   const [banLowTrust, setBanLowTrust] = useState(false);
+  /** 批量通过 → SUB 大关祝贺评论勾选（2026-12-09 张老师需求；默认勾）。勾选后本次批量通过
+   *  跨过高级时间 SUB 整数大关的录像，由执行审核的管理员身份自动评论「恭喜SUBXX」 */
+  const [congratsOn, setCongratsOn] = useState(true);
   /** 全屏回放播放器（2026-10-19 张老师需求：点时间列弹层看录像） */
   const [playTarget, setPlayTarget] = useState<AdminPlayerTarget | null>(null);
 
@@ -368,6 +371,8 @@ export function AdminReviewList({
       pool: all ? "exempt" : undefined,
       status: nextStatus,
       ...(nextStatus === VIDEO_STATUS.BANNED && lowTrust !== undefined ? { lowTrust } : {}),
+      // 祝贺评论开关只对「通过」有意义（服务端屏蔽路径本就不触发）
+      ...(nextStatus === VIDEO_STATUS.REVIEWED ? { congrats: congratsOn } : {}),
     });
     setBusy(false);
     toast(res.ok ? res.message ?? "批量完成" : res.error ?? "批量失败", res.ok ? "success" : "error");
@@ -417,6 +422,19 @@ export function AdminReviewList({
           <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: "#939387" }}>
             <input type="checkbox" checked={allOn} onChange={toggleAll} style={{ width: 14, height: 14 }} />
             {pool === "exempt" ? "全选全部免核定（跨页）" : "全选本页免核定"}
+          </label>
+          <label
+            style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: "#939387", cursor: "pointer" }}
+            title="批量通过时，对跨过高级时间 SUB 整数大关（动态显示 SUBXX 标签）的录像，由你本人自动评论「恭喜SUBXX」"
+          >
+            <input
+              type="checkbox"
+              checked={congratsOn}
+              onChange={(e) => setCongratsOn(e.target.checked)}
+              disabled={busy}
+              style={{ width: 14, height: 14 }}
+            />
+            SUB 大关录像发祝贺评论
           </label>
           <span className="label">
             已选 {selectedCount} 条{allMode ? "（全部免核定，含未翻页）" : pool === "exempt" ? ` / 共 ${exemptCount} 条` : ""}

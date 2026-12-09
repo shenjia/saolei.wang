@@ -20,6 +20,7 @@ import { AVATAR_REVIEW_STATUS, isDefaultAvatar } from "@/lib/avatar";
 import { generateAvatarSizes } from "@/lib/small-avatar-gen";
 import { publishNews } from "@/lib/news";
 import { reviewVideo, syncRecordNewsChain } from "@/lib/review";
+import { commentSubCongratsBatch } from "@/lib/congrats-comment";
 import { banUntilFromKey, unbanUser } from "@/lib/ban";
 import { broadcast, sendSystemMessage, retractReplyNotice, retractPostNotices, retractVideoCommentNotice, MESSAGE_CONTENT_LIMIT } from "@/lib/message";
 import { notifyUserUnread } from "@/lib/message-bus";
@@ -153,7 +154,9 @@ import type { AdminLevel } from "./guard";
 
 // logDetail：落 admin_log 的说明与回显 message 不同时给（如签发 key / 重置密码——
 // 日志页管理员（role≥10）可见，明文凭据只能出现在签发/操作人的响应里，不进日志）
-export type OpResult = { ok: true; message: string; logDetail?: string; done?: number } | { ok: false; error: string };
+export type OpResult =
+  | { ok: true; message: string; logDetail?: string; done?: number; congrats?: number }
+  | { ok: false; error: string };
 
 /** 每个 op 的最低权限要求 */
 export const OP_LEVELS: Record<string, AdminLevel> = {
@@ -1240,6 +1243,13 @@ async function dispatch(
         }
       }
       if (!done) return { ok: false, error: errors[0] ?? "全部失败" };
+      // SUB 大关祝贺评论（2026-12-09 张老师需求）：批量**通过**全部审完后，对跨过 SUB 整数大关的
+      // 录像以执行审核的管理员身份评论「恭喜SUBXX」。缺省开启（需求原话「默认」）——前端不传
+      // congrats 即生效，传 congrats=false 关闭；屏蔽路径不触发。失败不影响审核结果。
+      let congrats = 0;
+      if (status === VIDEO_STATUS.REVIEWED && !("congrats" in p && !toBool(p.congrats))) {
+        congrats = (await commentSubCongratsBatch(targetIds, actor.uid)).posted;
+      }
       // 屏蔽分流的写回（语义同单条）：勾选＝屏蔽史自然入组（零写入）；未勾选＝非成员写豁免
       let trustNote = "";
       if (lowTrustParam !== null && preByUser) {
@@ -1263,7 +1273,9 @@ async function dispatch(
         ok: true,
         // 实际成功条数（2026-11-09 首页一键过用：部分失败时气泡不虚报）
         done,
-        message: `批量${statusName(status)} ${done}/${targetIds.length} 条${errors.length ? `（${errors.length} 条失败）` : ""}${trustNote}`,
+        // 实际新发的 SUB 祝贺评论条数（前端气泡用；0＝本批无跨大关录像）
+        congrats,
+        message: `批量${statusName(status)} ${done}/${targetIds.length} 条${errors.length ? `（${errors.length} 条失败）` : ""}${congrats > 0 ? `，祝贺评论 ${congrats} 条` : ""}${trustNote}`,
       };
     }
 

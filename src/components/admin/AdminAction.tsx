@@ -20,6 +20,8 @@ export interface OpResponse {
   message?: string;
   /** 批量类操作的实际成功条数（2026-11-09 首页一键过气泡用） */
   done?: number;
+  /** 批量通过时新发的 SUB 大关祝贺评论条数（2026-12-09） */
+  congrats?: number;
   error?: string;
 }
 
