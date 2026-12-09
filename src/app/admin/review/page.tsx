@@ -10,6 +10,8 @@ import { AdminReviewList } from "@/components/admin/AdminReviewList";
 import { AdminCard, Kpi } from "@/components/admin/Widgets";
 import { BarList } from "@/components/admin/Charts";
 import { timeOpposite } from "@/lib/format";
+import { getSession } from "@/lib/auth";
+import { canPostSubCongrats } from "@/lib/congrats-comment";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "录像审核 | 管理后台" };
@@ -52,6 +54,10 @@ export default async function AdminReviewPage({ searchParams }: { searchParams: 
     getAuditorWorkload(10, 7),
   ]);
   const auditors = await usersByIds([...new Set([...workload, ...workload7].map((w) => w.user))]);
+  // SUB 祝贺评论资格（2026-12-10 张老师定：仅站长 uid=1 生效）——传布尔而非裸 uid，
+  // 判定口径只在 lib/congrats-comment.ts 的 canPostSubCongrats 一处
+  const session = await getSession();
+  const canCongrats = canPostSubCongrats(session?.uid);
 
   const pendingDays = ov.oldestPendingDays;
 
@@ -121,6 +127,7 @@ export default async function AdminReviewPage({ searchParams }: { searchParams: 
           poolCounts={status === VIDEO_STATUS.NORMAL ? poolCounts : { exempt: 0, need: 0 }}
           exemptTotal={pool === "exempt" ? list.total : undefined}
           needTotal={pool === "exempt" ? poolCounts.need : undefined}
+          canCongrats={canCongrats}
         />
 
         {list.total > list.pageSize && (() => {

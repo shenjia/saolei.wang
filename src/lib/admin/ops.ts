@@ -20,7 +20,7 @@ import { AVATAR_REVIEW_STATUS, isDefaultAvatar } from "@/lib/avatar";
 import { generateAvatarSizes } from "@/lib/small-avatar-gen";
 import { publishNews } from "@/lib/news";
 import { reviewVideo, syncRecordNewsChain } from "@/lib/review";
-import { commentSubCongratsBatch } from "@/lib/congrats-comment";
+import { canPostSubCongrats, commentSubCongratsBatch } from "@/lib/congrats-comment";
 import { banUntilFromKey, unbanUser } from "@/lib/ban";
 import { broadcast, sendSystemMessage, retractReplyNotice, retractPostNotices, retractVideoCommentNotice, MESSAGE_CONTENT_LIMIT } from "@/lib/message";
 import { notifyUserUnread } from "@/lib/message-bus";
@@ -1322,8 +1322,14 @@ async function dispatch(
       // SUB 大关祝贺评论（2026-12-09 张老师需求）：批量**通过**全部审完后，对跨过 SUB 整数大关的
       // 录像以执行审核的管理员身份评论「恭喜SUBXX」。缺省开启（需求原话「默认」）——前端不传
       // congrats 即生效，传 congrats=false 关闭；屏蔽路径不触发。失败不影响审核结果。
+      // 仅站长（uid=1）生效（2026-12-10 张老师定）：这是**服务端真闸**——别的管理员即使请求体
+      // 带 congrats=true 也不发（后台对其不显示勾选框，但前端显隐不是安全边界，以这里为准）。
       let congrats = 0;
-      if (status === VIDEO_STATUS.REVIEWED && !("congrats" in p && !toBool(p.congrats))) {
+      if (
+        status === VIDEO_STATUS.REVIEWED &&
+        canPostSubCongrats(actor.uid) &&
+        !("congrats" in p && !toBool(p.congrats))
+      ) {
         congrats = (await commentSubCongratsBatch(targetIds, actor.uid)).posted;
       }
       // 屏蔽分流的写回（语义同单条）：勾选＝屏蔽史自然入组（零写入）；未勾选＝非成员写豁免

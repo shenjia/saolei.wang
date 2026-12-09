@@ -10,6 +10,9 @@
 //   （连评论行都不建——与 addComment「自评入库但不发动态」不同，系统代发的「自己恭喜自己」没有价值）。
 // · 防重：该管理员在该录像下已有同文案评论则不再发（重审翻案 / 脚本重跑不重复刷屏）。
 // · 失败隔离：逐盘独立事务 + try/catch，评论失败不影响已提交的审核结果，只计失败数。
+// · **仅站长（uid=1）生效（2026-12-10 张老师定）**：批量通过是 manager 级操作，任何管理员都能做；
+//   祝贺评论只由 uid=1 的那一批发出，别的管理员批量通过照常审核、但不评论。口径收在
+//   SUB_CONGRATS_UID / canPostSubCongrats 一处——服务端（ops.ts）与后台勾选框的显隐都问它。
 
 import { prisma } from "./db";
 import { COMMENT_STATUS, LEVEL_NAMES, NEWS_TYPE } from "./config";
@@ -20,6 +23,15 @@ import { userTitleSnapshot } from "./queries";
 
 /** 文案前缀（防重识别用）：「恭喜SUB40」 */
 const SUB_CONGRATS_PREFIX = "恭喜SUB";
+
+/* 站长 uid：SUB 祝贺评论的唯一发起者（2026-12-10 张老师定）。
+   ⚠️ 这是站长的固定账号 id，不是角色——勿改成按 role 判定（超级管理员不止一人时口径会漂）。 */
+export const SUB_CONGRATS_UID = 1;
+
+/** 该管理员批量通过时是否发 SUB 祝贺评论（仅站长 uid=1）。服务端与后台 UI 共用这一处口径。 */
+export function canPostSubCongrats(uid: number | undefined | null): boolean {
+  return uid === SUB_CONGRATS_UID;
+}
 
 /** 祝贺文案（与动态标签「SUB {档位}」同口径）：恭喜SUB40 */
 export function subCongratsText(gateSec: number): string {
