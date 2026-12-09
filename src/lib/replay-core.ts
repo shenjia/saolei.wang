@@ -477,7 +477,8 @@ export interface StatsRowSource {
   /** DOMS 精确最少点击数（2026-12-02 替换 ZiNi 估计：数据面板 Ops 行上方）——
    *  已知全部雷位时拆完本盘所需的最少点击数（左键/右键/chord 各计 1，
    *  qqwref/doms 前沿 DP 精确解，服务端求解落库 video_info.min_clicks）。
-   *  录像页由库值透传、练习结算由 /api/doms 现算；缺省/无效（≤0）显示 "*" */
+   *  录像页由库值透传；缺省/无效（≤0）显示 "*"。练习页不传且剔除本行
+   *  （2026-12-08 张老师定：练习结算不现算 DOMS，原 /api/doms 端点已下线） */
   minClicks?: number;
 }
 
