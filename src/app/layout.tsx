@@ -296,7 +296,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               <Link prefetch={false} href="/team">管理团队</Link> ·{" "}
               <Link prefetch={false} href="/page/donate">提供赞助</Link> ·{" "}
               <Link prefetch={false} href="/page/api">开放API</Link> ·{" "}
-              <a href="http://www.miibeian.gov.cn" target="_blank" rel="noopener noreferrer">
+              <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">
                 陕ICP备19026089号-1
               </a>
             </p>
