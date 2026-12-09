@@ -32,6 +32,24 @@ export const config = {
     // 全站 RSC 入口；普通 HTML、静态文件与 API 不因这两条额外进入 proxy。
     { source: "/:path*", has: [{ type: "header", key: "rsc" }] },
     { source: "/:path*", has: [{ type: "query", key: "_rsc" }] },
+    // 翻页 API 匿名闸（2026-12-09 张老师定「非登录态所有翻页都过 JS 挑战」）：
+    // 全部「加载更多/翻页条」JSON 端点（*more 后缀全集）进 proxy 参与闸判定——
+    // 12-08 巡检实证：匿名爬虫（111.205.233.73，无登录记录/无通行证）单日深翻页
+    // 5,980 次（page 最深 5900）打穿 /api/video/more 贡献近半慢查询——原 matcher
+    // 负向前瞻对 /api/ 整体豁免，分页 API 是匿名遍历的无闸后门。
+    // 显式路径列表（不用 /api/:path*/more 通配）：11 条端点一眼可审，
+    // 且不误伤未来新增的非翻页 API。闸逻辑见 proxy() 顶部 MORE_API_PATHS。
+    "/api/video/more",
+    "/api/news/more",
+    "/api/bbs/more",
+    "/api/bbs/reply/more",
+    "/api/comment/more",
+    "/api/titles/more",
+    "/api/ranking/more",
+    "/api/ranking/stnb/more",
+    "/api/ranking/bv/more",
+    "/api/grow/more",
+    "/api/active/more",
     "/video",
     "/((?:.*\\.[aA][sS][pP]))",
     "/((?:.*\\.[aA][sS][aA]))",
@@ -150,9 +168,41 @@ function withPage(base: string, page: number | undefined, extra?: Record<string,
   return s ? `${base}?${s}` : base;
 }
 
+/** 翻页 API 端点全集（与 config.matcher 显式列表一一对应；Set O(1) 查询） */
+const MORE_API_PATHS = new Set([
+  "/api/video/more",
+  "/api/news/more",
+  "/api/bbs/more",
+  "/api/bbs/reply/more",
+  "/api/comment/more",
+  "/api/titles/more",
+  "/api/ranking/more",
+  "/api/ranking/stnb/more",
+  "/api/ranking/bv/more",
+  "/api/grow/more",
+  "/api/active/more",
+]);
+
 export async function proxy(req: NextRequest) {
   const url = req.nextUrl;
   const isRsc = req.headers.get("rsc") === "1" || url.searchParams.has("_rsc");
+  // ---------- 翻页 API 匿名闸（2026-12-09 张老师定「非登录态所有翻页都过 JS 挑战」） ----------
+  // 站内真人翻页不受影响：首页/文档闸过关发的 2h 通行证（saolei_rsc_pass）与登录态
+  // cookie 都能过 canUseRsc；SEO 豁免 UA 也在 canUseRsc 内（榜单被搜索引擎引用的
+  // 场景走页面 RSC/文档而非 JSON 端点，此处豁免无副作用）。
+  // 未过闸返回 403 + x-saolei-challenge: minesweeper——BotChallengeGate 的 fetch 包装
+  // （窗口期内核验通过后自动重放原请求）只拦 RSC 形态，API 响应原样穿透到调用方；
+  // 站内组件 fetch 已挂 gate 包装（窗口打开时 promise 挂起，过关后原样重放），无感续翻。
+  // 直接 curl 的爬虫拿到 403 JSON，遍历成本从「每页一次慢查询」变为「零查询」。
+  if (MORE_API_PATHS.has(url.pathname)) {
+    if (!canUseRsc(req)) {
+      return NextResponse.json(
+        { error: "minesweeper challenge required" },
+        { status: 403, headers: { "x-saolei-challenge": "minesweeper", "Cache-Control": "no-store" } },
+      );
+    }
+    return NextResponse.next();
+  }
   if (isRsc) {
     const path = url.pathname;
     // API、WS、静态资源有自己鉴权/缓存口径，不能套页面 RSC 通行证。

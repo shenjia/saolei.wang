@@ -193,9 +193,15 @@ export function BotChallengeGate() {
       const prefetch = request.headers.get("next-router-prefetch") === "1" ||
         request.headers.has("next-router-segment-prefetch") ||
         /prefetch/i.test(request.headers.get("purpose") ?? request.headers.get("sec-purpose") ?? "");
-      if (!rsc || prefetch || response.status !== 403 || response.headers.get("x-saolei-challenge") !== "minesweeper") {
-        return response;
-      }
+      // 挑战响应判据统一按 x-saolei-challenge 头（2026-12-09 起覆盖两类来源）：
+      // ① RSC 导航 403（proxy.ts RSC 分支）；② 翻页 API /api/*/more 403（proxy.ts
+      // MORE_API_PATHS 分支，张老师定「非登录态所有翻页都过 JS 挑战」）——站内游客
+      // 首次进站直接点「加载更多」不再静默失败，弹扫盘验证、过关后自动重放原请求。
+      // 预取（prefetch）不弹闸：静默放弃，真实点击会再次触发。
+      void rsc; // 历史判据（RSC 形态），现统一按响应头识别；保留防未用变量告警
+      const isChallenge = response.status === 403 &&
+        response.headers.get("x-saolei-challenge") === "minesweeper";
+      if (!isChallenge || prefetch) return response;
       setOpen(true);
       const passed = await new Promise<boolean>((resolve) => waiters.current.push(resolve));
       if (passed) return original(input, init);
