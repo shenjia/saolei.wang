@@ -92,7 +92,10 @@ export const config = {
     // 「扫雷验证」自相矛盾——文档 307 与 RSC 403 弹窗闸一并豁免，子路径同步覆盖。
     // 2026-12-10 摘除 account：账户页也要响应 ?lang=/语言 cookie（i18n），改在 proxy 内
     // 对 /account 显式豁免两处闸（RSC 403 与文档 307），语言传播照常执行。
-    "/((?!api/|ws/|_next/|videos/|uploads/|images/|icons/|styles/|scripts/|models/|download/|play/|software/|bot/challenge|page/api|page/download|online|active|favicon\\.ico|icon\\.svg|apple-icon\\.png|openms-logo\\.svg|robots\\.txt|sitemap).*)",
+    // 2026-12-11 摘除 online（张老师报「/online?lang=en 不响应」）：同 account 的教训——
+    // 负向前瞻把 /online 文档请求整个挡在 proxy 外，?lang= 与 saolei_lang cookie 都没人
+    // 翻译成语言头；改在 proxy 内对 /online 显式豁免两处闸、语言传播照常执行。
+    "/((?!api/|ws/|_next/|videos/|uploads/|images/|icons/|styles/|scripts/|models/|download/|play/|software/|bot/challenge|page/api|page/download|active|favicon\\.ico|icon\\.svg|apple-icon\\.png|openms-logo\\.svg|robots\\.txt|sitemap).*)",
   ],
 };
 
@@ -269,10 +272,15 @@ export async function proxy(req: NextRequest) {
     // /page/api 开放 API 说明页已过闸豁免（见 matcher 注释），RSC 导航同步放行。
     // /page/download 软件下载页同批豁免（2026-11-09），切页导航同步放行。
     // /online 练习页豁免（2026-11-18 张老师定）：扫雷站的练习页不该弹扫雷验证
-    // （RSC 403 即 JS 弹窗闸）——游客软导航直达即玩，与 matcher 豁免配套。
-    // /account 账户页豁免（2026-12-10）：matcher 摘除 account 后在此显式豁免
-    // ——游客点登录/注册不能先被 RSC 弹窗闸拦，语言传播照常执行（见 withDevLang）。
-    if (path.startsWith("/api/") || path.startsWith("/ws/") || path.startsWith("/_next/") || path.startsWith("/videos/") || path.startsWith("/page/api") || path.startsWith("/page/download") || path === "/online" || path.startsWith("/online/") || path === "/account" || path.startsWith("/account/")) {
+    // （RSC 403 即 JS 弹窗闸）——游客软导航直达即玩。2026-12-11 修（张老师报
+    // 「/online?lang=en 不响应」）：原走裸 next() 连 withDevLang 都没执行，
+    // ?lang=/cookie 在练习页失效；改经 withDevLang 放行，语言传播照常执行。
+    // /account 账户页豁免（2026-12-10）同批改经 withDevLang（原裸 next() 与注释
+    // 「语言传播照常执行」不符，软导航进账户页同样会丢语言——顺手对齐）。
+    if (path === "/online" || path.startsWith("/online/") || path === "/account" || path.startsWith("/account/")) {
+      return withDevLang(req, NextResponse.next());
+    }
+    if (path.startsWith("/api/") || path.startsWith("/ws/") || path.startsWith("/_next/") || path.startsWith("/videos/") || path.startsWith("/page/api") || path.startsWith("/page/download")) {
       return NextResponse.next();
     }
     if (!canUseRsc(req)) {
@@ -315,6 +323,11 @@ export async function proxy(req: NextRequest) {
     return movedTo(req, "/page/download");
   }
   if (!isLegacyUrl) {
+    // /online 练习页豁免文档闸（2026-11-18 原靠 matcher 负向前瞻豁免；2026-12-11 摘除
+    // online 后在此显式豁免）：练习页对游客 307 扫雷验证自相矛盾，语言传播照常执行。
+    if (url.pathname === "/online" || url.pathname.startsWith("/online/")) {
+      return withDevLang(req, NextResponse.next());
+    }
     // /account 账户页豁免文档闸（2026-12-10）：matcher 摘除 account 后在此显式豁免——
     // 游客访问登录/注册页被 307 到扫雷验证自相矛盾（原靠 matcher 负向前瞻豁免）；
     // 豁免后直接放行，语言传播（withDevLang）照常执行。
