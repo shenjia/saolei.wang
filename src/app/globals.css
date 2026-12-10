@@ -21114,6 +21114,11 @@ html.op-fakefs .owb {
   width: 100%; /* 容器是 flex 列 + align-items:center，名单要撑满整行 */
   box-sizing: border-box;
 }
+/* 英文站每行 4 个（2026-12-10 张老师定「必要时一行5改4」）：英文名比中文长，
+   5 个一列太挤；中文站保持 5 不变。窄屏断点（下方 media query）按宽度照常递减 */
+html[lang="en"] .owb_list {
+  --owb-per-row: 4;
+}
 .owb_item {
   display: flex;
   flex-direction: column;

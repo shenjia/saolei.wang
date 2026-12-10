@@ -20,7 +20,7 @@
 //   消失，只能手动点击。ended 态下玩家新完一局＝按钮再亮再计时。
 //   2026-12-01 扩：鼠标在结算面板区域内移动（不止按钮）即停倒计时，本轮
 //   只能手动进下一局；「下一局」态按钮文案前加 [空格] 键帽，按空格＝点下一局。
-//   主按钮下一行新增「试玩本局」（S）/「下载录像」（D）：试玩＝本页弹层原地
+//   主按钮下一行新增「试玩本局」（T）/「下载录像」（D）：试玩＝本页弹层原地
 //   试玩（录像页全屏层同款试玩引擎 runPlayGame，盘面锁死不录不传；Safari 下
 //   跳页导入链路异常已废弃）；下载＝直接保存本局 rep 原始 EVF 文件。
 // · 播完定格终局（14:23/14:24 张老师定）：踩雷局保留已标旗+炸雷 bmb、
@@ -1857,8 +1857,9 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   const waitingStart = onDuty && !newGameOn;
   const nextLabel = canNext ? t("下一局") : waitingStart ? t("等待玩家开始") : onDuty ? t("对局中") : t("未开始下一局");
 
-  /* 结算面板快捷键（2026-12-01 张老师需求）：空格＝下一局（仅按钮为「下一局」
-     可点态；其他文案态不响应）；S＝试玩本局；D＝下载录像（面板可见时生效）。
+  /* 结算面板快捷键（2026-12-01 张老师需求；2026-12-10 试玩改 T 键）：空格＝下一局
+     （仅按钮为「下一局」可点态；其他文案态不响应）；T＝试玩本局；D＝下载录像
+     （面板可见时生效）。
      输入控件聚焦不劫持；焦点在按钮上时空格＝浏览器原生点击，不再叠加一次。
      ⚠️ 本 effect 必须在 showEnd/canNext 声明之后（依赖数组渲染期即求值），
      又必须在 stopped 早退 return 之前（hooks 顺序稳定） */
@@ -1866,8 +1867,8 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     if (!(showEnd && stats)) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return;
-      /* 试玩弹层开着＝接管键盘：Esc 关层，其余快捷键（空格/S/D）不响应——
-         防空格把底层旁观流切到下一局、S 重复开层 */
+      /* 试玩弹层开着＝接管键盘：Esc 关层，其余快捷键（空格/T/D）不响应——
+         防空格把底层旁观流切到下一局、T 重复开层 */
       if (tryPlay) {
         if (e.code === "Escape") closeTryPlay();
         return;
@@ -1879,7 +1880,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         if (document.activeElement instanceof HTMLButtonElement) return;
         e.preventDefault();
         onNextClick();
-      } else if (e.code === "KeyS") {
+      } else if (e.code === "KeyT") {
         e.preventDefault();
         void onTryPlay();
       } else if (e.code === "KeyD") {
@@ -2234,14 +2235,14 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
                   {onDuty && <span className="grb_spin" aria-hidden="true" />}
                 </span>
               </button>
-              {/* 试玩本局（S）/ 下载录像（D）按钮行（2026-12-01 张老师需求）：
+              {/* 试玩本局（T）/ 下载录像（D）按钮行（2026-12-01 张老师需求）：
                   主按钮下方一行两颗，复用练习页 .gr_btns 2 列 grid + .grb + 键帽
                   样式（键帽走既有 container query 宽度自适应）。试玩＝本页弹层
                   原地试玩（runPlayGame 引擎，见弹层 JSX 处注释）；下载＝保存
                   本局 rep 原始 EVF 文件 */}
               {lastGame && (
                 <div className="gr_btns">
-                  <button type="button" className="grb" onClick={() => void onTryPlay()}>{t("试玩本局")}<kbd>S</kbd></button>
+                  <button type="button" className="grb" onClick={() => void onTryPlay()}>{t("试玩本局")}<kbd>T</kbd></button>
                   <button type="button" className="grb" onClick={() => void onDownloadRep()}>{t("下载录像")}<kbd>D</kbd></button>
                 </div>
               )}

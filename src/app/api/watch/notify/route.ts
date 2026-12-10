@@ -28,6 +28,12 @@ export const dynamic = "force-dynamic";
 interface NotifyStreamer {
   uid: number;
   name: string;
+  /** 显示名（2026-12-10 英文站）：en＝英文名（空回落中文）；zh＝中文名。与
+   *  /api/watch/online 同口径——name 字段保持中文原名，显示一律取本字段 */
+  dispName: string;
+  /** 军衔缩写（2026-12-10 英文站）：en＝PV1/MAJ…；zh 为 null（客户端显示 title 原名）。
+   *  title 字段保持中文军衔名不变 */
+  abbr: string | null;
   sex: number;
   title: string;
   titleColor: string;
@@ -85,6 +91,8 @@ export async function GET(req: Request) {
     out.push({
       uid,
       name: u.chineseName,
+      dispName: playerDisplayName(locale, u),
+      abbr: rankAbbr(locale, t.name),
       sex: u.sex,
       title: t.name,
       titleColor: t.color ?? TITLE_COLORS[t.name] ?? "#939387",

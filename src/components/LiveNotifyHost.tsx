@@ -176,7 +176,8 @@ function LiveNotifyCard({
         <span className="live_notify_name">{s.dispName ?? s.name}</span>
         <span className={`gender ${s.sex ? "male" : "female"}`} aria-label={s.sex ? t("男") : t("女")} />
         <span className="live_notify_rank">
-          <RankBadge title={s.title} />
+          {/* 军衔图标只中文站显示（2026-12-10 张老师定：英文站隐藏图标、只留缩写文字） */}
+          {!isEn && <RankBadge title={s.title} />}
           <span className="live_notify_rank_name" style={{ color: s.titleColor }}>{s.abbr ?? s.title}</span>
         </span>
         {/* 级别名随语言：英文站缩写（与练习页 LV_LABEL 同口径）；中文站 LEVEL_NAMES 逐字节不变 */}
