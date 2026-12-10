@@ -6064,7 +6064,8 @@ body.en #daily_star .ranks .rank_line em {
    十一轮：连续标点（！！…）不换行会撑破容器——anywhere 断行（比 break-all
    更好：优先正常断字，长串无空格内容（连续感叹号/英文串）才强制断） */
 #daily_star .star_speech {
-  margin-top: 8px;
+  margin: 8px 0 0; /* 下边距归零（2026-12-11 张老师反馈：有感言时盒子底部空隙偏大）——
+     p 默认 margin-bottom 7.8px 叠加盒子 30px 底 padding，比顶部多出一条；归零后上下对称 */
   font-size: 13px;
   line-height: 20px;
   color: #b1b1a4;
