@@ -42,6 +42,13 @@ function subGateColor(gateSec: number): string {
   return TITLE_CLASS_COLORS[TITLE_CLASSES[title] ?? ""] ?? "#b1b1a4";
 }
 
+/** 英文序数词后缀（首页同人合并气泡用）：1st / 2nd / 3rd / 4th …，11~13 恒 th */
+function ordinalEn(n: number): string {
+  const r10 = n % 100;
+  if (r10 >= 11 && r10 <= 13) return `${n}th`;
+  return `${n}${(["th", "st", "nd", "rd"] as const)[n % 10] ?? "th"}`;
+}
+
 export function NewsCellView({ news, title, classic }: { news: NewsItem; title: string; classic?: { name: string; color: string } | null }) {
                                                                                                                                              const tr = useTR();
   const locale = useLocale();
@@ -208,6 +215,18 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
               <Link href={`/video/${news.reference}`} target="_blank" prefetch={false} className="score record_score">
                 {formatScore(d.od ?? "time", d.cr!)}
               </Link>
+            )}
+            {/* 首页同人合并徽标（2026-12-11 张老师定）：同一玩家同级别 24 小时内多次破纪录，
+                首页只留最新一条、行尾绿色「xN」；hover 上方出标准带三角气泡「24小时内第N次」。
+                放在 record_extra 之外——窄屏自适应隐藏提升值时徽标保留。
+                recordTimes24h 仅首页口径带出（个人主页/关注流不合并，恒 0 不渲染） */}
+            {news.recordTimes24h > 1 && (
+              <span className="record_xn" aria-label={tr("24小时内第{n}次", { n: locale === "en" ? ordinalEn(news.recordTimes24h) : news.recordTimes24h })}>
+                x{news.recordTimes24h}
+                <span className="xn_tip" aria-hidden="true">
+                  {tr("24小时内第{n}次", { n: locale === "en" ? ordinalEn(news.recordTimes24h) : news.recordTimes24h })}
+                </span>
+              </span>
             )}
           </>
         )}

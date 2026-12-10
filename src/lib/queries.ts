@@ -113,6 +113,11 @@ export interface NewsItem {
     metric: TourMetricKey;
     desc: boolean;
   } | null;
+  /** 首页同人合并（2026-12-11 张老师定）：同一玩家同级别 24 小时内第 N 次破纪录（含本条；
+   *  仅首页口径的破纪录动态带出，其余恒 0）。N≥2 时行尾显示绿色「xN」+ hover 气泡
+   *  「24小时内第N次」；被合并掉的更早各条不进首页行集（newsHomeExtraSql）；未过 3BV/s 全站前 500 名闸的
+   *  3BV/s 纪录行同样不进首页 */
+  recordTimes24h: number;
 }
 
 export interface RankingUser extends UserBrief {
@@ -296,7 +301,8 @@ const fetchHomeNewsCached = unstable_cache(
   async (salt: string, limit: number) => getNews({ limit, home: true }),
   // v3：2026-11-22 home 口径排除完赛纯保底动态（floorOnly 标记，张老师定）——
   // 改 home 口径必须升版本换键，否则旧缓存条目（含纯保底行）最长 5 分钟不更新
-  ["home-news-live-v3"],
+  // v4：2026-12-11 首页同人合并（被合并行出流 + recordTimes24h 新字段）
+  ["home-news-live-v4"],
   { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
 );
 
@@ -358,11 +364,15 @@ const NEWS_LEVEL_TYPES: number[] = [
  * od=time 行 cr 恒等于本盘 real_time，rt 缺席的孤儿动态（脏数据）按快照评定，微差可接受。
  */
 const NEWS_RECORD_TYPE_SQL = `${NEWS_TYPE.PERSON_RECORD},${NEWS_TYPE.AREA_RECORD},${NEWS_TYPE.NATION_RECORD}`;
-const NEWS_PROMOTED_EXP_SQL =
-  `CASE WHEN n.type IN (${NEWS_RECORD_TYPE_SQL}) ` +
-  `AND (n.details_data LIKE '%"lv":"exp"%' OR n.details_data LIKE '%"lv": "exp"%') ` +
-  `THEN COALESCE(LEAST(NULLIF(n.exp_time, 0), NULLIF(vi.real_time, 0)), NULLIF(n.exp_time, 0), NULLIF(vi.real_time, 0), 0) ` +
-  `ELSE n.exp_time END`;
+/** 别名参数化（2026-12-11 首页同人合并）：相关子查询里合并同伴要以 n2/vi2 评同一套档 */
+function newsPromotedExpSql(n = "n", vi = "vi"): string {
+  return (
+    `CASE WHEN ${n}.type IN (${NEWS_RECORD_TYPE_SQL}) ` +
+    `AND (${n}.details_data LIKE '%"lv":"exp"%' OR ${n}.details_data LIKE '%"lv": "exp"%') ` +
+    `THEN COALESCE(LEAST(NULLIF(${n}.exp_time, 0), NULLIF(${vi}.real_time, 0)), NULLIF(${n}.exp_time, 0), NULLIF(${vi}.real_time, 0), 0) ` +
+    `ELSE ${n}.exp_time END`
+  );
+}
 
 /**
  * 首页动态阶段筛选 SQL 条件（2026-10-29 张老师定，2026-10-31 改按有效评定时间分档）。
@@ -371,22 +381,173 @@ const NEWS_PROMOTED_EXP_SQL =
  *   神界 ranked=1 且 0<t<60s（雷帝~雷仙）/ 人界=其余。
  * STAR（54）只进「全部」tab，任何档一律排除（原 stageWhereCond 口径随迁）。
  */
-function newsStageSqlCond(stage: FeedStage): string {
-  const t = NEWS_PROMOTED_EXP_SQL;
+function newsStageSqlCond(stage: FeedStage, n = "n", vi = "vi"): string {
+  const t = newsPromotedExpSql(n, vi);
   switch (stage) {
     case "gen":
-      return `n.type <> ${NEWS_TYPE.STAR} AND ${t} > 0 AND ${t} < ${STAGE_EXP.GENERAL_MAX}`;
+      return `${n}.type <> ${NEWS_TYPE.STAR} AND ${t} > 0 AND ${t} < ${STAGE_EXP.GENERAL_MAX}`;
     case "col":
-      return `n.type <> ${NEWS_TYPE.STAR} AND ${t} >= ${STAGE_EXP.GENERAL_MAX} AND ${t} < ${STAGE_EXP.FIELD_MAX}`;
+      return `${n}.type <> ${NEWS_TYPE.STAR} AND ${t} >= ${STAGE_EXP.GENERAL_MAX} AND ${t} < ${STAGE_EXP.FIELD_MAX}`;
     case "sol":
-      return `n.type <> ${NEWS_TYPE.STAR} AND (${t} = 0 OR ${t} >= ${STAGE_EXP.FIELD_MAX})`;
+      return `${n}.type <> ${NEWS_TYPE.STAR} AND (${t} = 0 OR ${t} >= ${STAGE_EXP.FIELD_MAX})`;
     case "god":
-      return `n.type <> ${NEWS_TYPE.STAR} AND n.ranked = 1 AND ${t} > 0 AND ${t} < ${STAGE_EXP.GOD_MAX}`;
+      return `${n}.type <> ${NEWS_TYPE.STAR} AND n.ranked = 1 AND ${t} > 0 AND ${t} < ${STAGE_EXP.GOD_MAX}`;
     case "man":
-      return `n.type <> ${NEWS_TYPE.STAR} AND NOT (n.ranked = 1 AND ${t} > 0 AND ${t} < ${STAGE_EXP.GOD_MAX})`;
+      return `${n}.type <> ${NEWS_TYPE.STAR} AND NOT (n.ranked = 1 AND ${t} > 0 AND ${t} < ${STAGE_EXP.GOD_MAX})`;
     default:
       return "";
   }
+}
+
+// ---------- 首页新闻流新口径（2026-12-11 张老师定）：3BV/s 闸 + 同人合并 ----------
+//
+// 【3BV/s 闸】3BV/s 破纪录动态（details.od=3bvs）只有成绩在该级别 3BV/s 全站排行前 500 名以内
+// （新成绩 ≥ 第 500 名的成绩）才进首页新闻流；时间纪录不受限。阈值口径同评级标准页
+// /page/rating 的阈值来源（scripts/reset-distribution.mjs getDistributionScore：user_scores 该级别
+// 3bvs>0 按降序第 N 名；评级页档位是前 450 / 前 550 名，500 不在档上，故按同人群同算法现取第 500 名）。
+// 动因：上首页的破纪录动态约 46% 是 3BV/s 纪录，其中大量是远在 500 名外的低含金量行。
+//
+// 【同人合并】同一玩家同级别 24 小时内的多条破纪录动态，首页只留最新一条（其余被「合并掉」
+// 不进行集、不计数），最新一条行尾显示绿色「xN」+ hover 气泡「24小时内第N次」（N=窗口内含本条的条数）。
+// 动因：53% 是同人同级别 12 小时内重复破纪录（最多一晚 7 行），把别人的成绩顶出第一页。
+// 合并键＝同玩家 + 同级别（details.lv）——时间纪录与 3BV/s 纪录互并（同为「破纪录」），三个级别各自独立；
+// 「更晚」按动态流排序键 (create_time, id) 判定；合并同伴必须是**当前 tab 下首页可见**的破纪录行
+// （同 home 口径 + 3BV/s 闸 + 阶段档条件），否则阶段档 tab 会出现「两条都不显示」的空洞。
+//
+// 共同口径：
+// · 只对新站时期的动态生效（create_time ≥ NEWS_HOME_RULES_SINCE）：老站同步存量不参与——
+//   存量 13 万行逐行跑相关子查询会让首页总数统计从 0.25s 涨到 1.8s（本地实测），新站段仅两千余行；
+// · 仅首页口径（home）生效：个人主页 / 关注流 / 纪录链重放（syncRecordNewsChain，
+//   「一行一个链点」）分毫不动——**绝不能改写 news 行**，闸与合并在查询层做；
+// · 值一律走 ? 参数（阈值三连按 beg/int/exp 顺序），SQL 文本只拼常量与白名单别名；
+// · 改口径必须同批升 home-news-live / news-count 缓存键版本。
+/** 新口径起始时刻（unix 秒）＝2026-09-24 00:00:00 +08:00 新站起点，之前的动态不参与闸与合并 */
+const NEWS_HOME_RULES_SINCE = 1790179200;
+/** 合并窗口（秒） */
+const NEWS_MERGE_WINDOW = 86400;
+/** 3BV/s 闸名次：新成绩须在该级别 3BV/s 全站排行前 500 名以内 */
+const HOME_BVS_GATE_RANK = 500;
+
+interface HomeBvsGate {
+  /** 各级别 3BV/s 第 500 名的成绩（score 域值＝board_3bv×1e6/real_time，整数） */
+  beg: number;
+  int: number;
+  exp: number;
+}
+
+async function homeBvsGateImpl(): Promise<HomeBvsGate> {
+  const skip = HOME_BVS_GATE_RANK - 1;
+  const [b, i, e] = await Promise.all([
+    prisma.userScores.findFirst({ where: { beg3bvs: { gt: 0 } }, orderBy: { beg3bvs: "desc" }, skip, select: { beg3bvs: true } }),
+    prisma.userScores.findFirst({ where: { int3bvs: { gt: 0 } }, orderBy: { int3bvs: "desc" }, skip, select: { int3bvs: true } }),
+    prisma.userScores.findFirst({ where: { exp3bvs: { gt: 0 } }, orderBy: { exp3bvs: "desc" }, skip, select: { exp3bvs: true } }),
+  ]);
+  // 该级别不足 500 人时取不到行 → 阈值 0（人人过闸）
+  return { beg: b?.beg3bvs ?? 0, int: i?.int3bvs ?? 0, exp: e?.exp3bvs ?? 0 };
+}
+
+/** 5 分钟缓存：排行每天都在变，自动跟随（索引 user_scores_*_3bvs_idx，单查 ~40ms） */
+const fetchHomeBvsGate = unstable_cache(homeBvsGateImpl, ["home-bvs-gate-v1"], {
+  revalidate: REVALIDATE_HOME_CACHE,
+});
+
+async function getHomeBvsGate(): Promise<HomeBvsGate> {
+  return fetchHomeBvsGate();
+}
+
+/** details_data 字段归一取值：取最后一个 "<key>": 之后到首个逗号的片段并去空格——
+ *  老站形态 `"lv": "beg"` 与新站形态 `"lv":"beg"` 归一到同一串（值仍带引号），供两行等值比较 */
+function newsFieldSql(a: string, key: string): string {
+  return `REPLACE(SUBSTRING_INDEX(SUBSTRING_INDEX(${a}.details_data, '"${key}":', -1), ',', 1), ' ', '')`;
+}
+
+/** details.cr（新成绩，score 域整数）。
+ *  ⚠️ 必须先 REPLACE 掉双引号再 CAST：MySQL `CAST('"3500"' AS SIGNED)` 得 0 而非 3500（2026-12-11 实测）——
+ *  老站同步写的字符串形态 `"cr":"3500"`（新站段 09-24～10-20 共 171 行，含中级 6.041）不去引号会被闸一律误杀 */
+function newsCrSql(a: string): string {
+  const raw = `SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING(${a}.details_data, LOCATE('"cr":', ${a}.details_data) + 5), ',', 1), '}', 1)`;
+  return `CAST(REPLACE(${raw}, '"', '') AS SIGNED)`;
+}
+
+/** 3BV/s 闸：本行**通过**闸的条件＝不是 3BV/s 纪录行，或是且新成绩 ≥ 该级别第 500 名成绩。
+ *  带 3 个 ? （阈值 beg / int / exp 顺序，见 gateParams） */
+function newsBvsGateSql(a: string): string {
+  const od = newsFieldSql(a, "od");
+  const lv = newsFieldSql(a, "lv");
+  const cr = newsCrSql(a);
+  return (
+    `NOT (${od} = '"3bvs"' AND NOT ((${lv} = '"beg"' AND ${cr} >= ?) OR (${lv} = '"int"' AND ${cr} >= ?)` +
+    ` OR (${lv} = '"exp"' AND ${cr} >= ?)))`
+  );
+}
+
+function gateParams(g: HomeBvsGate): number[] {
+  return [g.beg, g.int, g.exp];
+}
+
+/** 合并同伴（同玩家同级别的破纪录行，别名 a / 其录像别名 j）在首页可见的 SQL 条件：
+ *  类型 + 首页破纪录闸（exp_time/ranked≠0、首创行 or=0 双形态排除，同 home 口径）+ 3BV/s 闸 + 阶段档。
+ *  返回 sql 与其 ? 参数（调用方按 SQL 文本里的出现顺序拼接参数） */
+function newsMergePeerSql(stage: FeedStage, a: string, j: string, gate: HomeBvsGate): { sql: string; params: number[] } {
+  const marks = NEWS_RECORD_FIRST_MARKS.map((m) => `${a}.details_data NOT LIKE '%${m}%'`).join(" AND ");
+  return {
+    sql:
+      `${a}.type = ${NEWS_TYPE.PERSON_RECORD} AND ${a}.exp_time <> 0 AND ${a}.ranked <> 0 AND ${marks}` +
+      (stage ? ` AND ${newsStageSqlCond(stage, a, j)}` : "") +
+      ` AND ${newsBvsGateSql(a)}`,
+    params: gateParams(gate),
+  };
+}
+
+/** 行内「24 小时内第 N 次」计数的标量子查询（首页 raw 路径 SELECT 列，仅破纪录行计算）：
+ *  窗口 [本条-24h, 本条] 内排序键不晚于本条的同人同级首页可见破纪录行数（含本条）。
+ *  ⚠️ 进 SELECT 列表——它的 ? 参数必须排在 WHERE 参数之前 */
+function newsRecordTimesSql(stage: FeedStage, gate: HomeBvsGate): { sql: string; params: number[] } {
+  const join = stage ? " LEFT JOIN video_info vi3 ON vi3.id = n3.reference" : "";
+  const peer = newsMergePeerSql(stage, "n3", "vi3", gate);
+  return {
+    sql:
+      `CASE WHEN n.type = ${NEWS_TYPE.PERSON_RECORD} AND n.create_time >= ${NEWS_HOME_RULES_SINCE} THEN (` +
+      `SELECT COUNT(*) FROM news n3${join} WHERE n3.user = n.user AND ${peer.sql}` +
+      ` AND n3.create_time >= n.create_time - ${NEWS_MERGE_WINDOW} AND n3.create_time <= n.create_time` +
+      ` AND (n3.create_time < n.create_time OR (n3.create_time = n.create_time AND n3.id <= n.id))` +
+      ` AND ${newsFieldSql("n3", "lv")} = ${newsFieldSql("n", "lv")}) ELSE 0 END`,
+    params: peer.params,
+  };
+}
+
+/** home 口径追加到 WHERE 的两条（2026-12-11）：① 3BV/s 闸（外层行）② 被更晚的同人同级破纪录合并掉。
+ *  两条共用「老站存量豁免」前缀；参数顺序＝①的 3 个阈值 → ②里同伴子查询的 3 个阈值 */
+function newsHomeExtraSql(stage: FeedStage, gate: HomeBvsGate): { conds: string[]; params: number[] } {
+  const join = stage ? " LEFT JOIN video_info vi2 ON vi2.id = n2.reference" : "";
+  const peer = newsMergePeerSql(stage, "n2", "vi2", gate);
+  return {
+    conds: [
+      `(n.type <> ${NEWS_TYPE.PERSON_RECORD} OR n.create_time < ${NEWS_HOME_RULES_SINCE} OR ${newsBvsGateSql("n")})`,
+      `(n.type <> ${NEWS_TYPE.PERSON_RECORD} OR n.create_time < ${NEWS_HOME_RULES_SINCE} OR NOT EXISTS (` +
+        `SELECT 1 FROM news n2${join} WHERE n2.user = n.user AND ${peer.sql}` +
+        ` AND (n2.create_time > n.create_time OR (n2.create_time = n.create_time AND n2.id > n.id))` +
+        ` AND n2.create_time <= n.create_time + ${NEWS_MERGE_WINDOW}` +
+        ` AND ${newsFieldSql("n2", "lv")} = ${newsFieldSql("n", "lv")}))`,
+    ],
+    params: [...gateParams(gate), ...peer.params],
+  };
+}
+
+/** 行 → 「24 小时内第 N 次」：raw 路径行自带 times 列（Prisma 行没有该列，故按可选属性取）；
+ *  页码模式 ids 路径的行由 id 预查映射补；其余 0 */
+function newsRowTimes(r: { id: bigint }, times24h?: Map<number, number>): number {
+  const t = (r as { times?: bigint | null }).times;
+  return t !== undefined && t !== null ? N(t) : (times24h?.get(N(r.id)) ?? 0);
+}
+
+/** 页码模式 id 预查结果 → id→N 映射（仅带 times 列的行入表） */
+function newsTimesMap(rows: { id: bigint; times?: bigint | null }[]): Map<number, number> {
+  return new Map(
+    rows
+      .filter((r) => r.times !== undefined && r.times !== null)
+      .map((r) => [N(r.id), N(r.times as bigint)] as [number, number])
+  );
 }
 
 /** newsFeedSqlParts 的筛选维度（与 getNews/getNewsPage/getNewsCount 的 opts 对齐） */
@@ -408,7 +569,8 @@ interface NewsFeedSqlOpts {
  * `news n LEFT JOIN video_info vi ON vi.id = n.reference`（阶段档要按 rt 求有效评定时间）。
  * home 口径含首创行（or=0 双标记）与 exp_time/ranked=0 排除，同 homeNewsTypeFilter。
  */
-function newsFeedSqlParts(opts: NewsFeedSqlOpts): { conds: string[]; params: unknown[] } {
+/** gate：首页 3BV/s 闸阈值（opts.home 时必传，调用方 await getHomeBvsGate() 取得；非 home 路径不传） */
+function newsFeedSqlParts(opts: NewsFeedSqlOpts, gate?: HomeBvsGate): { conds: string[]; params: unknown[] } {
   const conds: string[] = [];
   const params: unknown[] = [];
   // 类型口径（与 feedTypeFilter 同义：显式 type/types 各自成口径，home 白名单，级别只认成绩类）
@@ -427,6 +589,11 @@ function newsFeedSqlParts(opts: NewsFeedSqlOpts): { conds: string[]; params: unk
         ` AND NOT (n.type = ${NEWS_TYPE.PERSON_RECORD} AND (${marks} OR n.exp_time = 0 OR n.ranked = 0))` +
         ` AND NOT (n.type = ${NEWS_TYPE.TOUR_FINISH} AND (${floorMarks}))`
     );
+    // 3BV/s 闸 + 同人合并（2026-12-11）：它们的 ? 参数紧跟在此，先于 userId / 游标参数
+    if (!gate) throw new Error("newsFeedSqlParts: home 口径必须传 3BV/s 闸阈值");
+    const extra = newsHomeExtraSql(opts.stage ?? "", gate);
+    conds.push(...extra.conds);
+    params.push(...extra.params);
   } else if (opts.level) {
     conds.push(`n.type IN (${NEWS_LEVEL_TYPES.join(",")})`);
   } else {
@@ -451,8 +618,14 @@ function newsFeedSqlParts(opts: NewsFeedSqlOpts): { conds: string[]; params: unk
   return { conds, params };
 }
 
-/** 阶段筛选路径的公共 FROM（vi 别名供 NEWS_PROMOTED_EXP_SQL 使用） */
+/** 阶段筛选路径的公共 FROM（vi 别名供 newsPromotedExpSql 使用） */
 const NEWS_STAGE_FROM = "news n LEFT JOIN video_info vi ON vi.id = n.reference";
+
+/** 动态流 raw 路径的 FROM：阶段档要按关联录像 real_time 求有效评定时间（LEFT JOIN video_info）；
+ *  首页「全部」档（home 且无 stage，2026-12-11 同人合并起也走 raw）不需要 join，裸表免空耗 */
+function newsFeedFrom(stage?: FeedStage): string {
+  return stage ? NEWS_STAGE_FROM : "news n";
+}
 
 /** getNews 行装配所需的最小字段：Prisma 行与 stage 路径 raw 行的公共形状
  *  （raw SELECT 用 AS 别名对齐 camelCase；BIGINT 列 $queryRawUnsafe 回 bigint） */
@@ -465,6 +638,8 @@ interface NewsFeedRow {
   ranked: bigint;
   detailsData: string;
   createTime: bigint;
+  /** 首页同人合并：24 小时内第 N 次（仅首页 raw 路径 SELECT 带出，见 newsRecordTimesSql） */
+  times?: bigint | null;
 }
 
 /**
@@ -552,6 +727,8 @@ export async function getNews(opts: {
   limit: number;
   /** 内部：直接指定 id 列表（getNewsPage 页码模式用；与 cursor 互斥） */
   ids?: bigint[];
+  /** 内部：getNewsPage 页码模式 id 预查带出的 id→「24 小时内第 N 次」映射（首页口径） */
+  times24h?: Map<number, number>;
 }): Promise<NewsItem[]> {
   // 2026-10-20 张老师定：动态流按 (create_time, id) 倒序——破纪录动态时间取录像上传时间，
   // 补审积压时动态 id 追表尾而时间是旧的，id 序≠时间序（10-19 方案 B 改审核时间被否，
@@ -599,14 +776,20 @@ export async function getNews(opts: {
   // 阶段筛选（stage≠""）走 raw SQL：档位条件要按关联录像 real_time 求有效评定时间
   // （NEWS_PROMOTED_EXP_SQL，与徽章 recordNewsExpTime 同口径），Prisma where 表达不了。
   // SELECT 别名对齐 Prisma 行形状，下方装配逻辑两路共用。
-  const rows = opts.stage && !opts.ids
+  // 2026-12-11 首页同人合并：「全部」档（home 无 stage）也走 raw——合并条件是相关子查询，
+  // Prisma where 表达不了；同行 SELECT 带出「24 小时内第 N 次」计数（newsRecordTimesSql）
+  const rows = (opts.stage || opts.home) && !opts.ids
     ? await (async () => {
-        const { conds, params } = newsFeedSqlParts({ ...opts, cursorTime, cursor: opts.cursor });
+        const gate = opts.home ? await getHomeBvsGate() : undefined;
+        const { conds, params } = newsFeedSqlParts({ ...opts, cursorTime, cursor: opts.cursor }, gate);
+        const times = opts.home && gate ? newsRecordTimesSql(opts.stage ?? "", gate) : null;
         return prisma.$queryRawUnsafe<NewsFeedRow[]>(
           `SELECT n.id, n.type, n.\`user\` AS user, n.reference,` +
             ` n.exp_time AS expTime, n.ranked, n.details_data AS detailsData, n.create_time AS createTime` +
-            ` FROM ${NEWS_STAGE_FROM} WHERE ${conds.join(" AND ")}` +
+            (times ? `, ${times.sql} AS times` : "") +
+            ` FROM ${newsFeedFrom(opts.stage)} WHERE ${conds.join(" AND ")}` +
             ` ORDER BY n.create_time DESC, n.id DESC LIMIT ?`,
+          ...(times ? times.params : []),
           ...params,
           opts.limit
         );
@@ -807,6 +990,7 @@ export async function getNews(opts: {
       reference: N(r.reference),
       details: d,
       createTime: N(r.createTime),
+      recordTimes24h: newsRowTimes(r, opts.times24h),
       author: authors.get(N(r.user)) ?? null,
       authorTitles: pairList[i] ?? null,
       videoOwner: owner,
@@ -840,12 +1024,18 @@ export async function getNewsPage(opts: {
   // 阶段筛选（2026-10-29）：id 预查走 raw SQL（档位条件需按关联录像 real_time 求有效
   // 评定时间，见 newsFeedSqlParts）；行装配复用 getNews 的 ids 路径（ids 已按档滤过，
   // 不再向 getNews 传 stage，避免重复条件）
-  let idRows: { id: bigint }[];
-  if (opts.stage) {
-    const { conds, params } = newsFeedSqlParts(opts);
-    idRows = await prisma.$queryRawUnsafe<{ id: bigint }[]>(
-      `SELECT n.id FROM ${NEWS_STAGE_FROM} WHERE ${conds.join(" AND ")}` +
+  // 2026-12-11 首页同人合并：「全部」档（home 无 stage）也走 raw（同 getNews），并顺带
+  // 带出各行「24 小时内第 N 次」计数传给 getNews 的 ids 路径
+  let idRows: { id: bigint; times?: bigint | null }[];
+  if (opts.stage || opts.home) {
+    const gate = opts.home ? await getHomeBvsGate() : undefined;
+    const { conds, params } = newsFeedSqlParts(opts, gate);
+    const times = opts.home && gate ? newsRecordTimesSql(opts.stage ?? "", gate) : null;
+    idRows = await prisma.$queryRawUnsafe<{ id: bigint; times?: bigint | null }[]>(
+      `SELECT n.id${times ? `, ${times.sql} AS times` : ""}` +
+        ` FROM ${newsFeedFrom(opts.stage)} WHERE ${conds.join(" AND ")}` +
         ` ORDER BY n.create_time DESC, n.id DESC LIMIT ? OFFSET ?`,
+      ...(times ? times.params : []),
       ...params,
       opts.limit,
       (opts.page - 1) * opts.base
@@ -887,6 +1077,7 @@ export async function getNewsPage(opts: {
     followeeOf: opts.followeeOf,
     limit: opts.limit,
     ids: idRows.map((r) => r.id),
+    ...(opts.home ? { times24h: newsTimesMap(idRows) } : {}),
   });
 }
 
@@ -935,10 +1126,12 @@ async function getNewsCountImpl(opts: {
   // 阶段筛选走 raw SQL count（档位条件需按关联录像 real_time 求有效评定时间，
   // 与 getNews / getNewsPage 共用 newsFeedSqlParts，保证行集与计数严格一致）。
   // LEFT JOIN video_info 按 PK 至多一行，不会放大计数。
-  if (opts.stage) {
-    const { conds, params } = newsFeedSqlParts(opts);
+  // 2026-12-11：首页「全部」档（home 无 stage）也走 raw count——被同人合并掉的行不计数，
+  // 与 getNews/getNewsPage 行集严格同口径
+  if (opts.stage || opts.home) {
+    const { conds, params } = newsFeedSqlParts(opts, opts.home ? await getHomeBvsGate() : undefined);
     const rows = await prisma.$queryRawUnsafe<{ c: bigint }[]>(
-      `SELECT COUNT(*) AS c FROM ${NEWS_STAGE_FROM} WHERE ${conds.join(" AND ")}`,
+      `SELECT COUNT(*) AS c FROM ${newsFeedFrom(opts.stage)} WHERE ${conds.join(" AND ")}`,
       ...params
     );
     return N(rows[0]?.c);
@@ -984,7 +1177,8 @@ const fetchNewsCountNoUser = unstable_cache(
   // v4：缓存 60s → 5min（2026-10-26 慢 SQL 巡检）。home 口径 10-25 上线首创行（or=0）双 LIKE
   // 排除后无法走索引，news 22.8 万行 count 全扫 avg 1.25s × 258 次/日（上线前基线 3 次/日）。
   // total 仅用于页码滑条 maxPage 与 hasMore，滞后 5 分钟无感（新动态多一页晚 5 分钟可翻）
-  ["news-count-v11"],
+  // v12：2026-12-11 首页同人合并——被合并掉的行不再计数，换键防旧总数滞后
+  ["news-count-v12"],
   { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
 );
 
@@ -992,8 +1186,8 @@ const fetchNewsCountNoUser = unstable_cache(
 const fetchNewsCountLive = unstable_cache(
   async (salt: string, opts: Omit<Parameters<typeof getNewsCountImpl>[0], "userId">) =>
     getNewsCountImpl(opts),
-  // v3 与 fetchNewsCountNoUser v11 同步（home 排除完赛纯保底）
-  ["news-count-live-v3"],
+  // v4 与 fetchNewsCountNoUser v12 同步（首页同人合并；v3＝home 排除完赛纯保底）
+  ["news-count-live-v4"],
   { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
 );
 

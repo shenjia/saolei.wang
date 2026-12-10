@@ -5736,6 +5736,83 @@ body #page.ranking_old .ranking_box {
   top: -1px;
 }
 
+/* 首页同人合并徽标（2026-12-11 张老师定）：同一玩家同级别 24 小时内多次破纪录，首页只留
+   最新一条，行尾绿色「xN」；hover 上方出标准带三角气泡「24小时内第N次」。
+   · 绿色＝站点绿 #a6e22e（同 BV 首收 ✓ .bv_check / 链接 hover 绿）；加粗 12px。
+   · 放在 record_extra **之外**：窄屏自适应隐藏提升值/SUB 标签时徽标照常保留。
+   · 气泡＝.pt_bubble / .tb_tip 同款标准气泡：暗底 #1e1f1c / 边 #656355（提亮款——落点是
+     表格行 hover 背景 #49483e，nav_bubble 原边框色在那里隐形）/ 3px 圆角 / 12px /
+     6px 固定间隙 / 投影 0 4px 12px。三角几何照 .pt_bubble（气泡在宿主上方、尖朝下：
+     两层都 border-top 着色；内层 ::after 宽 10 高 7 top:100% 上 1px 盖住底边框，
+     外层 ::before 宽 12 高 7 top:calc(100% + 1px) 跨过边框，斜边露 1px 描边）。
+   · 隐藏态 display:none（不用 opacity:0 常驻）：≤1188 盒变横滑容器时常驻气泡会把
+     scrollable overflow 撑出滚动条（见 7434「⑤」判例）；hover 时 display:block 原位弹出。
+   · 触屏（无 hover）气泡不渲染；xN 徽标本身照常显示（合并信息不丢）。 */
+#news .record_xn {
+  position: relative;
+  display: inline-block;
+  margin-left: 5px;
+  color: #a6e22e;
+  font-size: 12px;
+  font-weight: bold;
+  font-style: normal;
+  line-height: 1;
+  vertical-align: 1px;
+  cursor: default;
+  user-select: none;
+}
+#news .record_xn .xn_tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: none;
+  padding: 1px 7px;
+  background: #1e1f1c;
+  border: 1px solid #656355;
+  border-radius: 3px;
+  color: #f8f8f2;
+  font-size: 12px;
+  font-weight: normal;
+  line-height: 1.6;
+  letter-spacing: normal;
+  text-shadow: none;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  z-index: 9999;
+}
+#news .record_xn:hover > .xn_tip {
+  display: block;
+}
+/* 下指小三角（双层实心 + 描边，几何照 .pt_bubble） */
+#news .record_xn .xn_tip::before,
+#news .record_xn .xn_tip::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-bottom: 0;
+  pointer-events: none;
+}
+#news .record_xn .xn_tip::before {
+  top: calc(100% + 1px);
+  border-top: 7px solid #656355; /* 外层：边框色描边 */
+}
+#news .record_xn .xn_tip::after {
+  top: 100%;
+  border-left-width: 5px;
+  border-right-width: 5px;
+  border-top: 7px solid #1e1f1c; /* 内层：气泡底色，填满三角（上 1px 盖底边框） */
+}
+@media (hover: none) {
+  #news .record_xn .xn_tip {
+    display: none;
+  }
+}
+
 /* 动态中的文章标题《…》（2026-10-13 张老师要求）：不用金色，改亮灰 #bbbbbb
    ——与论坛列表标题灰同源，动态与论坛两处文章标题配色一致。
    注意 .score 同时被成绩数字复用（legacy #news .score{color:#fdc61a} 为金），
