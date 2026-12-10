@@ -8752,6 +8752,20 @@ body.en #video_hot td.user .title em {
 body.en #video_hot td.user .avatar_link {
   font-size: 13px;
 }
+/* en 版新兵栏目（2026-12-10 12:24 张老师：人名字体参考热门录像缩小，避免右侧贴近边缘）：
+   名字 16→13px、徽章 14→12px，同 #video_hot en 口径 */
+body.en #newbie .table td {
+  font-size: 13px;
+}
+body.en #newbie .table td.time {
+  font-size: 12px;
+}
+body.en #newbie .avatar_link {
+  font-size: 13px;
+}
+body.en #newbie .title {
+  font-size: 12px;
+}
 /* 统计盒：沿用雷界统计口径（标签不折行、数值右对齐黄字） */
 #video_stats .table td {
   font-size: 14px;
