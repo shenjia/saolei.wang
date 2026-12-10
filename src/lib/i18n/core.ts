@@ -58,6 +58,9 @@ export const RANK_ABBR: Record<string, string> = {
   二等兵: "PV3",
   列兵: "PVT",
   新兵: "RCT",
+  // 预备役（2026-12-11 张老师定）：全称 Reserve、缩写 RES——原译 Unranked 与
+  // 「非排行模式」撞词，且列表处回落全称后 8 个字母比 MAR 还长，不成体统
+  预备役: "RES",
 };
 
 /** 英文站军衔显示名：有缩写用缩写，否则返回 null（调用方回落 t(全名)）。
