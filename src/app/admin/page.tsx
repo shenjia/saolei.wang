@@ -11,7 +11,10 @@
 // 2026-12-01 张老师定：「今日胜负」右侧加「今日搜索」卡「X次 / Y人搜索」——search_log 口径，
 // 点击进 /admin/search 搜索数据页；同日定：数据分析页「性别分布」迁入（称号体系偏好右侧）、
 // 「录像级别分布」「标雷/NF 比例」迁入与「录像软件分布」同行；流量统计改三卡并排，
-// 「高流失页」自页底迁至「访问页 Top」下方、左侧新增「高粘性页」（近 7 天平均停留 Top10）
+// 「高流失页」自页底迁至「访问页 Top」下方、左侧新增「高粘性页」（近 7 天平均停留 Top10）；
+// 2026-12-10 张老师定：开源网历史存量同步基本完成，「开源扫雷网录像同步」详细监控卡
+// （OpenmsSyncCard + 10s 轮询）整体下线，收敛为普通 KPI 卡「同步开源网录像」紧随
+// 「上传录像」右侧——大字=累计已导入，小字=今日导入+下载队列，带 30 天趋势线
 // 一屏掌握：规模指标（KPI）→ 30 天趋势 → 流量统计 → 待办与分布 → 最新动态。
 
 import Link from "next/link";
@@ -24,8 +27,7 @@ import { getPendingOverview } from "@/lib/admin/stats";
 import { getVsDuelsOverview } from "@/lib/admin/vsstats";
 import { getSearchOverview } from "@/lib/admin/searchstats";
 import { getWatchedOverview } from "@/lib/admin/watchstats";
-import { getOpenmsSyncStatus } from "@/lib/admin/openms-sync";
-import { OpenmsSyncCard } from "@/components/admin/OpenmsSyncCard";
+import { getOpenmsSyncKpi } from "@/lib/admin/openms-sync";
 import { getLatestUsers, getLatestVideosBrief } from "@/lib/admin/data";
 import { TrendChart, BarList, Donut, type Series } from "@/components/admin/Charts";
 import { AdminCard, Kpi, LevelTag, StatusTag } from "@/components/admin/Widgets";
@@ -43,7 +45,7 @@ export default async function AdminDashboard() {
   // 与分布/流量/API/异常一致；轻量「最新注册/最新上传」仍实时
   // 2026-11-06 张老师定：待审类「审核即消费」的数字（录像/评论/论坛/头像待审 + 最老积压）
   // 不进缓存，getPendingOverview 实时取后与缓存核心合并——审完回页数字立即消
-  const [core, trend, dist, traffic, api, pending, vsDuels, openmsSync, watched, searchOv] = await Promise.all([
+  const [core, trend, dist, traffic, api, pending, vsDuels, openmsKpi, watched, searchOv] = await Promise.all([
     getCachedOverview(),
     getCachedTrend30(),
     getDashboardDistributionsSoftwares(),
@@ -52,8 +54,9 @@ export default async function AdminDashboard() {
     getPendingOverview(),
     // VS 对决 KPI（2026-11-11 张老师定）：vs_duel 权威表口径，见 lib/admin/vsstats.ts
     getVsDuelsOverview(),
-    // 2026-11-10 张老师定：同步状态卡实时取（不进 unstable_cache），首帧 RSC + 客户端 10s 轮询校准
-    getOpenmsSyncStatus(),
+    // 同步 KPI（2026-12-10 张老师定：历史存量同步基本完成，详细监控卡下线，
+    // 收敛为普通 KPI 卡「同步开源网录像」，台账聚合挂 5 分钟缓存，见 lib/admin/openms-sync.ts）
+    getOpenmsSyncKpi(),
     // 旁观 KPI（2026-11-30 张老师定「今日旁观」）：watch_daily 日汇总口径，见 lib/admin/watchstats.ts
     getWatchedOverview(),
     // 搜索 KPI（2026-12-01 张老师定「今日搜索」）：search_log 口径，见 lib/admin/searchstats.ts
@@ -320,6 +323,23 @@ export default async function AdminDashboard() {
             </>
           }
         />
+        {/* 同步开源网录像（2026-12-10 张老师定）：历史存量同步基本完成，原详细监控卡
+            （OpenmsSyncCard + 10s 轮询）下线，收敛为本普通 KPI 卡，紧随「上传录像」右侧——
+            大字=累计已导入（台账 state=1）；小字=今日导入 + 待下载队列；
+            趋势=state=1 按 update_time 分日（+08:00，末位=今日至今），5 分钟缓存 */}
+        <Kpi
+          label="同步开源网录像"
+          value={openmsKpi.imported}
+          tone="green"
+          trend={openmsKpi.trend}
+          foot={
+            <>
+              今日 <b>+{openmsKpi.importedToday}</b>
+              <br />
+              下载队列 <b>{openmsKpi.pending.toLocaleString("zh-CN")}</b> 盘
+            </>
+          }
+        />
         {/* 待人工审核（2026-10-16 张老师定：只放需人工处理的队列，0 则不显示；
             2026-11-11 张老师定：并入首行、排在「API 调用」之前） */}
         {[
@@ -356,10 +376,6 @@ export default async function AdminDashboard() {
           }
         />
       </div>
-
-      {/* ---------- 开源扫雷网录像同步状态（2026-11-10 张老师定：只做首页概览卡、
-          10 秒轮询、纯只读无干预操作；插在 KPI 行之后；2026-11-11 待审核行并入首行后紧随其后） ---------- */}
-      <OpenmsSyncCard initial={openmsSync} />
 
       {/* ---------- 待办 + 趋势并排（2026-10-21 张老师定：待办在左） ---------- */}
       <div className="admin_grid todo_trend">
