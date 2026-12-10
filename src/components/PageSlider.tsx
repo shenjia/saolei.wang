@@ -4,7 +4,10 @@
 // · 加载更多按钮只显示三个圆点（···），放滑条左侧（有更多才显示；全部加载后隐藏）
 // · 滑块前方 = 暗金色粗条（已浏览进度），其余轨道暗灰
 // · 拖拽松手立即加载（无防抖，张老师 2026-10-14 定），在途请求由 Feed 侧序号门槛作废
-// · 交互：拖轨道 / 点轨道直达 / ◀▶ ±1 页 / 键盘 ←→ Home End。
+// · 交互：拖轨道 / ◀▶ ±1 页 / 键盘 ←→ Home End。
+//   点击轨道（含 ≤4px 死区内微拖，2026-12-10 张老师需求）不再直接跳页，而是
+//   在滑块处浮现「第 __ 页 [跳转]」输入气泡（ps_jump，ps_bubble 加长版），
+//   输入页码后点「跳转」/ 回车跳页；Esc / 点气泡外关闭；拖出死区即视为拖拽。
 //   在途请求期间拖拽仍可预览（2026-10-15 修复）：松手目标页暂存，请求落地自动补发，
 //   不再吞手势（原实现在途按下整段手势被吞，「拖回第 1 页没反应」的根因）
 // · 无 JS 降级：整行隐藏（列表仍可浏览首屏）
@@ -13,6 +16,9 @@
 
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { useT } from "./LocaleProvider";
+
+/** 点击死区（px）：轨道上位移 ≤ 此值的按按视为「点击」弹跳页气泡，超过才算拖拽 */
+const DEAD_ZONE_PX = 4;
 
 export function PageSlider({
   page,
@@ -35,8 +41,19 @@ export function PageSlider({
   onMore: () => void;
 }) {
   const railRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
   const t = useT();
   const [dragPage, setDragPage] = useState<number | null>(null); // 拖动中的预览页码
+  // 跳页输入气泡（2026-12-10 张老师需求）：点击轨道（死区内）弹出，输入页码跳转
+  const [jumpOpen, setJumpOpen] = useState(false);
+  const [jumpVal, setJumpVal] = useState("");
+  const jumpOpenRef = useRef(false);
+  useEffect(() => {
+    jumpOpenRef.current = jumpOpen;
+  });
+  // 点击 vs 拖拽判定：按下记起点 X，位移超出死区才激活拖拽；未激活的松手=点击
+  const pressXRef = useRef<number | null>(null);
+  const activatedRef = useRef(false);
 
   // 拖动中停顿即加载（2026-10-14 三轮，张老师要求）：滑块停留在某页 ≥500ms 触发加载，
   // 不必等松手；停顿期间继续拖动（页码变化）则重置计时。全部走 ref（事件回调用），
@@ -109,22 +126,39 @@ export function PageSlider({
     // 完全无响应，松手意图也被丢弃。现在按下始终建立拖拽，松手时若仍在途则暂存目标页。
     if (single) return;
     e.currentTarget.setPointerCapture(e.pointerId);
-    const p = pageFromX(e.clientX);
-    dragPageRef.current = p;
-    setDragPage(p);
-    armDwell(p);
+    pressXRef.current = e.clientX;
+    activatedRef.current = false; // 先不进拖拽：位移出死区才激活（点按只弹跳页气泡）
   };
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (dragPage === null) return;
+    if (pressXRef.current === null) return;
+    if (!activatedRef.current) {
+      // 死区（2026-12-10）：位移 ≤4px 仍算点击，不进拖拽、不预览
+      if (Math.abs(e.clientX - pressXRef.current) <= DEAD_ZONE_PX) return;
+      activatedRef.current = true;
+      if (jumpOpenRef.current) {
+        jumpOpenRef.current = false;
+        setJumpOpen(false); // 开始真拖拽 → 收起跳页气泡
+      }
+    }
     const p = pageFromX(e.clientX);
-    if (p !== dragPage) {
+    if (p !== dragPageRef.current) {
       dragPageRef.current = p;
       setDragPage(p);
       armDwell(p); // 页码变了 → 重置 500ms 计时
     }
   };
   const onPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (dragPage === null) return;
+    if (pressXRef.current === null) return;
+    const wasDrag = activatedRef.current;
+    pressXRef.current = null;
+    activatedRef.current = false;
+    if (!wasDrag) {
+      // 点击（死区内不拖）：不跳页，在滑块处弹「第 __ 页 [跳转]」输入气泡
+      if (!jumpOpenRef.current) setJumpVal(""); // 重复点击轨道保留已输入内容
+      jumpOpenRef.current = true;
+      setJumpOpen(true);
+      return;
+    }
     // 目标 = 拖动中最后预览的页码（dragPageRef）。不用 pageFromX(e.clientX) 重算——
     // 停顿加载后 ps_label 文字变宽（「第 1」→「第 185」）会挤窄轨道，同一 clientX
     // 会映射到偏后的页（2026-10-14 三轮实测 185→189 误跳）
@@ -139,15 +173,46 @@ export function PageSlider({
   };
   const onPointerCancel = () => {
     disarmDwell();
+    pressXRef.current = null;
+    activatedRef.current = false;
     dragPageRef.current = null;
     setDragPage(null);
   };
+
+  function closeJump() {
+    jumpOpenRef.current = false;
+    setJumpOpen(false);
+  }
+  // 气泡开着时，点滑条以外任意处关闭（capture 先于页内其它 handler，判定干净）
+  useEffect(() => {
+    if (!jumpOpen) return;
+    const onDocPointerDown = (e: PointerEvent) => {
+      if (rootRef.current && e.target instanceof Node && !rootRef.current.contains(e.target)) {
+        jumpOpenRef.current = false;
+        setJumpOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onDocPointerDown, true);
+    return () => document.removeEventListener("pointerdown", onDocPointerDown, true);
+  }, [jumpOpen]);
+
+  function submitJump() {
+    const n = parseInt(jumpVal, 10);
+    if (Number.isNaN(n)) return; // 空 / 非数字：不跳不关，等用户改
+    const target = Math.min(pages, Math.max(1, n)); // 越界钳回 [1, pages]
+    closeJump();
+    if (target !== pageRef.current) {
+      if (loadingRef.current) queuedGoto.current = target; // 在途：暂存，loading 落地自动补发
+      else onGotoRef.current(target);
+    }
+  }
 
   const showPage = dragPage ?? page;
   const dragging = dragPage !== null;
 
   return (
     <div
+      ref={rootRef}
       className={"page_slider" + (dragging ? " dragging" : "") + (loading ? " pending" : "") + (single ? " single" : "")}
       role="slider"
       tabIndex={single ? -1 : 0}
@@ -210,9 +275,39 @@ export function PageSlider({
           <div className="ps_fill" style={{ width: `${pct(showPage)}%` }} />
         </div>
         <div className="ps_thumb" style={{ left: `calc(7px + (100% - 14px) * ${pct(showPage) / 100})` }} />
-        <div className="ps_bubble" style={{ left: `calc(7px + (100% - 14px) * ${pct(showPage) / 100})` }}>
-          {t("第")} {showPage} {t("页")}
-        </div>
+        {!jumpOpen && (
+          <div className="ps_bubble" style={{ left: `calc(7px + (100% - 14px) * ${pct(showPage) / 100})` }}>
+            {t("第")} {showPage} {t("页")}
+          </div>
+        )}
+        {jumpOpen && (
+          <div
+            className="ps_bubble ps_jump"
+            style={{ left: `calc(7px + (100% - 14px) * ${pct(showPage) / 100})` }}
+            onPointerDown={(e) => e.stopPropagation()} // 气泡内点按不进滑轨手势（否则 capture 吞掉输入框/按钮点击）
+            onKeyDown={(e) => e.stopPropagation()} // 输入框按键（含 ←→）不进 slider 键盘翻页
+          >
+            {t("第")}
+            <input
+              className="ps_jump_input"
+              value={jumpVal}
+              inputMode="numeric"
+              autoComplete="off"
+              maxLength={7}
+              autoFocus
+              aria-label={t("输入页码")}
+              onChange={(e) => setJumpVal(e.target.value.replace(/\D/g, ""))}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") submitJump();
+                else if (e.key === "Escape") closeJump();
+              }}
+            />
+            {t("页")}
+            <button type="button" className="ps_jump_btn" onMouseDown={noFocus} onClick={submitJump}>
+              {t("跳转")}
+            </button>
+          </div>
+        )}
       </div>
       <button
         type="button"
