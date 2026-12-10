@@ -46,10 +46,12 @@ export const BV_COL_WIDTHS_EN = [73, 150, 40, 132, 132, 132, 131];
     上面收集数 n（2026-10-14 张老师：去掉分母，分母移到 title 气泡）、下面 3px 细进度条；
     默认灰，当前排序列金黄 #fdc61d */
 function BvBar({ n, den, active }: { n: number; den: number; active: boolean }) {
+  const t = useT();
   const pct = den > 0 ? (n / den) * 100 : 0;
   return (
     <td>
-      <span className={`pbar${active ? " current" : ""}`} title={`收集进度 ${n}/${den}`}>
+      {/* hover 气泡走翻译层（2026-12-10 英文站漏译修补） */}
+      <span className={`pbar${active ? " current" : ""}`} title={t("收集进度 {n}/{den}", { n, den })}>
         <span className="pnum">
           <em>{n}</em>
         </span>
@@ -249,7 +251,7 @@ export function BvRankingFeed({
       const { page } = (await res.json()) as { page: number };
       if (page <= 0) {
         // 全局居中气泡（与成绩榜「暂无成绩」同款交互），不跳转
-        toast("该玩家暂无已通过审核的录像，未加入 BV 排行");
+        toast(t("该玩家暂无已通过审核的录像，未加入 BV 排行"));
         setHlUid(undefined);
         toastLoadingDone();
         return;
@@ -287,7 +289,9 @@ export function BvRankingFeed({
       {hlRow && (
         <div className="locate_bar">
           <span>
-            已定位到 <em>第 {hlRow.rank} 位</em>（第 {Math.ceil(hlRow.rank / pageSize)} 页）·{" "}
+            {t("已定位到 ")}
+            <em>{t("第 {n} 位", { n: hlRow.rank })}</em>
+            {t("（第 {p} 页）· ", { p: Math.ceil(hlRow.rank / pageSize) })}
             <em>{hlRow.chineseName}</em>
           </span>
           {startRank > 1 && (

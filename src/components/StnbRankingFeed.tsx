@@ -24,6 +24,7 @@ import { PageSlider, nextBatchSize, PageCache } from "./PageSlider";
 import { captureViewportAnchor, restoreViewportAnchor } from "./useNoJump";
 import { toast, toastLoadingDone } from "./Toast";
 import { useLocale } from "./LocaleProvider";
+import type { Locale, TFunction } from "@/lib/i18n/core";
 import { BV_COL_WIDTHS, BV_COL_WIDTHS_EN } from "./BvRankingFeed";
 
 export type StnbTitledRow = StnbRankingRow & { title: string; classic?: { name: string; color: string } | null };
@@ -36,9 +37,15 @@ function stnbSeconds(timeMs: number): string {
 }
 
 /** hover 气泡文案（2026-10-20 张老师定格式）：「高级 xx.xx 秒 NF 3月前」
- *  ——级别 + 成绩秒；NF 盘插 NF 标记；结尾相对上传时间（timeOpposite 永久相对口径）。 */
-function bestTip(level: VideoLevel, b: StnbBestVideo): string {
-  return `${LEVEL_NAMES[level]} ${stnbSeconds(b.timeMs)} 秒${b.nf ? " NF" : ""} ${timeOpposite(b.ct, TIME_NEVER)}`;
+ *  ——级别 + 成绩秒；NF 盘插 NF 标记；结尾相对上传时间（timeOpposite 永久相对口径）。
+ *  2026-12-10 走翻译层模板（英文站漏译修补）；相对时间按 locale 出中/英文。 */
+function bestTip(level: VideoLevel, b: StnbBestVideo, t: TFunction, locale: Locale): string {
+  return t("{lv} {sec} 秒{nf} {ago}", {
+    lv: t(LEVEL_NAMES[level]),
+    sec: stnbSeconds(b.timeMs),
+    nf: b.nf ? " NF" : "",
+    ago: timeOpposite(b.ct, TIME_NEVER, "Y年n月j日 H:i", locale),
+  });
 }
 
 /** STNB 进度条单元格（2026-10-20 张老师定：与 BV 榜 pbar 同形态）：
@@ -52,6 +59,8 @@ function StnbBar({ level, v, b, den, active }: {
   den: number;
   active: boolean;
 }) {
+  const t = useT();
+  const locale = useLocale();
   if (!(v > 0) || !b) {
     return (
       <td>
@@ -66,9 +75,13 @@ function StnbBar({ level, v, b, den, active }: {
   const pct = den > 0 ? (v / den) * 100 : 0;
   return (
     <td>
-      <span className={`pbar${active ? " current" : ""}`} title={`${LEVEL_NAMES[level]}最高 ${v.toFixed(1)}（全站纪录 ${den.toFixed(1)}）`}>
+      {/* 进度条 title 气泡走翻译层（2026-12-10 英文站漏译修补） */}
+      <span
+        className={`pbar${active ? " current" : ""}`}
+        title={t("{lv}最高 {v}（全站纪录 {r}）", { lv: t(LEVEL_NAMES[level]), v: v.toFixed(1), r: den.toFixed(1) })}
+      >
         <span className="pnum">
-          <Link href={`/video/${b.vid}`} target="_blank" prefetch={false} data-tip={bestTip(level, b)}>
+          <Link href={`/video/${b.vid}`} target="_blank" prefetch={false} data-tip={bestTip(level, b, t, locale)}>
             <em>{v.toFixed(1)}</em>
           </Link>
         </span>
@@ -268,7 +281,7 @@ export function StnbRankingFeed({
       const { page } = (await res.json()) as { page: number };
       if (page <= 0) {
         // 全局居中气泡（与成绩榜「暂无成绩」同款交互），不跳转
-        toast("该玩家暂无有效 STNB 成绩，未加入 STNB 排行");
+        toast(t("该玩家暂无有效 STNB 成绩，未加入 STNB 排行"));
         setHlUid(undefined);
         toastLoadingDone();
         return;
@@ -306,7 +319,9 @@ export function StnbRankingFeed({
       {hlRow && (
         <div className="locate_bar">
           <span>
-            已定位到 <em>第 {hlRow.rank} 位</em>（第 {Math.ceil(hlRow.rank / pageSize)} 页）·{" "}
+            {t("已定位到 ")}
+            <em>{t("第 {n} 位", { n: hlRow.rank })}</em>
+            {t("（第 {p} 页）· ", { p: Math.ceil(hlRow.rank / pageSize) })}
             <em>{hlRow.chineseName}</em>
           </span>
           {startRank > 1 && (
