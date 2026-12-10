@@ -22,7 +22,7 @@ export default async function TeamPage() {
     <div id="page" className="main">
       <div className="box">
         <h1>{t("管理团队")}</h1>
-        <table cellPadding={0} cellSpacing={0} className="table">
+        <table cellPadding={0} cellSpacing={0} className="table team_table">
           <thead>
             <tr>
               <th>{t("成员")}</th>

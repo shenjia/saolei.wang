@@ -3717,6 +3717,25 @@ button.msg_reply_link {
   color: #a6e22e;
 }
 
+/* ---------- 团队页（2026-12-10 张老师要求） ----------
+   表头居左（<th> 无 legacy 规则、浏览器默认居中）；审核数/最近登录亮灰
+   （压 legacy .table em 的黄 #fdc61a，同用户主页统计口径）；军衔字号
+   比人名小 2px（人名 .avatar_link 16px → 军衔 em 14px，徽章 1em 随之缩小）。 */
+.table.team_table thead th {
+  text-align: left;
+  /* legacy 只给了 .table thead td 的 5px 20px，<th> 一直裸奔零内边距（表头互相贴住） */
+  padding: 5px 20px;
+}
+.table.team_table td em {
+  color: #b1b1a4;
+}
+.table.team_table td.user .title {
+  font-size: 14px;
+}
+.table.team_table td.user .title em {
+  font-size: 14px;
+}
+
 /* ---------- 首页右栏加宽 + 雷界统计防折行（2026-09-23 张老师反馈） ----------
    原布局：main 70% + sidebar 222px，960 满宽时右侧富余 66px 空白。
    现让 sidebar 吃掉这部分富余：222→288；legacy 盒子为 content-box 宽度，
