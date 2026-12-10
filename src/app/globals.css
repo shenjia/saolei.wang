@@ -2572,13 +2572,14 @@ del[data-tip]:hover::after {
   margin: 0;
   line-height: 1.5;
 }
-/* 名字行军衔：与首页人名行同款。
-   2026-12-10 张老师要求：zh 版军衔名字体与姓名一致（16px，含徽章同步放大），
-   与英文版军衔名（第二行 11px）区分开；论坛页卡片在 #home 内吃到 legacy 的
-   #home .title em{14px}，录像页卡片不在 #home 会回落 16px——两页显式对齐 */
+/* 名字行军衔：2026-12-10 张老师定「中文军衔名应比人名小 2px」——人名 16px、
+   军衔名 14px（含徽章同步缩小），覆盖同日早先「与姓名一致 16px」的口径；
+   en 版名字行不渲染军衔（第二行 11px），本规则对 en 无视觉影响。#page 显式对齐：
+   论坛页卡片在 #home 内吃到 legacy #home .title em{14px}，录像页/胜负页卡片
+   不在 #home 会回落 16px——各页统一显式 14px */
 #page .user_card .ucd_name .title em,
 #page .user_card .ucd_name .title .rank-badge {
-  font-size: 16px;
+  font-size: 14px;
 }
 /* 地区 / 全国排行：与用户主页 #user_view .info .rank_label .ranks 同款
    （两行、13px、行高 19.5px、文字 #888、名次数字 Monokai 黄 #e6db74 加粗正体） */
@@ -3556,6 +3557,13 @@ button.msg_reply_link {
 }
 .rec_head .rec_user:hover {
   color: #e6db74;
+}
+/* 名字行军衔：2026-12-10 张老师定「中文军衔名应比人名小 2px」——人名 16px
+   （legacy .avatar_link 基准）、军衔名 14px。/records 页在 #home 内已吃到 legacy
+   #home .title em{14px}，用户主页 #user_view 与比赛图表 comp_chart 里的 rec_card
+   会回落 16px（与人名同大）——统一显式 14px */
+.rec_head .title em {
+  font-size: 14px;
 }
 .rec_chart {
   position: relative;
@@ -5937,6 +5945,12 @@ body.en #daily_star .star_msg_name {
 #daily_star .star_title .title .rank-badge {
   font-size: 14px;
 }
+/* 军衔名比人名小 2px（2026-12-10 张老师定，中文版）：人名 14px → 军衔名/徽章 12px；
+   英文版缩写短，维持 14px 不动 */
+body:not(.en) #daily_star .star_title .title em,
+body:not(.en) #daily_star .star_title .title .rank-badge {
+  font-size: 12px;
+}
 #daily_star .ranks .rank_line {
   display: block;
   font-size: 13px;
@@ -6769,7 +6783,9 @@ body.en .ranking_table td.name .ranking_name a {
   line-height: 24px;
 }
 .ranking_table td.miltitle .title em {
-  font-size: 15px;
+  /* 2026-12-10 张老师定：与全站「军衔名比人名小 2px」口径统一（人名列 16px），
+     原 15px 为当初单独定的差 1px 口径 */
+  font-size: 14px;
 }
 /* en 版排行页（2026-12-09 张老师定）：军衔列只显示徽章不显名（同首页 #video_hot 口径），
    名字列随之有更多空间完整显示人名 */
@@ -17570,6 +17586,11 @@ span.vs_btn--disabled:hover img {
 .vs_hist_name a:hover {
   color: #fdc61a;
   text-decoration: underline;
+}
+/* 名字行军衔：2026-12-10 张老师定「中文军衔名应比人名小 2px」——人名 16px、军衔名 14px
+   （/vs 页不在 #home，legacy .title em 基准 16px 会与人名同大） */
+.vs_hist_name .title em {
+  font-size: 14px;
 }
 .vs_hist_c {
   text-align: center;
