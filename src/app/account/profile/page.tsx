@@ -11,6 +11,7 @@ import { UserPanel } from "@/components/UserCard";
 import { AVATAR_REVIEW_STATUS, resolveAvatarUrl, isDefaultAvatar } from "@/lib/avatar";
 import { LEGACY_DEFAULT_BIRTHDAY } from "@/lib/birth";
 import { getI18n } from "@/lib/i18n/server";
+import { countryOptions, COUNTRY_CN } from "@/lib/countries";
 
 export const dynamic = "force-dynamic";
 // 页面标题随语言（2026-12-09 i18n）：静态 metadata 导出无法按请求 Host 切换，改为 generateMetadata
@@ -20,6 +21,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function AccountProfilePage() {
+  const { locale } = await getI18n();
   const session = await getSession();
   if (!session) redirect("/account/login");
 
@@ -30,10 +32,13 @@ export default async function AccountProfilePage() {
     prisma.user.findUnique({ where: { id: uid }, select: { avatar: true } }),
     // 最新一条头像审核记录：待审 / 驳回时才需要提示（自动放行的无需提示）
     prisma.avatarReview.findFirst({ where: { user: uid }, orderBy: { id: "desc" } }),
-    // 地区存 user 表（2026-10-25 张老师要求：修改资料可更换地区）
-    prisma.user.findUnique({ where: { id: uid }, select: { area: true } }),
+    // 地区/国籍存 user 表（2026-10-25 可更换地区；2026-12-10 张老师：国籍默认中国可改）
+    prisma.user.findUnique({ where: { id: uid }, select: { area: true, country: true } }),
   ]);
   if (!detail) redirect("/account/login");
+
+  // 国家下拉选项（服务端算好传给客户端——Intl.DisplayNames 两端 ICU 版本可能不同）
+  const countryOpts = countryOptions(locale);
 
   const avatarValue = me?.avatar ?? "";
   const avatarSlot: AvatarSlot = {
@@ -67,7 +72,9 @@ export default async function AccountProfilePage() {
             <AccountHeader active="profile" />
             <ProfileForm
               avatarSlot={avatarSlot}
+              countryOpts={countryOpts}
               defaults={{
+                country: userRow?.country || COUNTRY_CN,
                 area: userRow?.area ?? "",
                 interest: info?.interest ?? "",
                 qq: info?.qq ?? "",

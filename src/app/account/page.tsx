@@ -82,8 +82,9 @@ export default async function AccountManagePage({
   const { user, info } = detail;
 
   const rows: [string, string][] = [
-    // 国家（2026-12-10 英文站注册）：仅非中国且有值的用户显示（国内老用户零变化）
-    ...(user.country && user.country !== "CN" ? ([["国家", countryName(user.country, locale)]] as [string, string][]) : []),
+    // 国籍（2026-12-10 张老师：地区上方加「国籍」行，默认中国；资料页可改，
+    // 选非中国时地区随国籍强制「海外」。空值老用户一律按 CN 显示）
+    ["国籍", countryName(user.country || "CN", locale)],
     // 地区（2026-10-25 张老师要求加在爱好前）：存库中文原值，显示走 areaDisplay 合规化
     //（香港/澳门/台湾 → 中国香港/中国澳门/中国台湾；「海外」原样显示）
     ["地区", user.area ? areaDisplay(user.area) : ""],

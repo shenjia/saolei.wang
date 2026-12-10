@@ -14,6 +14,7 @@ import { translateServerMessage } from "@/lib/i18n/core";
 const LIMITS = { qq: 15, nickname: 10, mouse: 30, pad: 30, interest: 50 } as const;
 
 export interface ProfileDefaults {
+  country: string; // 国籍（ISO 3166-1 alpha-2；空串按 CN 处理——2026-12-10 张老师：默认中国）
   area: string; // 当前地区（AREA_LIST 内的值；空串 = 未设置/旧多地区值，不修改）
   qq: string;
   nickname: string;
@@ -35,7 +36,17 @@ export interface AvatarSlot {
   defaultSex?: number;
 }
 
-export function ProfileForm({ defaults, avatarSlot }: { defaults: ProfileDefaults; avatarSlot: AvatarSlot }) {
+export function ProfileForm({
+  defaults,
+  avatarSlot,
+  countryOpts,
+}: {
+  defaults: ProfileDefaults;
+  avatarSlot: AvatarSlot;
+  /** 国家下拉选项（2026-12-10：服务端用 countryOptions(locale) 算好传入——
+   *  Intl.DisplayNames 的服务端/客户端 ICU 版本可能不同，客户端现算会水合不匹配） */
+  countryOpts: { code: string; name: string }[];
+}) {
                                                                                                               const t = useT();
   // 服务端报错文案是中文模板，英文站显示前经 translateServerMessage 译出（与 LoginPanel 同做法）
   const locale = useLocale();
@@ -45,7 +56,7 @@ export function ProfileForm({ defaults, avatarSlot }: { defaults: ProfileDefault
   const [submitting, setSubmitting] = useState(false);
 
   const set = (k: keyof ProfileDefaults) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
-    setForm({ ...form, [k]: e.target.type === "select-one" && k !== "area" ? parseInt(e.target.value, 10) || 0 : e.target.value });
+    setForm({ ...form, [k]: e.target.type === "select-one" && k !== "area" && k !== "country" ? parseInt(e.target.value, 10) || 0 : e.target.value });
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -83,25 +94,44 @@ export function ProfileForm({ defaults, avatarSlot }: { defaults: ProfileDefault
       <table className="form" cellPadding={0} cellSpacing={0}>
         <tbody>
           <AvatarUploader {...avatarSlot} />
+          {/* 国籍（2026-12-10 张老师：默认中国，资料页可改；选非中国时地区项隐藏，
+              服务端把地区随国籍强制为「海外」） */}
           <tr>
-            <th>{t("地区")}</th>
+            <th>{t("国籍")}</th>
             <td className="middle">
               <div>
-                {/* 2026-10-25 张老师要求：修改资料可更换地区。当前值不在 AREA_LIST
-                    （历史遗留多地区「xx&xx」）时补一条「保持现状」选项兜底，不丢数据 */}
-                <select value={form.area} onChange={set("area")}>
-                  {form.area && !(AREA_LIST as readonly string[]).includes(form.area) && (
-                    <option value={form.area}>{form.area}{t("（保持现状）")}</option>
-                  )}
-                  {AREA_LIST.map((a) => (
-                    <option key={a} value={a}>
-                      {a}
+                <select value={form.country || "CN"} onChange={set("country")}>
+                  {countryOpts.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.name}
                     </option>
                   ))}
                 </select>
               </div>
             </td>
           </tr>
+          {/* 地区（2026-10-25 张老师要求：修改资料可更换地区。当前值不在 AREA_LIST
+              （历史遗留多地区「xx&xx」）时补一条「保持现状」选项兜底，不丢数据。
+              2026-12-10：国籍非中国时整行隐藏（地区随国籍=海外，服务端强制） */}
+          {(form.country === "CN" || form.country === "") && (
+            <tr>
+              <th>{t("地区")}</th>
+              <td className="middle">
+                <div>
+                  <select value={form.area} onChange={set("area")}>
+                    {form.area && !(AREA_LIST as readonly string[]).includes(form.area) && (
+                      <option value={form.area}>{form.area}{t("（保持现状）")}</option>
+                    )}
+                    {AREA_LIST.map((a) => (
+                      <option key={a} value={a}>
+                        {a}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </td>
+            </tr>
+          )}
           <tr>
             <th>{t("爱好")}</th>
             <td>

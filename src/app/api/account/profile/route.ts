@@ -4,7 +4,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { checkSensitiveAll, logSensitiveHit, sensitiveRejectMessage } from "@/lib/sensitive";
-import { AREA_LIST } from "@/lib/config";
+import { AREA_LIST, AREA_OVERSEAS } from "@/lib/config";
+import { isCountryCode, COUNTRY_CN } from "@/lib/countries";
 import { applyRankAreaChange } from "@/lib/userrank";
 
 const LIMITS = { qq: 15, nickname: 10, mouse: 30, pad: 30, interest: 50 } as const;
@@ -51,23 +52,36 @@ export async function POST(req: Request) {
     birthday = BigInt(Math.floor(date.getTime() / 1000));
   }
 
-  // 地区（2026-10-25 张老师要求：修改资料可更换地区）：
-  // 白名单内的值才允许写入；不在白名单但等于当前库值（历史遗留多地区「xx&xx」，
-  // 表单「保持现状」选项）视为不修改；其余非法值 400
-  const areaRaw = String(body.area ?? "");
+  // 国籍（2026-12-10 张老师：资料页可改国籍，默认中国；非中国时地区强制海外）。
+  // 旧版客户端 bundle 不带 country 字段 → 空串视为「保持原值」，不误改英文注册用户
+  const countryRaw = String(body.country ?? "").trim().toUpperCase();
   const uid = BigInt(session.uid);
   const now = BigInt(Math.floor(Date.now() / 1000));
   const prevUser = await prisma.user.findUnique({ where: { id: uid }, select: { area: true, country: true } });
   const prevArea = prevUser?.area ?? "";
+  const prevCountry = prevUser?.country || COUNTRY_CN;
+  const country = countryRaw === "" ? prevCountry : countryRaw;
+  if (!isCountryCode(country)) {
+    return NextResponse.json({ error: "国籍不合法" }, { status: 400 });
+  }
+
+  // 地区（2026-10-25 张老师要求：修改资料可更换地区）：
+  // 白名单内的值才允许写入；不在白名单但等于当前库值（历史遗留多地区「xx&xx」，
+  // 表单「保持现状」选项）视为不修改；其余非法值 400
+  const areaRaw = String(body.area ?? "");
   const areaLegal = (AREA_LIST as readonly string[]).includes(areaRaw);
-  if (areaRaw !== "" && !areaLegal && areaRaw !== prevArea) {
+  if (country === COUNTRY_CN && areaRaw !== "" && !areaLegal && areaRaw !== prevArea) {
     return NextResponse.json({ error: "地区不合法" }, { status: 400 });
   }
-  // 英文站注册用户（country 非 CN 且非空，2026-12-10）：地区由国家决定（非中国=海外），
-  // 不允许自助改地区，防止 country 与 area 矛盾；改国家请联系管理员（后台编辑资料）
-  if (prevUser?.country && prevUser.country !== "CN" && areaRaw !== prevArea) {
-    return NextResponse.json({ error: "您的地区随注册国家而定（海外），如需修改请联系管理员" }, { status: 400 });
-  }
+
+  // 非中国国籍：地区随国籍强制「海外」（表单中地区项隐藏，客户端传值一律忽略），
+  // 防止 country 与 area 矛盾
+  const nextArea = country === COUNTRY_CN ? areaRaw : AREA_OVERSEAS;
+  const areaChanged =
+    country === COUNTRY_CN
+      ? areaLegal && nextArea !== prevArea
+      : prevArea !== AREA_OVERSEAS;
+  const countryChanged = country !== prevCountry;
 
   // 个人资料公开展示（昵称/爱好/QQ/鼠标/鼠标垫），写库前过敏感词
   const hit = checkSensitiveAll([
@@ -78,18 +92,21 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: sensitiveRejectMessage(hit, "保存") }, { status: 400 });
   }
 
-  // 地区变化：user 与 user_rank 同事务维护（名次落盘的 area/area_pos 必须跟着搬位，
+  // 地区/国籍变化：user 与 user_rank 同事务维护（名次落盘的 area/area_pos 必须跟着搬位，
   // 否则用户主页/卡片显示旧区名次；每日 00:05 全量重建兜底）
-  if (areaLegal && areaRaw !== prevArea) {
+  if (areaChanged || countryChanged) {
     await prisma.$transaction(async (tx) => {
       await tx.user.update({
         where: { id: uid },
         data: {
-          area: areaRaw,
+          country,
+          ...(areaChanged ? { area: nextArea } : {}),
           updateTime: now,
         },
       });
-      await applyRankAreaChange(tx, session.uid, prevArea, areaRaw);
+      if (areaChanged) {
+        await applyRankAreaChange(tx, session.uid, prevArea, nextArea);
+      }
     });
   }
 
