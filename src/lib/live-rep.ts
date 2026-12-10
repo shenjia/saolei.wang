@@ -163,8 +163,9 @@ export function viewerCount(streamerUid: number): number {
 
 /** 心跳/feed 响应下发的观众行（2026-11-30「xx来了」用）：uid + 姓名 + 军衔
  *  （title：2026-11-30 张老师需求「『XX来了』文案在名字后加军衔徽章」——徽章按**军衔名**
- *  渲染，客户端按观看者体系决定显不显示（人神界体系不加）） */
-export type LiveViewerRow = { uid: number; name: string; title: string };
+ *  渲染，客户端按观看者体系决定显不显示（人神界体系不加））。
+ *  en（2026-12-10 英文站名单显示英文名）：english_name，为空串＝无英文名，客户端回落中文 */
+export type LiveViewerRow = { uid: number; name: string; en: string; title: string };
 
 /* 观众姓名短缓存（2026-11-30）：心跳每 3s 一次，不能每次都打库——uid→{name, title, at}，
  * TTL 内直接复用；与观众 Map 同样挂 globalThis（Turbopack dev 下 API route bundle
@@ -174,9 +175,9 @@ export type LiveViewerRow = { uid: number; name: string; title: string };
  * ——按**当前**高级成绩 exp_time 经 dualTitles 评定（预备役＝无高级成绩）。与两接口的
  * 差别仅在于这里走 TTL 缓存（成绩变动后最多 5 分钟徽章才更新，瞬时提示可接受） */
 const VIEWER_NAME_TTL_MS = 5 * 60_000;
-type ViewerNameGlobal = { __liveViewerNames?: Map<number, { name: string; title: string; at: number }> };
+type ViewerNameGlobal = { __liveViewerNames?: Map<number, { name: string; en: string; title: string; at: number }> };
 const viewerNameG = globalThis as typeof globalThis & ViewerNameGlobal;
-const viewerNameCache: Map<number, { name: string; title: string; at: number }> =
+const viewerNameCache: Map<number, { name: string; en: string; title: string; at: number }> =
   viewerNameG.__liveViewerNames ?? (viewerNameG.__liveViewerNames = new Map());
 
 /** 活跃观众名单 + 姓名 + 军衔（心跳/feed 响应 viewerList）：与 activeViewerSessions 同一
@@ -199,7 +200,7 @@ export async function activeViewersWithNames(streamerUid: number): Promise<LiveV
     const [users, scores] = await Promise.all([
       prisma.user.findMany({
         where: { id: { in: bigIds } },
-        select: { id: true, chineseName: true, sex: true, status: true },
+        select: { id: true, chineseName: true, englishName: true, sex: true, status: true },
       }),
       prisma.userScores.findMany({
         where: { id: { in: bigIds } },
@@ -216,13 +217,14 @@ export async function activeViewersWithNames(streamerUid: number): Promise<LiveV
     });
     /* dualTitles 返回与传入行序严格对齐的数组（title-system.ts 注），按下标取 */
     const titles = await dualTitles(titleRows);
-    const got = new Map(users.map((u, i) => [Number(u.id), { name: u.chineseName, title: titles[i].m }]));
+    const got = new Map(users.map((u, i) => [Number(u.id), { name: u.chineseName, en: u.englishName ?? "", title: titles[i].m }]));
     for (const uid of missing) {
       const g = got.get(uid);
       /* 查不到也落缓存（空名）：避免已注销 uid 每 3s 重复打库。注销 uid 无军衔落预备役
        * （客户端见空名即整行不显示，title 不会被用到） */
       viewerNameCache.set(uid, {
         name: typeof g?.name === "string" ? g.name : "",
+        en: typeof g?.en === "string" ? g.en : "",
         title: g?.title || "预备役",
         at: now,
       });
@@ -234,7 +236,7 @@ export async function activeViewersWithNames(streamerUid: number): Promise<LiveV
   }
   return rows.map((r) => {
     const c = viewerNameCache.get(r.uid);
-    return { uid: r.uid, name: c?.name ?? "", title: c?.title || "预备役" };
+    return { uid: r.uid, name: c?.name ?? "", en: c?.en ?? "", title: c?.title || "预备役" };
   });
 }
 

@@ -14,6 +14,9 @@
 import { createContext, useContext } from "react";
 import { makeT, playerDisplayName, type Locale, type PlayerNames, type TFunction } from "@/lib/i18n/core";
 
+/** 翻译函数类型再出口（core 相对路径组件不便直接引 @/lib/i18n/core 时用） */
+export type { TFunction, Locale, PlayerNames };
+
 const LocaleCtx = createContext<Locale>("zh");
 
 export function LocaleProvider({

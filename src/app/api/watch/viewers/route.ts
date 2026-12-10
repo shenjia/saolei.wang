@@ -39,7 +39,7 @@ export async function GET(req: Request) {
   const [users, scores] = await Promise.all([
     prisma.user.findMany({
       where: { id: { in: bigIds } },
-      select: { id: true, chineseName: true, sex: true, status: true },
+      select: { id: true, chineseName: true, englishName: true, sex: true, status: true },
     }),
     prisma.userScores.findMany({
       where: { id: { in: bigIds } },
@@ -64,6 +64,9 @@ export async function GET(req: Request) {
     return {
       uid,
       name: u.chineseName,
+      /* 英文名（2026-12-10 张老师报「英文站旁观列表应显示英文名」）：英文站客户端
+         按 playerDisplayName 口径挑名（en 有值用 en，为空回落中文） */
+      en: u.englishName ?? "",
       sex: u.sex,
       title,
       titleColor: TITLE_COLORS[title] ?? "#939387",
@@ -79,6 +82,6 @@ export async function GET(req: Request) {
   });
   return NextResponse.json({
     ok: true,
-    viewers: rows.map(({ uid, name, sex, title, titleColor, sinceMin }) => ({ uid, name, sex, title, titleColor, sinceMin })),
+    viewers: rows.map(({ uid, name, en, sex, title, titleColor, sinceMin }) => ({ uid, name, en, sex, title, titleColor, sinceMin })),
   });
 }
