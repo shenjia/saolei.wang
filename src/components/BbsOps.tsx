@@ -7,6 +7,7 @@ import { toast } from "./Toast";
 import { confirmDialog } from "./Confirm";
 import { RichEditor } from "./RichEditor";
 import { useDraft, useHydrated } from "./useDraft";
+import { useT } from "./LocaleProvider";
 
 async function callApi(body: Record<string, unknown>): Promise<string | null> {
   const res = await fetch("/api/bbs", {
@@ -43,6 +44,7 @@ export function ReplyForm({
   /** 当前登录用户 id（草稿按作者隔离） */
   authorId: number;
 }) {
+  const t = useT();
   const [content, setContent] = useState("");
   // 草稿秒级备份：按作者 uid + 主题 id 隔离（同主题一份草稿，引用不备份——引用由点击「回复」重新触发）
   const draft = useDraft(`bbs-reply:${authorId}:${postId}`);
@@ -75,13 +77,13 @@ export function ReplyForm({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [merged, content]);
 
-  if (locked) return <p className="text">主题已锁定，无法回复。</p>;
+  if (locked) return <p className="text">{t("主题已锁定，无法回复。")}</p>;
 
   async function onSubmit() {
     // 空内容不再禁用按钮，点了给红色气泡；服务端错误（含敏感词前置过滤）同样气泡
     // （2026-10-16 张老师要求，与发帖表单同口径）
     if (!content.trim()) {
-      toast("内容不能为空", "error");
+      toast(t("内容不能为空"), "error");
       editorAreaRef.current?.querySelector<HTMLElement>(".wys")?.focus();
       return;
     }
@@ -101,7 +103,7 @@ export function ReplyForm({
     }
     draft.clear(); // 回复成功清空草稿
     setContent("");
-    toast("回复发表成功", "success");
+    toast(t("回复发表成功"), "success");
     onQuoteCleared?.();
     setFormKey((k) => k + 1); // 清空输入框（2026-10-16 张老师要求）
     onPosted?.();
@@ -115,7 +117,7 @@ export function ReplyForm({
         key={formKey}
         initialContent={draft.value}
         minHeight={200}
-        placeholder="直接输入回复内容"
+        placeholder={t("直接输入回复内容")}
         onChange={setContent}
         notify={toast}
         quote={
@@ -130,7 +132,7 @@ export function ReplyForm({
       />
       <p className="submit_row">
         <button className="lp_submit_btn" disabled={busy} onClick={onSubmit}>
-          回复
+          {t("回复")}
         </button>{" "}
         <span className="error">{error}</span>
       </p>
@@ -150,9 +152,10 @@ export function PostOps({
   flags: { isPinned: boolean; isNice: boolean; isLocked: boolean };
 }) {
   const router = useRouter();
+  const t = useT();
 
   async function op(body: Record<string, unknown>, confirmText?: string) {
-    if (confirmText && !(await confirmDialog({ title: "删除主题", message: confirmText, danger: true, confirmText: "删除" }))) return;
+    if (confirmText && !(await confirmDialog({ title: t("删除主题"), message: confirmText, danger: true, confirmText: t("删除") }))) return;
     const err = await callApi(body);
     if (err) {
       toast(err, "error");
@@ -161,20 +164,20 @@ export function PostOps({
     // 按操作给出对应的成功气泡（2026-09-24 张老师要求全站复用 toast）
     const label =
       body.action === "delete"
-        ? "主题已删除"
+        ? t("主题已删除")
         : body.isPinned !== undefined
           ? body.isPinned
-            ? "已置顶"
-            : "已取消置顶"
+            ? t("已置顶")
+            : t("已取消置顶")
           : body.isNice !== undefined
             ? body.isNice
-              ? "已加精"
-              : "已取消精华"
+              ? t("已加精")
+              : t("已取消精华")
             : body.isLocked !== undefined
               ? body.isLocked
-                ? "已锁定"
-                : "已解锁"
-              : "操作成功";
+                ? t("已锁定")
+                : t("已解锁")
+              : t("操作成功");
     toast(label, "success");
     if (body.action === "delete") router.push("/bbs");
     else router.refresh();
@@ -185,26 +188,26 @@ export function PostOps({
       {isAdmin && (
         <>
           <a href="#" onClick={(e) => (e.preventDefault(), op({ action: "admin", id: postId, isPinned: !flags.isPinned }))}>
-            {flags.isPinned ? "取消置顶" : "置顶"}
+            {flags.isPinned ? t("取消置顶") : t("置顶")}
           </a>{" "}
           {/* 2026-10-23（张老师）：取消论坛高亮设定——「高亮」操作链接移除，
               isTop 不再可写（API 端同步忽略） */}
           <a href="#" onClick={(e) => (e.preventDefault(), op({ action: "admin", id: postId, isNice: !flags.isNice }))}>
-            {flags.isNice ? "取消精华" : "加精"}
+            {flags.isNice ? t("取消精华") : t("加精")}
           </a>{" "}
           <a href="#" onClick={(e) => (e.preventDefault(), op({ action: "admin", id: postId, isLocked: !flags.isLocked }))}>
-            {flags.isLocked ? "解锁" : "锁定"}
+            {flags.isLocked ? t("解锁") : t("锁定")}
           </a>{" "}
         </>
       )}
       {(isOwner || isAdmin) && (
         <>
-          <a href={`/bbs/edit/${postId}`}>编辑</a>{" "}
+          <a href={`/bbs/edit/${postId}`}>{t("编辑")}</a>{" "}
           <a
             href="#"
-            onClick={(e) => (e.preventDefault(), op({ action: "delete", id: postId }, "确定删除该主题吗？"))}
+            onClick={(e) => (e.preventDefault(), op({ action: "delete", id: postId }, t("确定删除该主题吗？")))}
           >
-            删除
+            {t("删除")}
           </a>
         </>
       )}
@@ -227,13 +230,14 @@ export function ReplyEdit({
   onSaved: (r: { html: string; excerpt: string }) => void;
   onCancel: () => void;
 }) {
+  const t = useT();
   const [content, setContent] = useState(initialContent);
   const [busy, setBusy] = useState(false);
   const areaRef = useRef<HTMLDivElement>(null);
 
   async function onSave() {
     if (!content.trim()) {
-      toast("内容不能为空", "error");
+      toast(t("内容不能为空"), "error");
       areaRef.current?.querySelector<HTMLElement>(".wys")?.focus();
       return;
     }
@@ -246,13 +250,13 @@ export function ReplyEdit({
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast(data.error ?? "保存失败", "error");
+        toast(data.error ?? t("保存失败"), "error");
         return;
       }
-      toast("回复已更新", "success");
+      toast(t("回复已更新"), "success");
       onSaved({ html: data.html ?? "", excerpt: data.excerpt ?? "" });
     } catch {
-      toast("网络异常，请重试", "error");
+      toast(t("网络异常，请重试"), "error");
     } finally {
       setBusy(false);
     }
@@ -263,13 +267,13 @@ export function ReplyEdit({
       <RichEditor
         initialContent={initialContent}
         minHeight={160}
-        placeholder="编辑回复内容"
+        placeholder={t("编辑回复内容")}
         onChange={setContent}
         notify={toast}
       />
       <p className="submit_row">
         <button className="lp_submit_btn" disabled={busy} onClick={onSave}>
-          保存
+          {t("保存")}
         </button>{" "}
         <a
           href="#"
@@ -278,7 +282,7 @@ export function ReplyEdit({
             onCancel();
           }}
         >
-          取消
+          {t("取消")}
         </a>
       </p>
     </div>
@@ -288,23 +292,24 @@ export function ReplyEdit({
 /** 删楼层（详情页楼层流为客户端状态：传 onDeleted 时先就地摘除，再刷新服务端计数） */
 export function ReplyDelete({ replyId, onDeleted }: { replyId: number; onDeleted?: () => void }) {
   const router = useRouter();
+  const t = useT();
   return (
     <a
       href="#"
       onClick={async (e) => {
         e.preventDefault();
-        if (!(await confirmDialog({ title: "删除回复", message: "确定删除该回复吗？", danger: true, confirmText: "删除" }))) return;
+        if (!(await confirmDialog({ title: t("删除回复"), message: t("确定删除该回复吗？"), danger: true, confirmText: t("删除") }))) return;
         const err = await callApi({ action: "delete_reply", id: replyId });
         if (err) {
           toast(err, "error");
           return;
         }
-        toast("回复已删除", "success");
+        toast(t("回复已删除"), "success");
         onDeleted?.();
         router.refresh();
       }}
     >
-      删除
+      {t("删除")}
     </a>
   );
 }

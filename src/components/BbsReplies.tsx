@@ -101,7 +101,7 @@ export function BbsReplySection({
     const res = await fetch(
       `/api/bbs/reply/more?post=${postId}&page=${page}&size=${size ?? pageSize}`
     );
-    if (!res.ok) throw new Error("加载失败");
+    if (!res.ok) throw new Error(t("加载失败"));
     return (await res.json()) as {
       items: BbsReplyItem[];
       cursor: number;
@@ -279,7 +279,7 @@ export function BbsReplySection({
       const res = await fetch(`/api/bbs?action=reply_raw&id=${r.id}`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        toast(data.error ?? "加载失败", "error");
+        toast(data.error ?? t("加载失败"), "error");
         return;
       }
       setRawMap((m) => ({ ...m, [r.id]: data.content ?? "" }));
@@ -311,7 +311,7 @@ export function BbsReplySection({
         {items.map((r, i) => (
           <div key={r.id} id={`reply-${r.id}`} className="box bbs_post">
             <p className="bbs_meta">
-              <em>{(winStart - 1) * pageSize + i + 2} 楼</em>{" "}
+              <em>{t("{n} 楼", { n: (winStart - 1) * pageSize + i + 2 })}</em>{" "}
               {r.author && (
                 <>
                   <BbsAuthorName
@@ -328,7 +328,7 @@ export function BbsReplySection({
               {/* 2026-10-27 张老师定：待审楼层对所有人可见；「审核中」徽章仅作者本人/管理员视角 */}
               {r.status === 5 && (isAdmin || viewerUid === r.author?.id) && (
                 <span className="review_pending" data-tip={t("回复已公开展示，AI 存疑转人工复核中")}>
-                  审核中
+                  {t("审核中")}
                 </span>
               )}
               {viewerUid && !locked && (
@@ -341,7 +341,7 @@ export function BbsReplySection({
                       onQuoteReply(r);
                     }}
                   >
-                    回复
+                    {t("回复")}
                   </a>
                 </span>
               )}
@@ -355,7 +355,7 @@ export function BbsReplySection({
                       onEdit(r);
                     }}
                   >
-                    {editingId === r.id ? "收起" : "编辑"}
+                    {editingId === r.id ? t("收起") : t("编辑")}
                   </a>
                 </span>
               )}
@@ -401,7 +401,7 @@ export function BbsReplySection({
       )}
 
       <div className="box" id="reply_form_anchor">
-        <h2>回复主题</h2>
+        <h2>{t("回复主题")}</h2>
         {canReply ? (
           <ReplyForm
             postId={postId}
@@ -421,7 +421,7 @@ export function BbsReplySection({
           />
         ) : (
           <p className="text login_hint">
-            <LoginLink>登录</LoginLink> 后才能回复。
+            <LoginLink>{t("登录")}</LoginLink>{t(" 后才能回复。")}
           </p>
         )}
       </div>

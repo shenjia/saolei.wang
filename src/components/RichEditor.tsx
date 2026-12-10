@@ -323,7 +323,7 @@ export function RichEditor({
     const btn = document.createElement("button");
     btn.type = "button";
     btn.className = "quote_deco_remove";
-    btn.title = "取消引用";
+    btn.title = t("取消引用");
     btn.textContent = "×";
     btn.addEventListener("click", (ev) => {
       ev.preventDefault();
@@ -702,7 +702,7 @@ export function RichEditor({
       return;
     }
     if (act === "link") {
-      const link = prompt("请输入网页链接，例如：https://www.saolei.wang/", "https://");
+      const link = prompt(t("请输入网页链接，例如：https://www.saolei.wang/"), "https://");
       if (link && link !== "https://") {
         const a = document.createElement("a");
         a.href = link;
@@ -745,7 +745,7 @@ export function RichEditor({
     const files = Array.from(e.clipboardData.files ?? []).filter((f) => f.type.startsWith("image/"));
     if (files.length) {
       e.preventDefault();
-      notify?.("正在上传粘贴的图片…", "info");
+      notify?.(t("正在上传粘贴的图片…"), "info");
       (async () => {
         for (const f of files) {
           try {
@@ -806,7 +806,7 @@ export function RichEditor({
     const res = await fetch("/api/upload/image", { method: "POST", body: fd });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      notify?.(data.error ?? "上传失败", "error");
+      notify?.(data.error ?? t("上传失败"), "error");
       return;
     }
     const im = document.createElement("img");
@@ -842,17 +842,17 @@ export function RichEditor({
   return (
     <div className="wys_wrap">
       <div className="wys_toolbar" onMouseDown={(e) => { if ((e.target as HTMLElement).closest(".wbtn")) e.preventDefault(); }} onClick={onToolbarClick}>
-        {toolbarBtn("clear", "正文", { act: "clear" })}
+        {toolbarBtn("clear", t("正文"), { act: "clear" })}
         {/* 2026-09-26 张老师定：工具只有三个格式因子，用户自己组合——
             加亮=[Title]白 / 醒目=[Sign]黄 / 加粗=[b]；[Signest]（黄+粗）按钮已删，
             UBB 标签渲染端照旧支持存量帖；[Title] 全站同步去 bold（等于只加亮） */}
-        {full && toolbarBtn("light", "加亮", { act: "wrap", tag: "Title", cls: "t-light" })}
-        {full && toolbarBtn("sign", "醒目", { act: "wrap", tag: "Sign", cls: "t-sign" })}
-        {full && toolbarBtn("b", "加粗", { act: "wrap", tag: "b", cls: "t-b" })}
-        {full && toolbarBtn("link", "🔗 链接", { act: "link" })}
-        {toolbarBtn("img", "🖼️ 贴图", { act: "pop", pop: "imgs" })}
-        {toolbarBtn("faces", "表情", { act: "pop", pop: "faces" })}
-        {toolbarBtn("mines", <><img className="bico" src="/images/mine/mine.gif" alt="" />摆雷</>, { act: "pop", pop: "mines" })}
+        {full && toolbarBtn("light", t("加亮"), { act: "wrap", tag: "Title", cls: "t-light" })}
+        {full && toolbarBtn("sign", t("醒目"), { act: "wrap", tag: "Sign", cls: "t-sign" })}
+        {full && toolbarBtn("b", t("加粗"), { act: "wrap", tag: "b", cls: "t-b" })}
+        {full && toolbarBtn("link", t("🔗 链接"), { act: "link" })}
+        {toolbarBtn("img", t("🖼️ 贴图"), { act: "pop", pop: "imgs" })}
+        {toolbarBtn("faces", t("表情"), { act: "pop", pop: "faces" })}
+        {toolbarBtn("mines", <><img className="bico" src="/images/mine/mine.gif" alt="" />{t("摆雷")}</>, { act: "pop", pop: "mines" })}
 
         {pop === "faces" && (
           <div className="wpop faces">
@@ -869,8 +869,8 @@ export function RichEditor({
             </div>
             {/* 底部 TAB 筛选（2026-09-26 张老师定）：默认新版静态（微信），备选旧版动态（QQ） */}
             <div className="wpop_tabs">
-              <button type="button" className={`wbtn wbtn_sw${faceVer === "v2" ? " on" : ""}`} data-fv="v2" onClick={() => { faceVerRef.current = "v2"; setFaceVer("v2"); }}>新版静态</button>
-              <button type="button" className={`wbtn wbtn_sw${faceVer === "v1" ? " on" : ""}`} data-fv="v1" onClick={() => { faceVerRef.current = "v1"; setFaceVer("v1"); }}>旧版动态</button>
+              <button type="button" className={`wbtn wbtn_sw${faceVer === "v2" ? " on" : ""}`} data-fv="v2" onClick={() => { faceVerRef.current = "v2"; setFaceVer("v2"); }}>{t("新版静态")}</button>
+              <button type="button" className={`wbtn wbtn_sw${faceVer === "v1" ? " on" : ""}`} data-fv="v1" onClick={() => { faceVerRef.current = "v1"; setFaceVer("v1"); }}>{t("旧版动态")}</button>
             </div>
           </div>
         )}
@@ -903,7 +903,7 @@ export function RichEditor({
                   key={sym}
                   src={`/images/mine/${name.toLowerCase()}.gif`}
                   alt=""
-                  title={tip}
+                  title={t(tip)}
                   onClick={() => insertNodeAtCaret(makeMineImg(sym))}
                 />
               ))}
@@ -916,17 +916,17 @@ export function RichEditor({
                 onClick={() => insertNodeAtCaret(makeMineImg("X"))}
               />
             </div>
-            <div className="wpop_tip">可用数字快捷键</div>
+            <div className="wpop_tip">{t("可用数字快捷键")}</div>
           </div>
         )}
         {pop === "imgs" && (
           <div className="wpop imgsup">
             <button type="button" className="wup_area" onClick={pickAndUpload} disabled={uploading}>
-              {uploading ? "上传中…" : <>🖼️ <b>点击选择本地图片</b><br />自动压缩至 200K 内上传服务器</>}
+              {uploading ? t("上传中…") : <>🖼️ <b>{t("点击选择本地图片")}</b><br />{t("自动压缩至 200K 内上传服务器")}</>}
             </button>
             <div className="wlink_row">
               <input
-                placeholder="或输入图片链接 http(s)://"
+                placeholder={t("或输入图片链接 http(s)://")}
                 onKeyDown={(e) => {
                   if (e.key !== "Enter") return;
                   e.preventDefault();

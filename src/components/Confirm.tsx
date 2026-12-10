@@ -14,6 +14,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useT } from "./LocaleProvider";
 
 export type ConfirmOptions = {
   /** 浮窗标题（如「清空消息」「删除录像」） */
@@ -97,6 +98,9 @@ export function confirmDialogChecked(options: ConfirmOptions): Promise<ConfirmCh
 }
 
 export function ConfirmHost() {
+  // 默认按钮文案走词典（2026-12-10：论坛删除确认接 i18n 时顺带；英文站全站确认浮窗
+  // 默认「确定/取消」变 OK/Cancel，中文站显示键名原样零变化；调用方显式传值优先）
+  const t = useT();
   const [queue, setQueue] = useState<Pending[]>([]);
   const current = queue[0];
   const confirmRef = useRef<HTMLButtonElement>(null);
@@ -210,7 +214,7 @@ export function ConfirmHost() {
             className={`button small${o.cancelHoverRose ? " cancel_rose" : ""}`}
             onClick={() => finish(false)}
           >
-            {o.cancelText ?? "取消"}
+            {o.cancelText ?? t("取消")}
           </button>
           <button
             type="button"
@@ -218,7 +222,7 @@ export function ConfirmHost() {
             className={`button small ${o.danger ? "danger" : "active"}`}
             onClick={() => finish(true)}
           >
-            {o.confirmText ?? "确定"}
+            {o.confirmText ?? t("确定")}
           </button>
         </div>
       </div>

@@ -15,6 +15,7 @@ import { useRouter } from "next/navigation";
 import { toast } from "./Toast";
 import { RichEditor } from "./RichEditor";
 import { useDraft, useHydrated } from "./useDraft";
+import { useT } from "./LocaleProvider";
 
 /** 帖子草稿结构：标题 + 板块 + 正文（UBB），一体存取 */
 interface PostDraft {
@@ -59,6 +60,9 @@ export function PostForm({
   const [content, setContent] = useState(initialContent);
   const [busy, setBusy] = useState(false);
   const router = useRouter();
+  // 英文站 i18n（2026-12-10 张老师报「发帖页完全没翻译」）：全部固定文案过 t()，
+  // 板块名 boards 由服务端传中文键、显示处译出（同列表页口径）
+  const t = useT();
   // 空内容红气泡后自动定位（2026-10-16 张老师要求）：标题框 / 正文画布（.wys contenteditable）
   const titleRef = useRef<HTMLInputElement>(null);
   const editorAreaRef = useRef<HTMLDivElement>(null);
@@ -94,12 +98,12 @@ export function PostForm({
   async function onSubmit() {
     // 空标题/空正文不再禁用按钮，点了给红色气泡（2026-10-16 张老师要求）
     if (!title.trim()) {
-      toast("标题不能为空", "error");
+      toast(t("标题不能为空"), "error");
       titleRef.current?.focus();
       return;
     }
     if (!content.trim()) {
-      toast("内容不能为空", "error");
+      toast(t("内容不能为空"), "error");
       editorAreaRef.current?.querySelector<HTMLElement>(".wys")?.focus();
       return;
     }
@@ -116,19 +120,19 @@ export function PostForm({
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       // 敏感词等服务端拒绝只走红色气泡，不在「返回」旁再写一行
-      toast(data.error ?? "提交失败", "error");
+      toast(data.error ?? t("提交失败"), "error");
       return;
     }
     const data = await res.json();
     draft.clear(); // 发布/保存成功清空草稿
-    toast(postId ? "帖子已更新" : "发帖成功", "success");
+    toast(postId ? t("帖子已更新") : t("发帖成功"), "success");
     router.push(`/bbs/${postId ?? data.id}`);
   }
 
   return (
     <div className="post_form">
       <div className="post_head">
-        <h1>{postId ? "编辑主题" : "发布主题"}</h1>
+        <h1>{postId ? t("编辑主题") : t("发布主题")}</h1>
         <div className="board_tabs">
           {sorted.map(([id, name]) => (
             <button
@@ -137,7 +141,7 @@ export function PostForm({
               className={`board_tab${board === id ? " on" : ""}`}
               onClick={() => setBoard(id)}
             >
-              {name}
+              {t(name)}
             </button>
           ))}
         </div>
@@ -146,7 +150,7 @@ export function PostForm({
         <input
           ref={titleRef}
           type="text"
-          placeholder="主题标题（100 字以内）"
+          placeholder={t("主题标题（100 字以内）（发帖）")}
           maxLength={100}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
@@ -157,16 +161,16 @@ export function PostForm({
           key={editorKey}
           initialContent={content}
           minHeight={300}
-          placeholder="直接输入正文，工具栏可插入表情与雷图"
+          placeholder={t("直接输入正文，工具栏可插入表情与雷图")}
           onChange={setContent}
           notify={toast}
         />
       </div>
       <p className="submit_row">
         <button className="lp_submit_btn" disabled={busy} onClick={onSubmit}>
-          {postId ? "保存修改" : "发布主题"}
+          {postId ? t("保存修改") : t("发布主题")}
         </button>{" "}
-        <Link className="btn_back" href="/bbs">返回</Link>
+        <Link className="btn_back" href="/bbs">{t("返回")}</Link>
       </p>
     </div>
   );

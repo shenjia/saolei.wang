@@ -18,6 +18,7 @@ import { BbsAuthorName, TitleBadge } from "@/components/Cells";
 import { UserPanel } from "@/components/UserCard";
 import { BbsReadMark } from "@/components/BbsRead";
 import { prisma } from "@/lib/db";
+import { getI18n } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 
@@ -38,9 +39,11 @@ export async function generateMetadata({
     select: { title: true, board: true },
   });
   if (!p) return {};
+  // 英文站分类名走短译名（2026-12-10，同列表页/首页口径）
+  const { t } = await getI18n();
   const board = BBS_BOARD_NAMES[p.board];
   // 老 ASP 实体解码（2026-10-15，同页面 h1 口径；此处独立直查不走 getPost）
-  return { title: `${board ? `【${board}】` : ""}${decodeLegacyEntities(p.title)}` };
+  return { title: `${board ? `【${t(board)}】` : ""}${decodeLegacyEntities(p.title)}` };
 }
 
 export default async function BbsTitlePage({
@@ -82,6 +85,9 @@ export default async function BbsTitlePage({
     startPage > 1 ? startPage : undefined
   );
 
+  // 英文站 i18n（2026-12-10 张老师报「帖子页也没翻译」）：服务端固定文案 + 分类名走短译名
+  const { t } = await getI18n();
+
   return (
     <div id="page" className="two_columns">
       {/* 已读标记：进详情页即记录（列表页标题变灰，2026-09-26 张老师要求）；
@@ -105,24 +111,24 @@ export default async function BbsTitlePage({
                         : "")
                 }
               >
-                {BBS_BOARD_NAMES[post.board]}
+                {t(BBS_BOARD_NAMES[post.board])}
               </span>
               {post.title}
               {/* 2026-10-27：待审主题对所有人可见；「审核中」徽章仅作者本人/管理员视角渲染 */}
               {post.status === 5 && (admin || session?.uid === post.author?.id) && (
-                <span className="review_pending" data-tip="文章已公开展示，AI 存疑转人工复核中">
-                  审核中
+                <span className="review_pending" data-tip={t("文章已公开展示，AI 存疑转人工复核中")}>
+                  {t("审核中")}
                 </span>
               )}
               {post.isNice && (
-                <span className="bbs_star" data-tip="精华">
+                <span className="bbs_star" data-tip={t("精华")}>
                   ★
                 </span>
               )}
               {/* 2026-10-16（张老师）：恢复详情页置顶标记（09-26「详情页不显示」口径作废），
                   同列表页 .bbs_top ▲ + data-tip「置顶」hover 气泡，样式全局复用零新增 CSS */}
               {post.isPinned && (
-                <span className="bbs_top" data-tip="置顶">
+                <span className="bbs_top" data-tip={t("置顶")}>
                   ▲
                 </span>
               )}
@@ -140,12 +146,12 @@ export default async function BbsTitlePage({
                   <TitleBadge title={post.author.title} classic={post.author.old} link />{" "}
                 </>
               )}
-              发表于 <RelTime time={post.createTime} max={TIME_YEAR} />　
+              {t("发表于")} <RelTime time={post.createTime} max={TIME_YEAR} />　
               <span className="bbs_count">
                 {post.clicks}{" "}
-                <span className="bbs_count_unit">次浏览</span>{" "}
+                <span className="bbs_count_unit">{t("次浏览")}</span>{" "}
                 {post.replies}{" "}
-                <span className="bbs_count_unit">条评论</span>
+                <span className="bbs_count_unit">{t("条评论")}</span>
               </span>
               {session && (
                 <PostOps

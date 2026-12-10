@@ -22185,6 +22185,13 @@ body.en #page.bbs_old .bbs_list th.time {
 body.en #page.bbs_old .bbs_list td.user .title em {
   display: none;
 }
+/* 英文版作者列字体缩小（2026-12-10 张老师报「缩小 Author 列字体，军衔标记有时折行」）：
+   16px 下长名行「名字+性别标记+徽章」合计 ~154px 超可用 150px（Zhao Yuan Xiang /
+   Zheng Wei Qiang 实测折行 3/19）。名字缩到 14px（站内表格小字口径）后最宽行
+   ~146px 放下。只缩玩家名字体，头像与徽章不动（行高保持一致）。 */
+body.en #page.bbs_old .bbs_list td.user .avatar_link {
+  font-size: 14px;
+}
 
 /* ---------- 对决页卡片名字行（2026-12-09 19:04 张老师定，英文版） ----------
    「调整人名字体，让性别标记和军衔图标保证能显示在人名后面；必要时可让这两个标记绝对定位
