@@ -10,7 +10,8 @@ import { evfToRawvf } from "@/lib/evf";
 import { rmvToRawvf } from "@/lib/rmv";
 import { formatRawvf, checkProgramVersion } from "@/lib/rawvf";
 import { scoreTime } from "@/lib/format";
-import { useT } from "./LocaleProvider";
+import { useLocale, useT } from "./LocaleProvider";
+import { translateServerMessage, type TFunction } from "@/lib/i18n/core";
 
 const MAX_SIZE = 500 * 1024; // 与服务端一致（旧版 plupload max_file_size: 500kb）
 
@@ -89,7 +90,7 @@ function playSoundQueued(src: string) {
 
 /** 收集墙气泡 HTML（与练习页 buildWallToastHtml 同款结构；级别三色内联注入
  *  --wall-on，墙根挂 wall_fast 走加速动画。内容全是数字/固定文案，无注入面） */
-function buildWallHtml(c: Celebrate, level: Meta["level"]): string {
+function buildWallHtml(c: Celebrate, level: Meta["level"], t: TFunction): string {
   const wall = c.wall;
   if (!wall || !Array.isArray(wall.values) || wall.values.length === 0) return "";
   const color = level === "int" ? "#fd971f" : level === "exp" ? "#e6db74" : "#a6e22e";
@@ -107,8 +108,8 @@ function buildWallHtml(c: Celebrate, level: Meta["level"]): string {
       : "";
   return (
     `<div class="bbv_wall wall_fast wall_lv_${level}" style="--wall-on:${color}">` +
-    `<div class="wall_msg">恭喜收集到了${LEVEL_TAG[level].label} ${c.newBv} BV！</div>` +
-    `<div class="wall_hint">已自动点亮收集墙</div>` +
+    `<div class="wall_msg">${t("恭喜收集到了{lv} {bv} BV！", { lv: t(LEVEL_TAG[level].label), bv: c.newBv })}</div>` +
+    `<div class="wall_hint">${t("已自动点亮收集墙")}</div>` +
     bar +
     `<div class="wall_grid">${cells}</div>` +
     `</div>`
@@ -177,14 +178,15 @@ function queueCelebrations(
   meta: Meta | undefined,
   res: { firstBv?: number; pbBv?: number; pbPrev?: number; celebrate?: Celebrate | null },
   okCount: number,
-  total: number
+  total: number,
+  t: TFunction
 ) {
   if (!meta) return;
-  const lvName = LEVEL_TAG[meta.level].label;
+  const lvName = t(LEVEL_TAG[meta.level].label);
   if (res.firstBv === 1 && res.celebrate) {
     playSoundQueued("/sounds/bv.mp3");
-    const msg = `恭喜收集到了${lvName} ${res.celebrate.newBv} BV！`;
-    const html = buildWallHtml(res.celebrate, meta.level);
+    const msg = t("恭喜收集到了{lv} {bv} BV！", { lv: lvName, bv: res.celebrate.newBv });
+    const html = buildWallHtml(res.celebrate, meta.level, t);
     if (html) enqueueCelebrate({ msg, cls: "green", holdMs: 2000, html });
     else enqueueCelebrate({ msg, cls: "green", holdMs: 2000 }); // 墙数据缺失兜底：纯文本
   }
@@ -193,14 +195,14 @@ function queueCelebrations(
     const oldT = ((res.pbPrev ?? 0) / 1000).toFixed(3);
     const newT = (meta.timeMs / 1000).toFixed(3);
     enqueueCelebrate({
-      msg: `恭喜打破${lvName}${meta.bbbv}BV的时间记录！${oldT} -> ${newT}`,
+      msg: t("恭喜打破{lv}{bv}BV的时间记录！{oldT} -> {newT}", { lv: lvName, bv: meta.bbbv ?? "", oldT, newT }),
       cls: "gold",
       holdMs: 3000,
     });
   }
   if (okCount > 0 && total > 0 && okCount === total) {
     // 全部传完的汇总气泡垫底（绿）：只报成功总数，失败的走行内红字 + 汇总红气泡
-    enqueueCelebrate({ msg: `成功上传 ${okCount} 个录像，等待审核`, cls: "green", holdMs: 1000 });
+    enqueueCelebrate({ msg: t("成功上传 {n} 个录像，等待审核", { n: okCount }), cls: "green", holdMs: 1000 });
   }
 }
 
@@ -208,7 +210,8 @@ function queueCelebrations(
   // 服务端成功/限流响应都带 remaining（每周剩余额度权威值），用于校准本地配额推算
   function uploadOne(
     file: File,
-    onProgress: (pct: number) => void
+    onProgress: (pct: number) => void,
+    t: TFunction
   ): Promise<{
     ok: boolean;
     error?: string;
@@ -269,9 +272,9 @@ function queueCelebrations(
           pbPrev: data.pbPrev,
           celebrate: data.celebrate ?? null,
         });
-      else resolve({ ok: false, error: data.error ?? `上传失败（HTTP ${xhr.status}）`, remaining });
+      else resolve({ ok: false, error: data.error ?? t("上传失败（HTTP {n}）", { n: xhr.status }), remaining });
     };
-    xhr.onerror = () => resolve({ ok: false, error: "网络错误，上传中断" });
+    xhr.onerror = () => resolve({ ok: false, error: t("网络错误，上传中断") });
     const form = new FormData();
     form.append("file", file);
     xhr.send(form);
@@ -281,13 +284,16 @@ function queueCelebrations(
         () =>
           ({
             ok: false,
-            error: "无法读取文件，文件可能已被移动、重命名或删除，请移除后重新选择",
+            error: t("无法读取文件，文件可能已被移动、重命名或删除，请移除后重新选择"),
           }) as { ok: false; error: string }
       );
   }
 
 export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
                                                                                 const t = useT();
+  // 服务端返回的报错/提示文案是中文拼的，英文站显示前经 translateServerMessage 译出（与 LoginPanel 同做法）
+  const locale = useLocale();
+  const srv = useCallback((msg: string) => translateServerMessage(locale, msg), [locale]);
   const inputRef = useRef<HTMLInputElement>(null);
   const seqRef = useRef(0);
   const [items, setItems] = useState<Item[]>([]);
@@ -339,7 +345,7 @@ export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
           if (tooOld) {
             applyItems(
               itemsRef.current.map((i) =>
-                i.key === key ? { ...i, status: "invalid" as const, message: tooOld } : i
+                i.key === key ? { ...i, status: "invalid" as const, message: srv(tooOld) } : i
               )
             );
             return;
@@ -353,7 +359,7 @@ export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
           // 解析失败不显示成绩，交由服务端上传时给出具体错误
         });
     },
-    [applyItems]
+    [applyItems, srv]
   );
 
   const addFiles = useCallback(
@@ -378,10 +384,10 @@ export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
         let message = "";
         if (ext !== "mvf" && ext !== "avf" && ext !== "evf" && ext !== "rmv") {
           status = "invalid";
-          message = "只支持 mvf / avf / evf / rmv 格式的录像";
+          message = t("只支持 mvf / avf / evf / rmv 格式的录像");
         } else if (file.size > MAX_SIZE) {
           status = "invalid";
-          message = "文件大小不能超过 500KB";
+          message = t("文件大小不能超过 500KB");
         }
         added.push({ key: `${Date.now()}-${seqRef.current++}`, file, status, progress: 0, message });
       }
@@ -393,7 +399,7 @@ export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
         parseMeta(item.key, item.file, ext);
       }
     },
-    [applyItems, parseMeta, serverRemaining, showQuotaBubble]
+    [applyItems, parseMeta, serverRemaining, showQuotaBubble, t]
   );
 
   const update = useCallback(
@@ -445,7 +451,7 @@ export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
     setSeq([done, targets.length]);
     for (const item of targets) {
       update(item.key, { status: "uploading", progress: 0, message: "" });
-      const res = await uploadOne(item.file, (pct) => update(item.key, { progress: pct }));
+      const res = await uploadOne(item.file, (pct) => update(item.key, { progress: pct }), t);
       // 服务端权威校准（成功与限流响应都带 remaining）；列表待传数随状态流转
       // 自动增减，显示值无需在此额外扣减
       if (typeof res.remaining === "number") setServerRemaining(res.remaining);
@@ -456,18 +462,18 @@ export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
           status: "success",
           progress: 100,
           message: res.noRecord
-            ? "上传成功，等待审核（3BV 低于级别下限，成绩不计入排行）"
-            : "上传成功，等待审核",
+            ? t("上传成功，等待审核（3BV 低于级别下限，成绩不计入排行）")
+            : t("上传成功，等待审核"),
         });
         okCount++;
         // 庆祝气泡（2026-11-10 张老师需求）：新收集 BV / 破本BV最好成绩，
         // 排行模式同款串行气泡 + 提示音（运气盘 noRecord 不庆祝）
         if (!res.noRecord) {
           const cur = item; // 闭包内捕获（meta 解析是异步的，取此刻卡片元数据）
-          queueCelebrations(cur.meta, res, okCount, targets.length);
+          queueCelebrations(cur.meta, res, okCount, targets.length, t);
         }
       } else {
-        update(item.key, { status: "error", message: res.error ?? "上传失败" });
+        update(item.key, { status: "error", message: res.error ? srv(res.error) : t("上传失败") });
         failCount++;
       }
       done++;
@@ -477,9 +483,9 @@ export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
     setSeq(null);
     // 汇总气泡：全成功绿（已并入庆祝队列尾，见 queueCelebrations）、有失败红（行内逐条状态保留）
     if (failCount > 0) {
-      toast(`${okCount} 个上传成功，${failCount} 个失败`, "error");
+      toast(t("{ok} 个上传成功，{fail} 个失败", { ok: okCount, fail: failCount }), "error");
     } else if (okCount === 0) {
-      toast(`成功上传 ${okCount} 个录像，等待审核`, "success");
+      toast(t("成功上传 {n} 个录像，等待审核", { n: okCount }), "success");
     }
   }
 
@@ -588,7 +594,7 @@ export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
                         padding: "0 4px",
                       }}
                     >
-                      {LEVEL_TAG[item.meta.level].label}
+                      {t(LEVEL_TAG[item.meta.level].label)}
                     </span>
                     <b>{scoreTime(item.meta.timeMs) || "—"}</b>
                     {item.meta.noflag && <span style={{ color: "#75715e", fontSize: 12 }}>NF</span>}
@@ -602,7 +608,7 @@ export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
                 )}
               </span>
               <span className="message">
-                {item.message || (item.status === "uploading" ? `上传中 ${item.progress}%` : "")}
+                {item.message || (item.status === "uploading" ? t("上传中 {n}%", { n: item.progress }) : "")}
               </span>
             </div>
             <span
@@ -686,7 +692,7 @@ export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
             <path d="M6 10l6-6 6 6" />
             <path d="M4 20h16" />
           </svg>
-          {seq ? `上传中（${seq[0]}/${seq[1]}）…` : t("开始上传")}
+          {seq ? t("上传中（{done}/{total}）…", { done: seq[0], total: seq[1] }) : t("开始上传")}
         </button>
         {items.length > 0 && (
           <button
