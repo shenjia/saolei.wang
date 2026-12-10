@@ -336,7 +336,7 @@ export default async function AdminDashboard() {
             <>
               今日 <b>+{openmsKpi.importedToday}</b>
               <br />
-              下载队列 <b>{openmsKpi.pending.toLocaleString("zh-CN")}</b> 盘
+              队列{openmsKpi.pending.toLocaleString("zh-CN")}
             </>
           }
         />
