@@ -28,6 +28,9 @@ export const dynamic = "force-dynamic";
 interface NotifyStreamer {
   uid: number;
   name: string;
+  /** 英文名原始值（2026-12-10 23:4x）：与 /api/watch/online 同因——服务端 dispName
+   *  在 ?lang=en 调试语言下判不出 en，客户端按本字段本地挑名 */
+  en: string;
   /** 显示名（2026-12-10 英文站）：en＝英文名（空回落中文）；zh＝中文名。与
    *  /api/watch/online 同口径——name 字段保持中文原名，显示一律取本字段 */
   dispName: string;
@@ -91,6 +94,7 @@ export async function GET(req: Request) {
     out.push({
       uid,
       name: u.chineseName,
+      en: u.englishName ?? "",
       dispName: playerDisplayName(locale, u),
       abbr: rankAbbr(locale, t.name),
       sex: u.sex,

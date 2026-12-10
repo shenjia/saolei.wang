@@ -30,7 +30,7 @@ import { DefaultAvatar } from "@/components/DefaultAvatar";
 import { RankBadge } from "@/components/RankBadge";
 import { sfxPlay, sfxPrefetch } from "@/lib/sfx";
 import { LEVEL_NAMES, type VideoLevel } from "@/lib/config";
-import { useT, useLocale } from "@/components/LocaleProvider";
+import { useT, useLocale, usePlayerName } from "@/components/LocaleProvider";
 
 /* 英文站级别缩写（2026-12-10）：与主仓 LEVEL_SHORT 同值，另列免耦合 */
 const LV_EN: Record<string, string> = { beg: "Beg", int: "Int", exp: "Exp", cus: "Custom" };
@@ -49,6 +49,9 @@ export function isRegisteredLiveNotify(el: Element): boolean {
 
 interface NotifyStreamer {
   uid: number;
+  /** 英文名原始值（2026-12-10 23:4x）：服务端 dispName 在 ?lang=en 调试语言下判不出
+   *  en（API fetch 不带 ?lang=）——显示改渲染层 usePlayerName 本地挑（en 空回落 name） */
+  en?: string;
   /** 显示名（2026-12-10 英文站）：en＝英文名；缺省（旧响应）回落 name */
   dispName?: string;
   name: string;
@@ -148,6 +151,9 @@ function LiveNotifyCard({
   // 文案随语言（2026-12-10 张老师报「/watch 整体需要翻译」）；级别名英文站用缩写
   const t = useT();
   const isEn = useLocale() === "en";
+  /* 人名按语言挑（2026-12-10 23:4x）：服务端 dispName 在 ?lang=en 下判不出 en——
+     改渲染层 usePlayerName 本地挑（en 原始字段，空回落 name），与 /online 列表同口径 */
+  const dispOf = usePlayerName();
   const s = card.streamer;
 
   /* 每张卡独立计时；slot 变化只驱动位移，不重置 15 秒停留时间。
@@ -173,7 +179,7 @@ function LiveNotifyCard({
           ? <DefaultAvatar sex={s.sex} size="small" className="live_notify_avatar" alt={s.name} />
           : /* eslint-disable-next-line @next/next/no-img-element */
             <img className="live_notify_avatar" src={s.avatar} alt={s.name} />}
-        <span className="live_notify_name">{s.dispName ?? s.name}</span>
+        <span className="live_notify_name">{dispOf({ chineseName: s.name, englishName: s.en })}</span>
         <span className={`gender ${s.sex ? "male" : "female"}`} aria-label={s.sex ? t("男") : t("女")} />
         <span className="live_notify_rank">
           {/* 军衔图标只中文站显示（2026-12-10 张老师定：英文站隐藏图标、只留缩写文字） */}

@@ -53,6 +53,9 @@ interface OnlineStreamerRow {
   /** 宽限行（2026-12-02 方案A）：true＝心跳已停但上一场刚结束（列表宽限 60s 内）
    *  ——客户端灰点标「上一局已结束」、点击不跳转（feed 此时恒空）；不计入观众数 */
   stale: boolean;
+  /** 英文名原始值（2026-12-10 23:4x）：服务端 dispName 在 ?lang=en 调试语言下判不出
+   *  en（API fetch 不带 ?lang=，getLocale 落 zh）——客户端改按本字段本地挑名 */
+  en: string;
   /** 显示名（2026-12-10 英文站）：en＝英文名（空回落中文）；zh 与 name 相同。name 字段保持中文原名
    *  不变（排序/其它调用方依赖它），显示一律取本字段 */
   dispName: string;
@@ -129,6 +132,7 @@ export async function GET(req: Request) {
     rows.push({
       uid,
       name: u.chineseName,
+      en: u.englishName ?? "",
       dispName: playerDisplayName(locale, u),
       abbr: rankAbbr(locale, t.name),
       title: t.name,
