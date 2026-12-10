@@ -14,10 +14,11 @@ import type { TitleMemberRow } from "@/lib/queries";
 import { scoreTime, formatDate } from "@/lib/format";
 import { INVALID_3BVS_TIP, LEVEL_SHORT, type Level } from "@/lib/config";
 import { RankingName, TitleBadge } from "./Cells";
+import { RankCell } from "./RankingRows";
 import { SystemText } from "./SystemText";
 import { noFocusJump } from "./useKeepScroll";
 import { TotalCount } from "./TotalCount";
-import { useLocale } from "./LocaleProvider";
+import { useLocale, useT } from "./LocaleProvider";
 
 const COLS: { by: string; label: string; cls: string }[] = [
   { by: "beg_time", label: "初级", cls: "c_beg" },
@@ -31,6 +32,7 @@ const COLS: { by: string; label: string; cls: string }[] = [
 ];
 
 function ScoreCell({ row, col }: { row: TitleMemberRow; col: (typeof COLS)[number] }) {
+  const t = useT();
   const v = row.scores[col.by];
   const isTime = col.by.endsWith("_time");
   // 有初级时间但 3BV 未达限界时，初级 3BV/s=0 是有效零纪录
@@ -50,7 +52,7 @@ function ScoreCell({ row, col }: { row: TitleMemberRow; col: (typeof COLS)[numbe
   return (
     <td className={col.cls}>
       {videoId ? (
-        <Link href={`/video/${videoId}`} target="_blank" prefetch={false} title={neg ? undefined : "点击查看录像"}>
+        <Link href={`/video/${videoId}`} target="_blank" prefetch={false} title={neg ? undefined : t("点击查看录像")}>
           {inner}
         </Link>
       ) : (
@@ -146,18 +148,19 @@ export function TitleMemberList({
   }
 
   const isReserve = title === "预备役";
+  const t = useT();
 
   return (
     <>
       <table cellPadding={0} cellSpacing={0} className="ranking_table title_members">
         <thead>
           <tr>
-            <th>排名</th>
-            <th className="name">姓名</th>
+            <th>{t("排名")}</th>
+            <th className="name">{t("姓名")}</th>
             <th>
               <SystemText />
             </th>
-            {isReserve ? <th>注册时间</th> : COLS.map((c) => <th key={c.by}>{headerLabel(c)}</th>)}
+            {isReserve ? <th>{t("注册时间")}</th> : COLS.map((c) => <th key={c.by}>{headerLabel(c)}</th>)}
           </tr>
         </thead>
         <tbody>
@@ -168,14 +171,16 @@ export function TitleMemberList({
               className={myId != null && u.id === myId ? "highlight" : undefined}
             >
               <td className="rank">
+                {/* 名次格（2026-12-10 i18n）：排行局=RankCell（en=No.N 数字金色，与排行榜统一）；
+                    预备役序号 zh 仍「第 N 名」，en 同样走 No.N 口径 */}
                 {isReserve ? (
-                  <>
-                    第&nbsp;<em>{i + 1}</em>&nbsp;名
-                  </>
+                  locale === "en" ? (
+                    <>No.&nbsp;<em>{i + 1}</em></>
+                  ) : (
+                    <>第&nbsp;<em>{i + 1}</em>&nbsp;名</>
+                  )
                 ) : (
-                  <>
-                    第&nbsp;<em>{u.rank}</em>&nbsp;位
-                  </>
+                  <RankCell n={u.rank} />
                 )}
               </td>
               <td className="name">
@@ -194,7 +199,7 @@ export function TitleMemberList({
           {rows.length === 0 && (
             <tr>
               <td colSpan={isReserve ? 4 : 11} style={{ textAlign: "center" }}>
-                暂无数据
+                {t("暂无数据")}
               </td>
             </tr>
           )}
@@ -209,14 +214,14 @@ export function TitleMemberList({
             onMouseDown={noFocusJump}
             onClick={loadMore}
           >
-            {loading ? "加载中…" : "加载更多"}
+            {loading ? t("加载中…") : t("加载更多")}
           </button>
         )}
         {/* 2026-09-26 张老师要求：显示剩余条数而非总数 */}
         <TotalCount total={total} loaded={rows.length} unit="人" />
         {myId != null && myOffset != null && myOffset >= 0 && !located && (
           <button type="button" className="button small" disabled={locating} onClick={locateMe}>
-            {locating ? "定位中…" : "我在哪里?"}
+            {locating ? t("定位中…") : t("我在哪里?")}
           </button>
         )}
       </div>

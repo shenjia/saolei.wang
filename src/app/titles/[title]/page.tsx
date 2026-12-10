@@ -10,7 +10,7 @@ import { TITLE_COLORS, TITLE_CONDITIONS } from "@/lib/config";
 import { getSession } from "@/lib/auth";
 import { RankBadge } from "@/components/RankBadge";
 import { getI18n } from "@/lib/i18n/server";
-import { rankAbbr } from "@/lib/i18n/core";
+import { translateNumbered } from "@/lib/i18n/core";
 import { TitleMemberList } from "@/components/TitleMemberList";
 
 export const dynamic = "force-dynamic";
@@ -23,8 +23,10 @@ export async function generateMetadata({ params }: { params: Promise<{ title: st
 }
 
 export default async function TitleMembersPage({ params }: { params: Promise<{ title: string }> }) {
-  // 页头军衔名英文站显示缩写（2026-12-09 张老师定）
+  // 页头军衔名英文站显示全称（2026-12-10 张老师定，改 12-09 的缩写口径——与 /titles 徽章墙一致）；
+  // 人数/条件文案同 /titles 卡片口径（en 去掉「共」前缀、单数 player、条件走词典）
   const { t: tr, locale } = await getI18n();
+  const en = locale === "en";
   const raw = (await params).title;
   const t = decodeURIComponent(raw);
   const count = await getTitleMemberCount(t);
@@ -48,14 +50,16 @@ export default async function TitleMembersPage({ params }: { params: Promise<{ t
             <RankBadge title={t} size={72} />
           </Link>
           <span className="badge_name" style={{ color: TITLE_COLORS[t] }}>
-            {rankAbbr(locale, t) ?? tr(t)}
+            {tr(t)}
           </span>
           <span className="count">
-            共 <em>{count.toLocaleString("zh-CN")}</em> 人{" "}
+            {en ? "" : `${tr("共")} `}
+            <em>{count.toLocaleString("zh-CN")}</em>{" "}
+            {en && count === 1 ? "player" : tr("人")}{" "}
             {(() => {
               const c = TITLE_CONDITIONS[t];
               if (!c) return null;
-              return c[1] ? <>{c[0]}<em>{c[1]}</em></> : <>{c[0]}</>;
+              return c[1] ? <>{tr(c[0])}<em>{translateNumbered(locale, c[1])}</em></> : <>{tr(c[0])}</>;
             })()}
           </span>
         </h1>
