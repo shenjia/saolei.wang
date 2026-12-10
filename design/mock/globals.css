@@ -1,3 +1,4 @@
+/* design/mock/：高保真稿用的样式快照，仅供静态预览，不参与构建（CI rsync 已排除 design/）。 */
 /* [project]/src/app/globals.css [app-client] (css) */
 .pager {
   clear: both;
