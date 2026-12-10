@@ -69,7 +69,7 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
       <AvatarCell id={news.author.id} name={news.author.chineseName} englishName={news.author.englishName} sex={news.author.sex} className="author" gender="small" link />
       {/* 英文版动态里隐藏军衔名（2026-12-10 张老师定）：只留盾形徽章，hover 气泡仍出全称；
           中文站不传 hideName，形态不变 */}
-      <FitBadge title={title} classic={classic} link />
+      <FitBadge title={title} classic={classic} link hideName={locale === "en"} />
     </>
   );
   // 关注/取关动态（2026-11-18）：被关注人（news.reference）批量带出为 news.followee，
@@ -294,6 +294,7 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
                             title={news.videoOwner.titles?.m ?? ""}
                             classic={news.videoOwner.titles?.c ?? null}
                             link
+                            hideName={locale === "en"}
                           />
                           {locale !== "en" && tr("的")}</>
                       ) : d.vn ? (
@@ -355,7 +356,7 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
                   gender="small"
                   link
                 />
-                <FitBadge title={followee.title ?? ""} classic={followee.classic ?? null} link />
+                <FitBadge title={followee.title ?? ""} classic={followee.classic ?? null} link hideName={locale === "en"} />
               </>
             ) : (
               <Link href={`/user/${news.reference}`} target="_blank" prefetch={false} className="score news_article">
