@@ -3810,6 +3810,33 @@ const fetchBvCollection = unstable_cache(
   { revalidate: 3600, tags: ["bv-collection"] }
 );
 
+/**
+ * BV 收集聚合 single-flight（2026-12-11 慢 SQL 巡检）：unstable_cache 只缓存结果、
+ * 不做并发去重，缓存 miss/失效时 N 个并发请求会各自执行 30 万行级聚合互抢 CPU
+ * ——12-10 15:10 曾 12 秒内 8 并发把单条从 ~2.4s 拉到 26.1s（正落 14-17 高峰窗），
+ * 而 rE 恒定 86,320 / Lock=0 说明计划没坏，纯属同键重复重建。
+ * 按 nf 两套键做进程内去重：同键只放行一个 fetchBvCollection，其余共享同一 Promise；
+ * 成功或失败都立刻删键（不缓存错误，失败后下一请求可重试）。
+ * 用 globalThis 挂载而非模块级变量：Next.js 会把 lib 打进多个 server chunk，
+ * 模块级 Map 会各持一份，globalThis 才能保证同进程内唯一。
+ */
+const gBv = globalThis as typeof globalThis & {
+  __bvCollectionInFlight?: Map<string, Promise<BvRankingEntry[]>>;
+};
+const bvCollectionInFlight =
+  gBv.__bvCollectionInFlight ?? (gBv.__bvCollectionInFlight = new Map<string, Promise<BvRankingEntry[]>>());
+
+function getBvCollection(nf: boolean = false): Promise<BvRankingEntry[]> {
+  const key = nf ? "nf" : "all";
+  const hit = bvCollectionInFlight.get(key);
+  if (hit) return hit;
+  const p = fetchBvCollection(nf).finally(() => {
+    bvCollectionInFlight.delete(key);
+  });
+  bvCollectionInFlight.set(key, p);
+  return p;
+}
+
 /** 排序口径（页面 / 名次查询 / 下拉增强三处共用）：所选列降序，同数用户 ID 小在前（2026-10-13 张老师定） */
 function sortBv(all: BvRankingEntry[], by: BvRankingBy): BvRankingEntry[] {
   return [...all].sort((a, b) => b[by] - a[by] || a.id - b.id);
@@ -3835,7 +3862,7 @@ function bvDenoms(ranges: Partial<Record<VideoLevel, { min: number; max: number 
 
 /** BV 收集榜一页。 */
 export async function getBvRanking(by: BvRankingBy, page: number, take?: number, nf = false): Promise<BvRankingResult> {
-  const [all, ranges] = await Promise.all([fetchBvCollection(nf), getLevel3bvRanges()]);
+  const [all, ranges] = await Promise.all([getBvCollection(nf), getLevel3bvRanges()]);
   const { den, totalDen } = bvDenoms(ranges);
   const sorted = sortBv(all, by);
   const size = take ?? RANKING_PAGESIZE;
@@ -3861,7 +3888,7 @@ export async function getBvBoardIndex(by: BvRankingBy, nf = false): Promise<{
   total: number;
   totalDen: number;
 }> {
-  const [all, ranges] = await Promise.all([fetchBvCollection(nf), getLevel3bvRanges()]);
+  const [all, ranges] = await Promise.all([getBvCollection(nf), getLevel3bvRanges()]);
   const { totalDen } = bvDenoms(ranges);
   const sorted = sortBv(all, by);
   const index = new Map<number, { rank: number; collected: number }>();
