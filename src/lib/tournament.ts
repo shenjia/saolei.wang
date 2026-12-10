@@ -67,10 +67,16 @@ export function fmtEndedAt(end: bigint | number, now: number): string {
   return `${d.getMonth() + 1}月${d.getDate()}日 ${hh}:${mm}`;
 }
 
-/** 起止日期小标：11月11日 ~ 12月3日（跨年带年份）；括号版/裸版共用（裸版=图表下「比赛时间」行） */
-export function fmtDateRange(start: bigint | number, end: bigint | number): string {
+/** 起止日期小标：11月11日 ~ 12月3日（跨年带年份）；括号版/裸版共用（裸版=图表下「比赛时间」行）。
+ *  en（2026-12-10 i18n）：Dec 10, 2026 02:37 格式，与 VS 页 duelDateStr 同口径 */
+export function fmtDateRange(start: bigint | number, end: bigint | number, locale?: string): string {
   const s = new Date(Number(start) * 1000);
   const e = new Date(Number(end) * 1000);
+  if (locale === "en") {
+    const mon = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    const f = (d: Date) => `${mon[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()} ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    return `${f(s)} ~ ${f(e)}`;
+  }
   // 精确到分钟（张老师 2026-11-18 详情页反馈）：比赛起止时刻恒为整点分钟级
   const f = (d: Date) =>
     `${d.getMonth() + 1}月${d.getDate()}日 ${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;

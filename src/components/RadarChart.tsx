@@ -255,7 +255,7 @@ export function RadarChart({ data, accent = "#66d9ef" }: { data: (RadarPoint | A
               <>
                 {tip.tipValue !== undefined ? (
                   <>
-                    {t(tip.tipLabel)}{" "}
+                    {t(tip.tipLabel ?? "")}{" "}
                     <em className={tip.tipValue.split(" ")[0] === "0" ? "tip_zero" : "tip_green"}>
                       {tip.tipValue.split(" ")[0]}
                     </em>{" "}

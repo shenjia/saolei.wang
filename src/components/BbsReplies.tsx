@@ -53,6 +53,7 @@ export function BbsReplySection({
   postAuthorId: number | null;
   isAdmin: boolean;
 }) {
+  const t = useT();
   const [items, setItems] = useState(initial);
   const [hasMore, setHasMore] = useState(initialPage * BBS_REPLY_PAGESIZE < initialTotal);
   const [total, setTotal] = useState(initialTotal);
