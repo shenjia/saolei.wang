@@ -29,6 +29,7 @@ import { toast } from "./Toast";
 import { VsPickArena, type VsPickPlayer } from "./VsPick";
 import { VsHistBlock } from "./VsHistBlock";
 import type { VsHistRow } from "@/lib/vs";
+import { useT as useTR } from "./LocaleProvider";
 
 /** 第一阶段：两边同色同速，涨到败方分数（张老师 18:12：2s） */
 const CLIMB_MS = 2000;
@@ -196,6 +197,7 @@ export function VsScoreBoard({
   /** 下方所有比较板块：RSC 节点，跑分完成后才挂载 */
   below: ReactNode;
 }) {
+    const tr = useTR();
   const [phase, setPhase] = useState<Phase>("ready");
   // 自动跑分交接的历史抑制（17:24 张老师：落地瞬间历史闪现又消失）——SSR 传
   // histHidden 只为压住首帧；startFight 消费标记即解除（否则赛后点换人回就位态
@@ -634,11 +636,11 @@ export function VsScoreBoard({
             /* 00:18 张老师：终局评价移到动作槽（原「返回」按钮的位置）；row1 留
                透明占位（同尺寸气泡）保住行高，跑分前后 scoreline 零跳动 */
             <div className={"vs_prewrap vs_pre_out"} aria-hidden="true">
-              <div className="vs_pre">{preComment}</div>
+              <div className="vs_pre">{tr(preComment)}</div>
             </div>
           ) : (
             <div className={"vs_prewrap" + (phase !== "ready" ? " vs_pre_out" : "")}>
-              <div className={preClass}>{preComment}</div>
+              <div className={preClass}>{tr(preComment)}</div>
             </div>
           )}
           {phase === "done" && (
@@ -647,7 +649,7 @@ export function VsScoreBoard({
                下方板块在首屏露出个头，用户才知道下面还有内容。
                PC 端 display:none（终局评价仍在动作槽），仅移动端显示 */
             <p className={"vs_post vs_post_top" + (winner === 1 ? " vs_post_win" : "")}>
-              {postComment}
+              {tr(postComment)}
             </p>
           )}
           {/* 两个 audio 留在 DOM 里（display:none 不影响播放），便于观察播放状态 */}
@@ -669,7 +671,7 @@ export function VsScoreBoard({
             <span className={sideClass(winner === 1)}>
               <span className="vs_ghost" aria-hidden="true">{total1.toFixed(2)}</span>
               <span className={numClass}>{v1.toFixed(2)}</span>
-              {!tie && <i className={markClass(winner === 1)}>{winner === 1 ? "胜" : "败"}</i>}
+              {!tie && <i className={markClass(winner === 1)}>{winner === 1 ? tr("胜") : tr("败")}</i>}
             </span>
             {/* VS 战斗字标（与入口按钮同源，96px 原色展示） */}
             {/* eslint-disable-next-line @next/next/no-img-element -- 固定静态资源 */}
@@ -677,7 +679,7 @@ export function VsScoreBoard({
             <span className={sideClass(winner === 2)}>
               <span className="vs_ghost" aria-hidden="true">{total2.toFixed(2)}</span>
               <span className={numClass}>{v2.toFixed(2)}</span>
-              {!tie && <i className={markClass(winner === 2)}>{winner === 2 ? "胜" : "败"}</i>}
+              {!tie && <i className={markClass(winner === 2)}>{winner === 2 ? tr("胜") : tr("败")}</i>}
             </span>
           </div>
           {/* 01:01 张老师改版：PC 动作槽纵向 = 「决出胜负」+ 喇叭开关（正下方），
@@ -693,8 +695,7 @@ export function VsScoreBoard({
                   onClick={startFight}
                   disabled={phase !== "ready"}
                 >
-                  一决胜负
-                </button>
+                  {tr("一决胜负")}</button>
                 {/* 01:01 张老师：灰色「返回」（原「还是算了」）——点击直接返回对手主页；
                     仅移动端显示（居右），running 后保留透明占位防行高变化，done 随槽卸载 */}
                 <Link
@@ -703,16 +704,15 @@ export function VsScoreBoard({
                   }
                   href={`/user/${opponentId}`}
                 >
-                  返回
-                </Link>
+                  {tr("返回")}</Link>
                 <button
                   type="button"
                   className={"vs_snd_gsw" + (sndOn ? "" : " vs_snd_off") +
                     (phase !== "ready" ? " vs_fight_out" : "")}
                   onClick={toggleSnd}
                   aria-pressed={sndOn}
-                  aria-label={sndOn ? "音效打开" : "音效关闭"}
-                  data-tip={sndOn ? "音效打开" : "音效关闭"}
+                  aria-label={sndOn ? tr("音效打开") : tr("音效关闭")}
+                  data-tip={sndOn ? tr("音效打开") : tr("音效关闭")}
                 >
                   <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">
                     {/* 喇叭体（实心）+ 右侧两道声波弧线，描边圆头，颜色走 currentColor */}
@@ -737,7 +737,7 @@ export function VsScoreBoard({
             ) : (
               /* 00:18 张老师：终局评价显示在原「返回」按钮的位置（动作槽、贴卡片底端）；
                  「返回」移到页面最底部（.vs_back_end，PC/移动端一致） */
-              <p className={"vs_post" + (winner === 1 ? " vs_post_win" : "")}>{postComment}</p>
+              <p className={"vs_post" + (winner === 1 ? " vs_post_win" : "")}>{tr(postComment)}</p>
             )}
           </div>
           {/* 01:45 张老师：日期时间——PC 紧跟动作槽（喇叭下方）；移动端拆箱后落
@@ -776,11 +776,10 @@ export function VsScoreBoard({
             onClick={saveToAlbum}
             disabled={saving}
           >
-            {saving ? "生成中…" : "保存到相册"}
+            {saving ? tr("生成中…") : tr("保存到相册")}
           </button>
           <Link className="vs_back" href={`/user/${opponentId}`}>
-            返回
-          </Link>
+            {tr("返回")}</Link>
         </div>
       )}
     </>

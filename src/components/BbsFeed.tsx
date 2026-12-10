@@ -18,6 +18,7 @@
 
 "use client";
 
+import { useT } from "./LocaleProvider";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
@@ -70,6 +71,7 @@ export function BbsRow({
 }) {
   const readMap = useBbsReadMap();
   // 已读暗灰判定（2026-11-14）：点击时刻记录了 lastReplyTime 快照，读后来了新回复
+  const t = useT();
   // （lastReplyTime 超快照）即视同未读，标题复亮
   const isRead = isBbsRead(readMap, p.id, p.lastReplyTime);
   return (
@@ -107,12 +109,12 @@ export function BbsRow({
             {hlTitle(p.title, hlKw)}
           </Link>
           {p.isNice && (
-            <span className="bbs_star" data-tip="精华">
+            <span className="bbs_star" data-tip={t("精华")}>
               ★
             </span>
           )}
           {p.isPinned && (
-            <span className="bbs_top" data-tip="置顶">
+            <span className="bbs_top" data-tip={t("置顶")}>
               ▲
             </span>
           )}
@@ -167,6 +169,7 @@ export function BbsSection({
   /** 空态文案（搜索态传「没有找到相关主题」） */
   emptyMsg?: string;
 }) {
+  const t = useT();
   const [items, setItems] = useState(initial);
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [total, setTotal] = useState(initialTotal);
@@ -542,7 +545,7 @@ export function BbsSection({
           ))}
           {items.length === 0 && (
             <tr>
-              <td colSpan={4}>{nice && !q ? "还没有精华主题" : emptyMsg}</td>
+              <td colSpan={4}>{nice && !q ? t("还没有精华主题") : t(emptyMsg)}</td>
             </tr>
           )}
           {/* 2026-10-15 张老师要求：单页也显示翻页行（PageSlider single 态全灰不可点）。

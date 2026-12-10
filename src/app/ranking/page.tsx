@@ -17,6 +17,7 @@ import { title as assessTitle } from "@/lib/assess";
 import { dualTitles, getThunderKingThreshold } from "@/lib/title-system";
 import { RANKING_COL_WIDTHS } from "@/components/RankingRows";
 import { getSession } from "@/lib/auth";
+import { getI18n } from "@/lib/i18n/server";
 import { RankingNav } from "@/components/RankingNav";
 import { RankingFeed } from "@/components/RankingFeed";
 import { WorldTop100 } from "@/components/WorldTop100";
@@ -28,6 +29,18 @@ import { ActiveRankingView } from "@/components/ActiveRankingView";
 import { AreaRankingView } from "@/components/AreaRankingView";
 
 export const dynamic = "force-dynamic";
+
+/** en 版页头标题（2026-12-09 张老师定）：默认榜 China Ranking；辅助组件避免每个分支重复取 locale */
+async function HeadTitle({ zh, en }: { zh: string; en: string }) {
+  const { locale } = await getI18n();
+  return <h1 className="page_title">{locale === "en" ? en : zh}</h1>;
+}
+
+/** 榜单降级文案（en 分流，2026-12-09 i18n） */
+async function FailNote({ kind }: { kind: "bv" | "stnb" }) {
+  const { t } = await getI18n();
+  return <p className="ranking_fail">{t(kind === "bv" ? "BV 排行数据暂时不可用，请稍后再试。" : "STNB 排行数据暂时不可用，请稍后再试。")}</p>;
+}
 
 // 雷界/NF 页底规则板块（2026-10-14 张老师要求：所有排行独立标准板块，口径见
 // queries.getRankingTable / review.ts / ranksnap.ts 注释）。
@@ -115,6 +128,97 @@ function stnbRules(den: Record<VideoLevel, number>, totalDen: number, nf = false
   ];
 }
 
+// ---------- en 规则数组（2026-12-09 张老师要求：各排行底部规则板块翻译） ----------
+// 形态与中文数组一一对应（<b> 小标题金 / <i> 数字亮灰），按 locale 在使用处切换。
+
+const ALL_RULES_EN = [
+  <>
+    <b>Scope</b>: best historical result per player per event (shortest time, highest 3BV/s); a video counts once <i>approved</i>. Lucky boards with Beg 3BV &lt; <i>10</i> are excluded from 3BV/s. Minimum 3BV to upload a video: Beg <i>2</i>, Int <i>30</i>, Exp <i>100</i>.
+  </>,
+  <>
+    <b>Total score</b>: computed only when Beg, Int and Exp all have results; otherwise the player is not on the Total board.
+  </>,
+  <>
+    <b>Sorting</b>: click a header to switch among <i>8</i> dimensions (Beg / Int / Exp / Total × Time / 3BV/s); time ascending, 3BV/s descending; ties broken by user ID (earlier registration first on time boards).
+  </>,
+  <>
+    <b>Change column</b>: shown only when sorted by Total time — today&apos;s rank minus the baseline rank from the 30-day window (earliest snapshot available within the window; &quot;New&quot; if no baseline). Rank snapshots refresh daily at 0:05.
+  </>,
+  <>
+    <b>Qualification</b>: any event score greater than <i>0</i> makes the board; boards update in real time as videos are approved.
+  </>,
+];
+
+const NF_RULES_EN = [
+  <>
+    <b>Scope</b>: best historical results of NF (no-flag) videos. An NF video counts toward both the CN ranking and the NF ranking once <i>approved</i>; ordinary (flag) videos do not count toward NF.
+  </>,
+  <>
+    <b>Total score</b>: computed only when Beg, Int and Exp all have NF results; otherwise not on the Total board.
+  </>,
+  <>
+    <b>Sorting</b>: same as the CN ranking (<i>8</i> dimensions; time ascending, 3BV/s descending; ties by user ID).
+  </>,
+  <>
+    <b>Badge column</b>: assessed on CN (flag) Exp time; NF record updates do not generate record-breaking news.
+  </>,
+  <>
+    <b>Qualification</b>: NF score greater than <i>0</i> in the event makes the board; boards update in real time.
+  </>,
+];
+
+const STNB_RULES_EN_BASE = [
+  <>
+    <b>Scope</b>: highest historical STNB (composite rating, same source as the video radar &quot;Efficiency&quot; axis) among <i>approved</i> winning videos per difficulty, tracked separately for Beg / Int / Exp. Luck cap mirrors 3BV/s: instant wins with Beg 3BV &lt; <i>10</i> are excluded (otherwise a 0.09s 3BV=2 board would score <i>4316</i>, far above the normal <i>473</i>).
+  </>,
+  <>
+    <b>Total score</b>: computed only when Beg, Int and Exp all have valid STNB (sum of the three bests); otherwise not on the Total board.
+  </>,
+];
+
+const STNB_RULES_EN_SORT = [
+  <>
+    <b>Sorting</b>: by STNB of the selected column, descending; ties broken by earlier registration (smaller user ID). Click headers to switch among Beg / Int / Exp / Total.
+  </>,
+];
+
+const STNB_RULES_EN_SOURCE = [
+  <>
+    <b>Data source</b>: same metric system as the video analysis radar (video_metrics); NF videos count too. Newly approved records enter the board instantly.
+  </>,
+];
+
+function stnbRulesEn(den: Record<VideoLevel, number>, totalDen: number, nf = false) {
+  return [
+    STNB_RULES_EN_BASE[0],
+    STNB_RULES_EN_BASE[1],
+    <>
+      <b>Progress bar</b>: the denominator is the site-best STNB record per difficulty (currently Beg <i>{den.beg.toFixed(1)}</i>, Int <i>{den.int.toFixed(1)}</i>, Exp <i>{den.exp.toFixed(1)}</i>, Total <i>{totalDen.toFixed(1)}</i>); it follows record updates. Click a value to open its video.
+    </>,
+    STNB_RULES_EN_SORT[0],
+    <>
+      <b>Data source</b>: same metric system as the video analysis radar (video_metrics), {nf ? "NF videos only" : "NF videos included"}; newly approved records enter the board instantly.
+    </>,
+  ];
+}
+
+function bvRulesEn(den: Record<VideoLevel, number>, totalDen: number, nf = false) {
+  return [
+    <>
+      <b>Scope</b>: counts distinct 3BV values appearing in a player&apos;s{nf ? " NF " : " "}approved videos — a 3BV value is &quot;collected&quot; once any approved video contains it, tracked separately for Beg / Int / Exp. The range follows current ranking rules: Beg 3BV ≥ <i>2</i>, Int ≥ <i>30</i>, Exp ≥ <i>100</i>; videos below the floor do not count.
+    </>,
+    <>
+      <b>Progress bar</b>: the denominator is the number of <i>reachable</i> 3BV values per difficulty (currently Beg <i>{den.beg}</i>, Int <i>{den.int}</i>, Exp <i>{den.exp}</i>, Total <i>{totalDen}</i>); floors are fixed by ranking rules (<i>2</i> / <i>30</i> / <i>100</i>), the Beg ceiling is the theoretical maximum <i>54</i> (a board where every non-mine cell is an isolated number), of which <i>50</i>, <i>52</i> and <i>53</i> are mathematically unreachable and excluded; Int/Exp ceilings grow as new videos push beyond.
+    </>,
+    <>
+      <b>Ranking</b>: by collection count of the selected column, descending; ties broken by earlier registration (smaller user ID). Click headers to switch among Beg / Int / Exp / Total.
+    </>,
+    <>
+      <b>Update frequency</b>: statistics refresh hourly; newly approved videos enter the board within <i>1</i> hour at the latest.
+    </>,
+  ];
+}
+
 // BV 榜规则条目（分母随统计区间动态变化，故为函数；口径见 queries.fetchBvCollection）
 function bvRules(den: Record<VideoLevel, number>, totalDen: number, nf = false) {
   return [
@@ -156,6 +260,9 @@ export async function generateMetadata({
     raw === "world" || raw === "bv" || raw === "stnb" || raw === "grow" || raw === "active" || raw === "area"
       ? raw
       : "all";
+  // en 标题（2026-12-09 张老师定）：默认榜叫 China Ranking，其余跟随 en 命名
+  const { t, locale } = await getI18n();
+  const en = locale === "en";
   const name =
     view === "world"
       ? "世界排行"
@@ -172,7 +279,25 @@ export async function generateMetadata({
                   ? `地区排行（${areaDisplay((sp.name ?? "").trim())}）`
                   : "地区排行"
                 : "雷界排行";
-  return { title: name };
+  // 中文键→en 标题映射（title 不走词典模板——页面 title 需要专属英文名）
+  const EN_TITLES: Record<string, string> = {
+    "雷界排行": "China Ranking",
+    "BV排行": "BV Ranking",
+    "STNB排行": "STNB Ranking",
+    "进步排行": "Rising Ranking",
+    "活跃排行": "Active Ranking",
+    "地区排行": "Region Ranking",
+    "世界排行": "World Ranking",
+  };
+  let title = name;
+  if (en) {
+    if (view === "area" && (sp.name ?? "").trim()) {
+      title = `${areaDisplay((sp.name ?? "").trim())} Ranking`;
+    } else {
+      title = EN_TITLES[name] ?? name;
+    }
+  }
+  return { title };
 }
 
 export default async function RankingPage({
@@ -257,16 +382,18 @@ export default async function RankingPage({
         <div id="page" className="main ranking_old">
           <div className="box ranking_box">
             <div className="page_head">
-              <h1 className="page_title">BV排行</h1>
+              <HeadTitle zh="BV排行" en="BV Ranking" />
               <RankingNav current="bv" by={bvBy} nf={nf} />
             </div>
-            <p className="ranking_fail">BV 排行数据暂时不可用，请稍后再试。</p>
+            <FailNote kind="bv" />
           </div>
         </div>
       );
     }
 
     const { rows, total, pageSize, den, totalDen } = bvData;
+    const { locale: bvLocale } = await getI18n();
+    const bvEn = bvLocale === "en";
     // 军衔 SUB 制按高级时间评定（与成绩榜同口径）；Phase 5 补旧版称号备选（BV 榜全在榜）
     // 2026-11-06 总司令=动态阈值档（快照快于阈值即评定）
     const kingTh = await getThunderKingThreshold();
@@ -311,7 +438,7 @@ export default async function RankingPage({
       <div id="page" className="main ranking_old">
         <div className="box ranking_box">
           <div className="page_head">
-            <h1 className="page_title">BV排行</h1>
+            <HeadTitle zh="BV排行" en="BV Ranking" />
             <RankingNav current="bv" by={bvBy} nf={nf} me={me} />
           </div>
           {/* key 含 by/page/hl：软导航（排序切换、whereami 302 回跳）时强制重挂载，
@@ -332,9 +459,9 @@ export default async function RankingPage({
             Feed 是客户端组件，规则无需水合参与，服务端直出）。
             footer：登录未加入 BV 排行时板块内底部「如何加入排行？」（2026-10-15 移入规则板块） */}
         <RankingRules
-          title="BV 排行规则"
-          items={bvRules(den, totalDen, nf)}
-          footer={session?.uid && me?.bvRank === undefined ? <JoinRankingHelp /> : undefined}
+          title={bvEn ? "BV Ranking Rules" : "BV 排行规则"}
+          items={bvEn ? bvRulesEn(den, totalDen, nf) : bvRules(den, totalDen, nf)}
+          footer={session?.uid && me?.bvRank === undefined ? <JoinRankingHelp en={bvEn} /> : undefined}
         />
       </div>
     );
@@ -360,16 +487,18 @@ export default async function RankingPage({
         <div id="page" className="main ranking_old">
           <div className="box ranking_box">
             <div className="page_head">
-              <h1 className="page_title">STNB排行</h1>
+              <HeadTitle zh="STNB排行" en="STNB Ranking" />
               <RankingNav current="stnb" by={stnbBy} nf={nf} />
             </div>
-            <p className="ranking_fail">STNB 排行数据暂时不可用，请稍后再试。</p>
+            <FailNote kind="stnb" />
           </div>
         </div>
       );
     }
 
     const { rows, total, pageSize, den, totalDen } = stnbData;
+    const { locale: stnbLocale } = await getI18n();
+    const stnbEn = stnbLocale === "en";
     // 军衔 SUB 制按高级时间评定（与成绩榜同口径）；总司令=雷界第一人特判（两体系共用）
     const kingTh = await getThunderKingThreshold();
     const stnbPairs = await dualTitles(
@@ -414,7 +543,7 @@ export default async function RankingPage({
       <div id="page" className="main ranking_old">
         <div className="box ranking_box">
           <div className="page_head">
-            <h1 className="page_title">STNB排行</h1>
+            <HeadTitle zh="STNB排行" en="STNB Ranking" />
             <RankingNav current="stnb" by={stnbBy} nf={nf} me={me} />
           </div>
           {/* key 含 by/page/hl：软导航时强制重挂载，否则 useState(initial) 保留旧数据 */}
@@ -431,9 +560,9 @@ export default async function RankingPage({
           />
         </div>
         <RankingRules
-          title="STNB 排行规则"
-          items={stnbRules(den, totalDen, nf)}
-          footer={session?.uid && me?.stnbRank === undefined ? <JoinRankingHelp /> : undefined}
+          title={stnbEn ? "STNB Ranking Rules" : "STNB 排行规则"}
+          items={stnbEn ? stnbRulesEn(den, totalDen, nf) : stnbRules(den, totalDen, nf)}
+          footer={session?.uid && me?.stnbRank === undefined ? <JoinRankingHelp en={stnbEn} /> : undefined}
         />
       </div>
     );
@@ -500,6 +629,8 @@ export default async function RankingPage({
   );
 
   const viewParams = { nf: nf ? "1" : undefined };
+  const { locale: mainLocale } = await getI18n();
+  const mainEn = mainLocale === "en";
 
   // 搜索/whereami 定位落地行：SSR 即高亮（无 JS 也可见），客户端接管后持续
   const hl = Math.max(0, parseInt(sp.hl ?? "0", 10) || 0) || undefined;
@@ -508,7 +639,7 @@ export default async function RankingPage({
     <div id="page" className="main ranking_old">
       <div className="box ranking_box">
         <div className="page_head">
-          <h1 className="page_title">雷界排行</h1>
+          <HeadTitle zh="雷界排行" en="China Ranking" />
           <RankingNav current="all" by={rankingBy} me={me} nf={nf} />
         </div>
         {/* key 含 page/view/by/hl：软导航（whereami 302 回跳）时强制重挂载，
@@ -532,9 +663,9 @@ export default async function RankingPage({
           footer：登录未入榜时板块内底部「如何加入排行？」（2026-10-15 从翻页控件右侧移入） */}
       <RankingRules
         // 标题不随 NF 变（2026-10-26 张老师要求：开启 NF 不改标题）；内容仍按 NF 切换
-        title="雷界排行规则"
-        items={nf ? NF_RULES : ALL_RULES}
-        footer={myUid && !inRanking ? <JoinRankingHelp /> : undefined}
+        title={mainEn ? "China Ranking Rules" : "雷界排行规则"}
+        items={mainEn ? (nf ? NF_RULES_EN : ALL_RULES_EN) : nf ? NF_RULES : ALL_RULES}
+        footer={myUid && !inRanking ? <JoinRankingHelp en={mainEn} /> : undefined}
       />
     </div>
   );

@@ -1,3 +1,12 @@
+
+"use client";
+
+// ⚠️ 两栖组件：同时被服务端页面（首页 PracticeToday）与客户端组件（练习页 OnlinePlay）引用，
+// 出现在客户端 bundle 里——必须用 useT() 取翻译，绝不能用 getI18n()（会带进 next/headers，
+// 整站 500，2026-12-09 实证）。
+
+import { useT } from "./LocaleProvider";
+
 // 「今日已收集 x BV / 创造 y PB　活跃+z」行内段（2026-11-08 张老师统一版式）：
 // 首页 PracticeToday 的 pt_ranked 行与练习页 OnlinePlay 的 op_ranked 行共用，
 // 版式一次定稿两处同步。颜色类（bv/zero/pbv/actv）不带样式——由各页自己的
@@ -28,20 +37,23 @@ export function RankedTodayLine({
   idPb?: string;
   idAct?: string;
 }) {
+  const t = useT();
   const bv = beg + int + exp;
   return (
     <>
-      <span className="lead">今日已收集</span>
+      <span className="lead">{t("今日已收集")}</span>
       <b className={`bv${bv > 0 ? "" : " zero"}`} id={idBv}>
         {bv}
       </b>
       <span className="lead">BV</span>
       <span className="sep">/</span>
       <span className="pbpart">
-        创造 <b className={`pbv${pb > 0 ? "" : " zero"}`} id={idPb}>{pb}</b> PB
+        {t("创造")}<b className={`pbv${pb > 0 ? "" : " zero"}`} id={idPb}>{pb}</b> PB
       </span>
       <span className="actpart">
-        活跃<b className={`actv${act > 0 ? "" : " zero"}`} id={idAct}>+{act}</b>
+        {/* 语境键「活跃（今日统计）」=Activity（2026-12-10 张老师定）：这里是「今日活跃值 +N」的数值标签；
+            通用键「活跃」→Active 留给排行导航 tab / 排行榜列头（同「活跃（雷达标题）」拆键先例） */}
+        {t("活跃（今日统计）")}<b className={`actv${act > 0 ? "" : " zero"}`} id={idAct}>+{act}</b>
       </span>
     </>
   );

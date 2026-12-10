@@ -14,6 +14,7 @@ import { AvatarCell, TitleBadge } from "@/components/Cells";
 import { formatDate } from "@/lib/format";
 import { PageSlider } from "./PageSlider";
 import type { VsHistRow } from "@/lib/vs";
+import { useT } from "./LocaleProvider";
 
 const RESULT_TAG: Record<number, { cls: string; label: string }> = {
   1: { cls: "ok", label: "胜" },
@@ -40,6 +41,7 @@ export function VsHistFeed({
   total: number;
   pageSize: number;
 }) {
+    const t = useT();
   const [rows, setRows] = useState<VsHistRow[]>(initial);
   // loaded=加载更多游标（已加载到的页）；viewPage=滑条所在页（跳页/追加后同步）
   const [loaded, setLoaded] = useState(1);
@@ -81,7 +83,7 @@ export function VsHistFeed({
   return (
     <div className="vs_histbox">
       {rows.length === 0 ? (
-        <p className="vs_hist_empty">暂无胜负记录（VS 页访问后开始落库）</p>
+        <p className="vs_hist_empty">{t("暂无胜负记录（VS 页访问后开始落库）")}</p>
       ) : (
         <table className="vs_hist_tbl">
           <tbody>
@@ -100,7 +102,7 @@ export function VsHistFeed({
                   </td>
                   <td className="vs_hist_c">{histScore(d.s1, res === 1)}</td>
                   <td className="vs_hist_c vs_hist_res">
-                    {tag ? <span className={`admin_tag ${tag.cls}`}>{tag.label}</span> : <span className="gray">—</span>}
+                    {tag ? <span className={`admin_tag ${tag.cls}`}>{t(tag.label)}</span> : <span className="gray">—</span>}
                   </td>
                   <td className="vs_hist_c">{histScore(d.s2, res === 2)}</td>
                   <td className="vs_hist_name">
@@ -110,8 +112,7 @@ export function VsHistFeed({
                   <td className="vs_hist_look">
                     {/* 回看（行 hover 浮现，触屏常显）：跳该行两玩家的对决页 */}
                     <Link className="vs_look" href={`/vs/${d.u1}/${d.u2}`} prefetch={false}>
-                      回看
-                    </Link>
+                      {t("回看")}</Link>
                   </td>
                 </tr>
               );

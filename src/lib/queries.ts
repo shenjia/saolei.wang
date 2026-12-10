@@ -104,6 +104,9 @@ export interface NewsItem {
   tour: {
     name: string;
     shortName: string;
+    /** 英文版全名/简称（2026-12-10；""=未填，渲染层按语言取值回落中文） */
+    nameEn: string;
+    shortNameEn: string;
     alias: string;
     start: number;
     end: number;
@@ -752,7 +755,7 @@ export async function getNews(opts: {
   // （全称/简称/起止时刻 + 计分口径——type=59「已完赛！最终成绩」按比赛 metric 格式化）
   const tourMap = new Map<
     number,
-    { name: string; shortName: string; alias: string; start: number; end: number; metric: TourMetricKey; desc: boolean }
+    { name: string; shortName: string; nameEn: string; shortNameEn: string; alias: string; start: number; end: number; metric: TourMetricKey; desc: boolean }
   >();
   {
     const tourRefs = [
@@ -766,13 +769,15 @@ export async function getNews(opts: {
     if (tourRefs.length) {
       const tours = await prisma.tournament.findMany({
         where: { id: { in: tourRefs.map(BigInt) } },
-        select: { id: true, name: true, shortName: true, alias: true, startTime: true, endTime: true, scoreMode: true, scoreConfig: true },
+        select: { id: true, name: true, shortName: true, nameEn: true, shortNameEn: true, alias: true, startTime: true, endTime: true, scoreMode: true, scoreConfig: true },
       });
       for (const t of tours) {
         const conf = parseScoreConfig(t.scoreMode, t.scoreConfig);
         tourMap.set(N(t.id), {
           name: t.name,
           shortName: t.shortName,
+          nameEn: t.nameEn ?? "",
+          shortNameEn: t.shortNameEn ?? "",
           alias: t.alias ?? "",
           start: Number(t.startTime),
           end: Number(t.endTime),
@@ -3275,8 +3280,16 @@ export async function findUserByName(name: string): Promise<number | null> {
  *  排名高的在前（张/李等大姓候选多时，强者优先比 id 序更好找）；未上榜（无总计成绩）
  *  的沉底按 id 升序。改走 LEFT JOIN user_scores 单条 raw SQL（值全 ? 占位 +
  *  escapeLike 转义，LIMIT 为本函数 clamp 后的整数直插，无注入面；user 3.5 万行
- *  LIKE 全扫数毫秒，与原 Prisma contains 同量级）。 */
-export async function searchUsers(q: string, limit = 8): Promise<UserBrief[]> {
+ *  LIKE 全扫数毫秒，与原 Prisma contains 同量级）。
+ *
+ *  @param enContains 英文名是否额外做**包含**匹配（2026-12-10 张老师定「用包含」）：
+ *   英文站用户按名（拼音）搜人时，英文名只匹配开头会漏——「Zhang Shen Jia」只有打
+ *   zhang 才出得来，打 shen jia 搜不到（实测某前缀：仅开头 18 人 / 含包含 27 人）。
+ *   ⚠️ **默认 false，语义与改造前逐字节等价**——本函数被三处共用：排行榜下拉
+ *   （/api/ranking/search，英文站传 true）与全站搜索（/api/global-search 两处，不传）。
+ *   全站搜索结果有跨语言共享的内存缓存（cacheKey 不含语言），所以不能在函数内默认打开，
+ *   必须由明确知道语言、且无共享缓存的调用方按需开启。 */
+export async function searchUsers(q: string, limit = 8, enContains = false): Promise<UserBrief[]> {
   const kw = q.trim();
   if (!kw) return [];
   const take = Math.max(1, Math.min(12, limit));
@@ -3289,20 +3302,26 @@ export async function searchUsers(q: string, limit = 8): Promise<UserBrief[]> {
     });
     return rows.map((r) => ({ id: N(r.id), chineseName: r.chineseName, englishName: r.englishName, sex: r.sex }));
   }
-  // 姓名模糊匹配：中文前缀 / 中文包含 / 英文前缀（与原 Prisma OR 三条件同语义）；
-  // 排序＝上榜者按 sum_time 升序（全国总计时间榜名次序）→ 未上榜者沉底按 id 升序
+  // 姓名模糊匹配：中文前缀 / 中文包含 / 英文前缀 / 英文包含（仅 enContains）；
+  // 排序＝上榜者按 sum_time 升序（全国总计时间榜名次序）→ 未上榜者沉底按 id 升序。
+  // ⚠️ 第 4 条件靠**参数值**开关而不是改 SQL 文本：模板串保持零新增插值（raw SQL 护栏
+  //    的「动态调用点」计数不变），也没有把开关逻辑写进 SQL 的余地。关闭时第 4 个参数
+  //    与第 3 个相同（en LIKE 'kw%' OR en LIKE 'kw%' ≡ 原逻辑），开启时为 '%kw%'。
+  const cnPrefix = `${escapeLike(kw)}%`;
+  const enPrefix = `${escapeLike(kw)}%`;
   const rows = await prisma.$queryRawUnsafe<{ id: bigint; chinese_name: string; english_name: string; sex: number }[]>(
     `SELECT u.id, u.chinese_name, u.english_name, u.sex
      FROM user u
      LEFT JOIN user_scores s ON s.id = u.id
      WHERE u.status = 0
-       AND (u.chinese_name LIKE ? OR u.chinese_name LIKE ? OR u.english_name LIKE ?)
+       AND (u.chinese_name LIKE ? OR u.chinese_name LIKE ? OR u.english_name LIKE ? OR u.english_name LIKE ?)
      ORDER BY CASE WHEN s.sum_time IS NULL OR s.sum_time <= 0 THEN 1 ELSE 0 END,
               s.sum_time ASC, u.id ASC
      LIMIT ${take}`,
-    `${escapeLike(kw)}%`,
+    cnPrefix,
     `%${escapeLike(kw)}%`,
-    `${escapeLike(kw)}%`
+    enPrefix,
+    enContains ? `%${escapeLike(kw)}%` : enPrefix
   );
   return rows.map((r) => ({ id: N(r.id), chineseName: r.chinese_name, englishName: r.english_name, sex: r.sex }));
 }

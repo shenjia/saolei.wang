@@ -10,6 +10,7 @@
 
 import { useState } from "react";
 import { toast } from "./Toast";
+import { useT } from "./LocaleProvider";
 
 export interface PrivacyFlags {
   /** 主页展示年龄（true=隐藏；语义同 ageHidden） */
@@ -77,6 +78,7 @@ function PrivacyToggle({
 }
 
 export function AccountPrivacySection({ flags }: { flags: PrivacyFlags }) {
+                                                                           const t = useT();
   const [bl, setBl] = useState(flags.blocklist);
   const [busy, setBusy] = useState(false);
 
@@ -105,26 +107,25 @@ export function AccountPrivacySection({ flags }: { flags: PrivacyFlags }) {
   return (
     <div className="privacy_sec">
       <div className="priv_rows">
-        <PrivacyToggle group="vis" field="age" switchText="在主页展示年龄" initialHidden={flags.ageHidden} />
-        <PrivacyToggle group="vis" field="constellation" switchText="在主页展示星座" initialHidden={flags.constellationHidden} />
-        <PrivacyToggle group="priv" field="followList" switchText="公开显示我的关注列表" initialHidden={flags.followListHidden} />
-        <PrivacyToggle group="priv" field="followerList" switchText="公开显示我的粉丝列表" initialHidden={flags.followerListHidden} />
-        <PrivacyToggle group="priv" field="followNotify" switchText="有新粉丝时提醒我" initialHidden={flags.followNotifyDisabled} />
+        <PrivacyToggle group="vis" field="age" switchText={t("在主页展示年龄")} initialHidden={flags.ageHidden} />
+        <PrivacyToggle group="vis" field="constellation" switchText={t("在主页展示星座")} initialHidden={flags.constellationHidden} />
+        <PrivacyToggle group="priv" field="followList" switchText={t("公开显示我的关注列表")} initialHidden={flags.followListHidden} />
+        <PrivacyToggle group="priv" field="followerList" switchText={t("公开显示我的粉丝列表")} initialHidden={flags.followerListHidden} />
+        <PrivacyToggle group="priv" field="followNotify" switchText={t("有新粉丝时提醒我")} initialHidden={flags.followNotifyDisabled} />
       </div>
       <div className="acct_blocklist">
         {/* 黑名单小标题（23:28 张老师定：沿用原「隐私设置」小标题样式 privacy_title） */}
-        <h3 className="privacy_title">黑名单</h3>
+        <h3 className="privacy_title">{t("黑名单")}</h3>
         <textarea
           id="acct_blocklist_input"
           className="bl_input"
           rows={4}
           value={bl}
-          placeholder="每行一个用户ID"
+          placeholder={t("每行一个用户ID")}
           onChange={(e) => setBl(e.target.value)}
         />
         <button type="button" className="button small bl_save" disabled={busy} onClick={() => void saveBlocklist()}>
-          保存黑名单
-        </button>
+          {t("保存黑名单")}</button>
       </div>
     </div>
   );

@@ -30,15 +30,23 @@ import { OpenmsConsentModal } from "@/components/OpenmsConsentModal";
 import { BotChallengeGate } from "@/components/BotChallengeGate";
 import { VsNavLink } from "@/components/VsNewHint";
 import { PracticeNavLink } from "@/components/PracticeNavHint";
+import { getI18n } from "@/lib/i18n/server";
+import { SITE_ORIGIN } from "@/lib/i18n/core";
+import { LocaleProvider } from "@/components/LocaleProvider";
+import { LangMenu } from "@/components/LangMenu";
 
 export async function generateMetadata(): Promise<Metadata> {
+  // 站点标题模板/描述随语言（2026-12-09 i18n）：语言按请求 Host 判定
+  // （minesweepers.cn → en）。中文站取值与改造前逐字一致（t 在 zh 下原样返回）。
+  const { t } = await getI18n();
+  const siteName = t("扫雷网 Saolei.wang");
   return {
     /* 站点标题模板（2026-10-15 张老师要求）：所有子页面统一「XXX | 扫雷网 Saolei.wang」 */
     title: {
-      default: "扫雷网 Saolei.wang",
-      template: "%s | 扫雷网 Saolei.wang",
+      default: siteName,
+      template: `%s | ${siteName}`,
     },
-    description: "扫雷网——扫雷玩家的家园，录像排行、成绩认证、雷界快讯",
+    description: t("扫雷网——扫雷玩家的家园，录像排行、成绩认证、雷界快讯"),
     /* favicon 按环境切换（2026-11-11 张老师要求）：本地 dev（localhost/dev.saolei.wang，
        两者同为本机 launchd 的 next dev:3100，NODE_ENV=development）用绿色徽章版，
        生产（蓝绿双槽 next start，NODE_ENV=production）保持原版黑徽章。
@@ -63,7 +71,7 @@ export async function generateMetadata(): Promise<Metadata> {
   appleWebApp: {
     capable: true,
     statusBarStyle: "black-translucent",
-    title: "扫雷网",
+    title: t("扫雷网"),
   },
   /* Next 16 对 appleWebApp.capable 只生成标准化的 mobile-web-app-capable
      （2026-10-14 生产 HTML 实证），不生成 iOS legacy 的 apple- 版本；
@@ -77,6 +85,9 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
+  // 语言（2026-12-09 i18n）：按请求 Host 判定（minesweepers.cn → en）；<html lang>、
+  // 全站文案、客户端组件上下文都由它驱动。origins＝语言菜单「切到某语言后去哪」
+  const { locale, t, origins } = await getI18n();
   const session = await getSession();
   // 称号体系（2026-10-17 Phase 5）：跟随观看者——未登录/未设置固定军衔制；
   // 雷界第一人一并算好注入（旧体系「雷帝」渲染判定，缓存 60s）
@@ -90,7 +101,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
   // 开源扫雷网同步征求（2026-11-07）：绑定且未表态才弹提醒条（主键点查，未绑定用户 null 零成本）
   const openmsLink = session ? await getOpenmsLink(session.uid) : null;
   return (
-    <html lang="zh-CN">
+    <html lang={locale === "en" ? "en" : "zh-CN"}>
       <head>
         {/* 手机「桌面版网站」视口钉定（2026-10-28 张老师实测：新版 Chrome Android 桌面
             模式不再强制 980 虚拟视口——顶栏汉堡实证其视口为窗口宽 ~390-850，媒体查询
@@ -108,43 +119,54 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         />
         <link rel="stylesheet" href="/styles/legacy-2013.css" />
       </head>
-      <body>
+      <body className={locale === "en" ? "en" : undefined}>
+      {/* 语言上下文包裹全站（2026-12-09 i18n）：客户端组件经 useT() 取译文 */}
+      <LocaleProvider locale={locale}>
       {/* 称号体系上下文包裹全站（2026-10-18 提升：导航「军衔/称号」等 header 内文案也要跟随切换） */}
-      <TitleSystemProvider value={{ system: titleSystem, thunderKingId }}>
+      {/* 英文站强制军衔体系（2026-12-09 张老师定）：不显示人神界 2008 版，偏好开关一并隐藏 */}
+      <TitleSystemProvider value={{ system: locale === "en" ? "m" : titleSystem, thunderKingId }}>
         <div id="header">
           <div className="wrapper">
             <div className="logo">
               <Link prefetch={false} href="/">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img className="logo_icon" src="/icon.svg" alt="" width={26} height={26} />
-                <h1>扫雷网</h1>
-                <h2>Saolei.wang</h2>
+                {/* 站名（2026-12-09 张老师定）：中文站「扫雷网」+ 域名小字；英文版 LOGO 直接显示
+                    Minesweepers.cn 一行，不再显示 saolei.wang */}
+                {locale === "en" ? (
+                  <h1>{t("扫雷网")}</h1>
+                ) : (
+                  <>
+                    <h1>{t("扫雷网")}</h1>
+                    <h2>Saolei.wang</h2>
+                  </>
+                )}
               </Link>
             </div>
             <div className="nav">
               <ul id="header_nav">
                 <li>
-                  <Link prefetch={false} href="/">首页</Link>
+                  <Link prefetch={false} href="/">{t("首页")}</Link>
                 </li>
                 <li>
-                  <Link prefetch={false} href="/ranking">排行</Link>
+                  <Link prefetch={false} href="/ranking">{t("排行")}</Link>
                 </li>
                 <li>
-                  <Link prefetch={false} href="/video">录像</Link>
+                  <Link prefetch={false} href="/video">{t("录像")}</Link>
                 </li>
                 {/* 比赛入口（2026-11-13 张老师需求）：公开页，未登录可看（报名需登录）。
                     2026-11-28 张老师定：不再按比赛状态变色（原进行中绿/未开始金下线），
                     与其他导航项同色 */}
                 <li>
                   <Link prefetch={false} href="/tournaments">
-                    比赛
+                    {t("比赛")}
                   </Link>
                 </li>
                 {/* 练习（2026-11-30 张老师定「全站有人练习就绿，所有登录用户可见；游客走
                     整页缓存不变」）：登录态挂 PracticeNavLink 轮询 /api/watch/online-count，
                     count>0 即绿；游客渲染普通 Link，零客户端 JS、不破缓存 */}
                 <li>
-                  {session ? <PracticeNavLink /> : <Link prefetch={false} href="/online">练习</Link>}
+                  {session ? <PracticeNavLink /> : <Link prefetch={false} href="/online">{t("练习")}</Link>}
                 </li>
                 {/* 对决入口（2026-11-11）：登录态才显示（/vs 页本身有登录门槛）。
                     新功能绿字（2026-11-12 00:00 张老师改版）：未看过对决页的用户
@@ -156,22 +178,28 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                   </li>
                 )}
                 <li>
-                  <Link prefetch={false} href="/bbs">论坛</Link>
+                  <Link prefetch={false} href="/bbs">{t("论坛")}</Link>
                 </li>
-                <li>
-                  <Link prefetch={false} href="/page/guide">教程</Link>
-                </li>
+                {/* 教程 / 下载：英文站 header 导航不显示（2026-12-09 张老师定）——两项都是中文
+                    内容为主的页面；页面本身与 footer 链接保留，仍可直接访问 */}
+                {locale === "zh" && (
+                  <li>
+                    <Link prefetch={false} href="/page/guide">{t("教程")}</Link>
+                  </li>
+                )}
                 <li>
                   <Link prefetch={false} href="/titles">
                     <SystemText />
                   </Link>
                 </li>
                 <li>
-                  <Link prefetch={false} href="/records">纪录</Link>
+                  <Link prefetch={false} href="/records">{t("纪录")}</Link>
                 </li>
-                <li>
-                  <Link prefetch={false} href="/page/download">下载</Link>
-                </li>
+                {locale === "zh" && (
+                  <li>
+                    <Link prefetch={false} href="/page/download">{t("下载")}</Link>
+                  </li>
+                )}
                 {/* 搜索入口（2026-11-30 张老师需求）：对话气泡左边（未登录时在「登录」
                     左边），点击激活全局搜索浮窗；hover 下方气泡提示快捷键。
                     移动版（≤960）随桌面导航整体隐藏，入口折进 MobileNav 菜单 */}
@@ -204,33 +232,33 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                         <li>
                           <Link prefetch={false} href={`/user/${session.uid}`}>
                             <IconPerson />
-                            个人主页
+                            {t("个人主页")}
                           </Link>
                         </li>
                         <li>
                           <Link prefetch={false} href="/video/upload">
                             <IconUpload />
-                            上传录像
+                            {t("上传录像")}
                           </Link>
                         </li>
                         <li>
                           <Link prefetch={false} href="/account">
                             <IconGear />
-                            账户设置
+                            {t("账户设置")}
                           </Link>
                         </li>
                         {isManager(session.role) && (
                           <li>
                             <Link prefetch={false} href="/admin">
                               <IconAdmin />
-                              管理后台
+                              {t("管理后台")}
                             </Link>
                           </li>
                         )}
                         <li>
                           <a href="/api/auth/logout">
                             <IconLogout />
-                            退出登录
+                            {t("退出登录")}
                           </a>
                         </li>
                       </ul>
@@ -238,13 +266,14 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
                   </>
                 ) : (
                   <li>
-                    <LoginLink>登录</LoginLink>
+                    <LoginLink>{t("登录")}</LoginLink>
                   </li>
                 )}
               </ul>
             </div>
             {/* 半移动/移动版（≤960px）导航：三横线菜单 + 登录头像；桌面由 CSS 隐藏 */}
             <MobileNav
+              langOrigins={origins}
               user={
                 session
                   ? {
@@ -287,15 +316,22 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <TrackPageView />
         <div id="footer">
           <div className="wrapper">
+            {/* 版权行走整句翻译（2026-12-09 i18n）：中文站渲染结果与改造前逐字符一致。
+                语言入口（2026-12-09 张老师需求）：地球标记在 footer 的 copyright 左侧，hover 出菜单
+                （简体中文 / English）；点选跨域名跳转到对应语言的站点（同路径同参数）。
+                ≤960 移动版无 hover，入口折进 MobileNav 菜单（见 MobileNav.tsx） */}
             <p className="footer-meta">
-              Copyright &copy; {new Date().getFullYear()} 扫雷网Saolei.wang
+              <LangMenu locale={locale} origins={origins} />
+              {t("Copyright © {year} 扫雷网Saolei.wang", { year: new Date().getFullYear() })}
             </p>
             <p className="footer-nav">
-              <Link prefetch={false} href="/page/about">关于本站</Link> ·{" "}
-              <Link prefetch={false} href="/page/history">更新历史</Link> ·{" "}
-              <Link prefetch={false} href="/team">管理团队</Link> ·{" "}
-              <Link prefetch={false} href="/page/donate">提供赞助</Link> ·{" "}
-              <Link prefetch={false} href="/page/api">开放API</Link> ·{" "}
+              <Link prefetch={false} href="/page/about">{t("关于本站")}</Link> ·{" "}
+              <Link prefetch={false} href="/page/history">{t("更新历史")}</Link> ·{" "}
+              <Link prefetch={false} href="/team">{t("管理团队")}</Link> ·{" "}
+              <Link prefetch={false} href="/page/donate">{t("提供赞助")}</Link> ·{" "}
+              <Link prefetch={false} href="/page/api">{t("开放API")}</Link>
+              {/* ICP 备案链接（2026-12-09 张老师定：英文版页脚也显示） */}
+              {" "}·{" "}
               <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">
                 陕ICP备19026089号-1
               </a>
@@ -303,6 +339,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           </div>
         </div>
       </TitleSystemProvider>
+      </LocaleProvider>
       </body>
     </html>
   );

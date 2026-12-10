@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { HOSTS } from "@/lib/site-config";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { isManager } from "@/lib/config";
@@ -50,11 +51,8 @@ function ownHostsFromRequest(request: NextRequest): Set<string> {
   const host = request.headers.get("host")?.split(":")[0];
   if (xfHost) hosts.add(xfHost.toLowerCase());
   if (host) hosts.add(host.toLowerCase());
-  // 常见自指变体
-  hosts.add("saolei.wang");
-  hosts.add("www.saolei.wang");
-  hosts.add("new.saolei.wang");
-  hosts.add("dev.saolei.wang");
+  // 常见自指变体：本站全部域名（中/英主域、别名、dev）从 site-config 取
+  for (const h of Object.values(HOSTS)) hosts.add(h);
   hosts.add("localhost");
   hosts.add("127.0.0.1");
   return hosts;

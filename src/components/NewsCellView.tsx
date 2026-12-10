@@ -8,14 +8,17 @@
 
 import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { LEVEL_NAMES, NEWS_TYPE, ORDER_NAMES, TITLES, TITLE_CLASSES, TITLE_CLASS_COLORS, TITLE_THRESHOLDS, type Level } from "@/lib/config";
+import { LEVEL_NAMES, LEVEL_SHORT, NEWS_TYPE, ORDER_NAMES, TITLES, TITLE_CLASSES, TITLE_CLASS_COLORS, TITLE_THRESHOLDS, type Level } from "@/lib/config";
 import { score3bvs, scoreTime, TIME_YEAR, isRecent } from "@/lib/format";
 import { RelTime } from "./RelTime";
 import type { NewsItem } from "@/lib/queries";
-import { subMilestone } from "@/lib/sub-milestone";
 import { AvatarCell, TitleBadge } from "./Cells";
+import { FitBadge } from "./FitBadge";
 import { DeltaArrow } from "./RankingRows";
 import { fmtTourScore } from "@/lib/tour-metric";
+import { useT as useTR, useLocale } from "./LocaleProvider";
+import { localizedText } from "@/lib/i18n/core";
+import { subMilestone } from "@/lib/sub-milestone";
 
 function formatScore(order: string, value: number): string {
   return order === "time" ? scoreTime(value) : score3bvs(value);
@@ -40,6 +43,8 @@ function subGateColor(gateSec: number): string {
 }
 
 export function NewsCellView({ news, title, classic }: { news: NewsItem; title: string; classic?: { name: string; color: string } | null }) {
+                                                                                                                                             const tr = useTR();
+  const locale = useLocale();
   const d = news.details as {
     lv?: string;
     od?: string;
@@ -62,7 +67,9 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
   const authorCells = news.author && (
     <>
       <AvatarCell id={news.author.id} name={news.author.chineseName} englishName={news.author.englishName} sex={news.author.sex} className="author" gender="small" link />
-      <TitleBadge title={title} classic={classic} link />
+      {/* 英文版动态里隐藏军衔名（2026-12-10 张老师定）：只留盾形徽章，hover 气泡仍出全称；
+          中文站不传 hideName，形态不变 */}
+      <FitBadge title={title} classic={classic} link />
     </>
   );
   // 关注/取关动态（2026-11-18）：被关注人（news.reference）批量带出为 news.followee，
@@ -116,7 +123,7 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
         {news.type === NEWS_TYPE.NEWBIE && news.author && (
           <>
             {authorCells}
-            <em>正式入伍，开始扫雷生涯！</em>
+            <em>{tr("正式入伍，开始扫雷生涯！")}</em>
           </>
         )}
         {isBv && news.author && (
@@ -127,20 +134,18 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
                 「中级 … BV时间纪录」整体 .record person 同样式（BV 大写，四轮回改）；
                 成绩数字前保留空格（{" "} 显式补，JSX 换行空白剥离）；
                 首收也是「刷新了」（首盘即该 BV 时间纪录） */}
-            刷新了
-            <span className="record person">
-              {LEVEL_NAMES[(d.lv ?? "sum") as Level] ?? d.lv}
+            {tr("刷新了")}<span className="record person">
+              {locale === "en" ? (LEVEL_SHORT[(d.lv ?? "sum") as Level] ?? d.lv) : (LEVEL_NAMES[(d.lv ?? "sum") as Level] ?? d.lv)}
               {" "}
               <b className="bv_num">{d.bv ?? ""}</b>
               {" "}
-              BV时间纪录
-            </span>
+              {tr("BV时间纪录")}</span>
             {" "}
             {bvFirst ? (
               /* 首收：成绩后绿色 ✓ 下标（同录像列表本BV标记 .mk 绿色 #a6e22e 语言） */
               <Link href={`/video/${news.reference}`} target="_blank" prefetch={false} className="score record_score">
                 {formatScore("time", d.cr!)}
-                <i className="bv_check" aria-label="首次收集本BV">✓</i>
+                <i className="bv_check" aria-label={tr("首次收集本BV")}>✓</i>
               </Link>
             ) : (
               /* 破 PB：金色提升值，同首页破纪录动态形态（DeltaArrow 时间▼=更快）。
@@ -162,11 +167,13 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
         {news.type === NEWS_TYPE.PERSON_RECORD && news.author && (
           <>
             {authorCells}
-            {(d.or ?? 0) > 0 ? "刷新了" : "创造了"}
+            {(d.or ?? 0) > 0 ? tr("刷新了") : tr("创造了")}
             <span className="record person">
-              {LEVEL_NAMES[(d.lv ?? "sum") as Level] ?? d.lv}
+              {locale === "en" ? (LEVEL_SHORT[(d.lv ?? "sum") as Level] ?? d.lv) : (LEVEL_NAMES[(d.lv ?? "sum") as Level] ?? d.lv)}
               {/* od 非法时按 3bvs 兜底显示（历史脏数据防御） */}
-              {(d.od ?? "") === "time" ? ORDER_NAMES.time : ORDER_NAMES["3bvs"]}
+              {/* en 级别名后一空格 + Time / 3BV/s（张老师 2026-12-09 定：无 Record 字样） */}
+              {locale === "en" ? " " : ""}
+              {tr((d.od ?? "") === "time" ? "时间纪录" : "3BVS纪录")}
             </span>
             {/* 新成绩配色（2026-10-16 四轮张老师试色）：亮灰 #b1b1a4 加粗（record_score），
                 提升值金 #fdc61a——颜色对调试验轮；「创造了」首创行同亮灰保持一致。
@@ -207,8 +214,9 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
         {news.type === NEWS_TYPE.VIDEO && news.author && (
           <>
             {authorCells}
-            上传了
-            <span className="record person">{LEVEL_NAMES[(d.lv ?? "sum") as Level] ?? d.lv}录像</span>
+            {tr("上传了")}<span className="record person">
+              {locale === "en" ? (LEVEL_SHORT[(d.lv ?? "sum") as Level] ?? d.lv) : (LEVEL_NAMES[(d.lv ?? "sum") as Level] ?? d.lv)}
+              {locale === "en" ? " video" : tr("录像")}</span>
             <Link href={`/video/${news.reference}`} target="_blank" prefetch={false} className="score">
               {scoreTime(d.tm ?? 0)}
             </Link>
@@ -217,26 +225,25 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
         {news.type === NEWS_TYPE.JOIN && news.author && (
           <>
             {authorCells}
-            <em>加入扫雷网，成为雷界一员！</em>
+            <em>{tr("加入扫雷网，成为雷界一员！")}</em>
           </>
         )}
         {news.type === NEWS_TYPE.AVATAR && news.author && (
           <>
             {authorCells}
-            <em>更换了头像</em>
+            <em>{tr("更换了头像")}</em>
           </>
         )}
         {news.type === NEWS_TYPE.ARTICLE && news.author && (
           <>
             {authorCells}
-            发表了
-            <Link
+            {tr("发表了")}<Link
               href={`/bbs/${news.reference}`}
               target="_blank" prefetch={false}
               className="score news_article"
               title={d.t ?? undefined}
             >
-              《{d.t ?? "未命名"}》
+              《{d.t ?? tr("未命名")}》
             </Link>
           </>
         )}
@@ -245,8 +252,7 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
             {authorCells}
             {d.kind === "bbs" ? (
               <>
-                评论了文章
-                {/* 2026-10-22 张老师要求：点击直达该条评论（不只跳文章）——
+                {tr("评论了文章")}{/* 2026-10-22 张老师要求：点击直达该条评论（不只跳文章）——
                     ?reply=<cid> 由详情页定位到楼层所在页 + 锚点滚动高亮；
                     存量无 cid 行不带参数，退回只跳文章 */}
                 <Link
@@ -255,7 +261,7 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
                   className="score news_article"
                   title={d.t ?? undefined}
                 >
-                  《{d.t ?? "未命名"}》
+                  《{d.t ?? tr("未命名")}》
                 </Link>
               </>
             ) : (
@@ -267,41 +273,60 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
                     hover 保持全站绿；上标问题由 news_vscore 的 inline+baseline 解决（三轮） */}
                 {/* 五轮（同日张老师反馈）：「录像」与楼主名之间补空隙——JSX 换行空白会被
                     剥离，需显式 {" "}（同 bbs 页 authorCells 与后续文字的分隔手法） */}
-                评论了录像{" "}
+                {tr("评论了录像")}{" "}
                 {d.lv || d.tm ? (
                   <>
-                    {news.videoOwner ? (
-                      <>
-                        <AvatarCell
-                          id={news.videoOwner.id}
-                          name={news.videoOwner.chineseName}
-                          englishName={news.videoOwner.englishName}
-                          sex={news.videoOwner.sex}
-                          className="author"
-                          gender="small"
-                          link
-                        />
-                        <TitleBadge
-                          title={news.videoOwner.titles?.m ?? ""}
-                          classic={news.videoOwner.titles?.c ?? null}
-                          link
-                        />
-                        的
-                      </>
-                    ) : d.vn ? (
-                      <span className="record person">{d.vn}的</span>
-                    ) : null}
-                    <span className="record person">
-                      {LEVEL_NAMES[(d.lv ?? "") as Level] ?? d.lv}
-                    </span>
-                    <Link
-                      href={`/video/${news.reference}`}
-                      target="_blank" prefetch={false}
-                      className={`score news_vscore lv_${d.lv ?? ""}`}
-                    >
-                      {formatScore("time", d.tm ?? 0)}
-                    </Link>
-                    {d.nf ? <span className="news_nf">NF</span> : null}
+                    {/* 语序（2026-12-10 02:12 张老师定）：zh＝[楼主名+的] [级别] [成绩]；
+                        en＝[级别] [成绩] of [楼主名]——owner 段移到成绩后 */}
+                    {(() => {
+                      const ownerSeg = news.videoOwner ? (
+                        <>
+                          <AvatarCell
+                            id={news.videoOwner.id}
+                            name={news.videoOwner.chineseName}
+                            englishName={news.videoOwner.englishName}
+                            sex={news.videoOwner.sex}
+                            className="author"
+                            gender="small"
+                            link
+                          />
+                          <FitBadge
+                            title={news.videoOwner.titles?.m ?? ""}
+                            classic={news.videoOwner.titles?.c ?? null}
+                            link
+                          />
+                          {locale !== "en" && tr("的")}</>
+                      ) : d.vn ? (
+                        <span className="record person">{d.vn}{locale !== "en" && tr("的")}</span>
+                      ) : null;
+                      const scoreSeg = (
+                        <>
+                          <span className="record person">
+                            {/* 级别名（2026-12-10 张老师定）：英文站用简称 Beg/Int/Exp（同本文件其余动态类型） */}
+                            {locale === "en" ? (LEVEL_SHORT[(d.lv ?? "") as Level] ?? d.lv) : (LEVEL_NAMES[(d.lv ?? "") as Level] ?? d.lv)}
+                          </span>
+                          <Link
+                            href={`/video/${news.reference}`}
+                            target="_blank" prefetch={false}
+                            className={`score news_vscore lv_${d.lv ?? ""}`}
+                          >
+                            {formatScore("time", d.tm ?? 0)}
+                          </Link>
+                          {d.nf ? <span className="news_nf">NF</span> : null}
+                        </>
+                      );
+                      return locale === "en" ? (
+                        <>
+                          {scoreSeg}
+                          {ownerSeg && <>{" of "}{ownerSeg}</>}
+                        </>
+                      ) : (
+                        <>
+                          {ownerSeg}
+                          {scoreSeg}
+                        </>
+                      );
+                    })()}
                   </>
                 ) : null}
               </>
@@ -311,14 +336,14 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
         {news.type === NEWS_TYPE.STAR && news.author && (
           <>
             {authorCells}
-            <em className="news_star">当选了每日一星！</em>
+            <em className="news_star">{tr("当选了每日一星！")}</em>
           </>
         )}
         {/* 关注/取关动态（2026-11-18）：「关注了/取关了 + 被关注人」，仅「关注」筛选可见 */}
         {isFollowType && news.author && (
           <>
             {authorCells}
-            {news.type === NEWS_TYPE.FOLLOW ? "关注了" : "取关了"}
+            {news.type === NEWS_TYPE.FOLLOW ? tr("关注了") : tr("取关了")}
             {followee ? (
               <>
                 <AvatarCell
@@ -330,7 +355,7 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
                   gender="small"
                   link
                 />
-                <TitleBadge title={followee.title ?? ""} classic={followee.classic ?? null} link />
+                <FitBadge title={followee.title ?? ""} classic={followee.classic ?? null} link />
               </>
             ) : (
               <Link href={`/user/${news.reference}`} target="_blank" prefetch={false} className="score news_article">
@@ -344,8 +369,7 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
             2026-11-22 20:04 张老师定：全称同完赛简称压回正文观感（news_finish_comp） */}
         {news.type === NEWS_TYPE.TOUR_JOIN && news.author && (
           <>
-            {authorCells}报名参加了
-            {news.tour ? (
+            {authorCells}{tr("报名参加了")}{news.tour ? (
               <Link
                 href={`/tournaments/${news.tour.alias || news.reference}`}
                 target="_blank"
@@ -353,7 +377,7 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
                 className="score news_article news_finish_comp"
                 title={news.tour.name}
               >
-                {news.tour.name}
+                {localizedText(locale, news.tour.name, news.tour.nameEn)}
               </Link>
             ) : (
               <Link href={`/tournaments/${news.reference}`} target="_blank" prefetch={false} className="score news_article news_finish_comp">
@@ -369,8 +393,7 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
         {news.type === NEWS_TYPE.TOUR_FINISH && news.author && (
           <>
             {authorCells}
-            已完赛
-            {news.tour ? (
+            {tr("已完赛")}{news.tour ? (
               <Link
                 href={`/tournaments/${news.tour.alias || news.reference}`}
                 target="_blank"
@@ -378,14 +401,13 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
                 className="score news_article news_finish_comp"
                 title={news.tour.name}
               >
-                {news.tour.shortName}
+                {localizedText(locale, news.tour.shortName, news.tour.shortNameEn)}
               </Link>
             ) : null}
-            ！
+            {tr("！")}{/* en 词典「！」→ 空格：句式 has finished X with result N（08:48 张老师定） */}
             {typeof news.details.score === "number" && news.tour ? (
               <>
-                最终成绩为
-                <b className="news_finish_score">{fmtTourScore(news.tour.metric, news.details.score)}</b>
+                {tr("最终成绩为")}<b className="news_finish_score">{fmtTourScore(news.tour.metric, news.details.score)}</b>
               </>
             ) : null}
           </>

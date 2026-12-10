@@ -12,6 +12,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "./Toast";
 import { useDraft } from "./useDraft";
+import { useT, useLocale } from "./LocaleProvider";
 
 const LS_KEY = "update_notice_seen"; // 值 = 最新更新日期的可比数值（yyyymmdd）
 const WEBMASTER_ID = 1; // 张砷镓
@@ -30,6 +31,8 @@ function dateNum(s: string): number {
 }
 
 export function UpdateNotice({ updates, uid }: { updates: UpdateNoticeRow[]; uid: number }) {
+  const t = useT();
+  const locale = useLocale();
   // "list"=历史面板 "feedback"=发信面板 "hidden"=关闭。
   // 水合前恒 hidden（服务端不渲染浮层），挂载后按 localStorage 决定是否弹出——
   // 未记录过 / 最新日期大于已记录日期 → 弹出
@@ -56,13 +59,15 @@ export function UpdateNotice({ updates, uid }: { updates: UpdateNoticeRow[]; uid
   }, [updates]);
 
   // 浮层显示时锁页面滚动（与登录浮窗/邮箱提醒浮层同款）
+  // en 版不渲染本组件（下方 return null），锁滚动必须同步跳过——否则 body 被锁死
+  // 且没有「我知道了」按钮可解锁（2026-12-09 en 首页不能滚动事故根因）
   useEffect(() => {
-    if (view === "hidden") return;
+    if (view === "hidden" || locale === "en") return;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = "";
     };
-  }, [view]);
+  }, [view, locale]);
 
   /** 「我知道了」：把最新更新日期计入 localStorage 后关闭 */
   const onGotIt = useCallback(() => {
@@ -96,12 +101,15 @@ export function UpdateNotice({ updates, uid }: { updates: UpdateNoticeRow[]; uid
 
   if (view === "hidden") return null;
 
+  // 英文版不再弹出最近更新浮层（2026-12-09 张老师定）——所有 hooks 已执行完，整段短路
+  if (locale === "en") return null;
+
   return (
     <div className="login_overlay update_notice_overlay">
       <div className="update_notice_modal">
         {view === "list" ? (
           <>
-            <h3>最近更新</h3>
+            <h3>{t("最近更新")}</h3>
             <div className="un_list">
               {/* 时间线两列布局（2026-11-10 张老师要求）：日期/内容分两列，左纵线 +
                   日期前圆点；updates 按日期倒序传入（getSiteUpdates），首位=最新，
@@ -122,7 +130,7 @@ export function UpdateNotice({ updates, uid }: { updates: UpdateNoticeRow[]; uid
                   <button
                     type="button"
                     className="dots_more"
-                    title="加载更多"
+                    title={t("加载更多")}
                     onClick={() => setShown(Math.min(shown + 10, updates.length))}
                   >
                     <i />
@@ -130,15 +138,13 @@ export function UpdateNotice({ updates, uid }: { updates: UpdateNoticeRow[]; uid
                     <i />
                   </button>
                   <span className="un_more_txt">
-                    还有 <b>{updates.length - shown}</b> 条更新日志
-                  </span>
+                    {t("还有")}<b>{updates.length - shown}</b> {t("条更新日志")}</span>
                 </div>
               )}
             </div>
             <div className="btns">
               <button type="button" className="btn_primary" onClick={onGotIt}>
-                我知道了
-              </button>
+                {t("我知道了")}</button>
               <button
                 type="button"
                 className="btn_later"
@@ -147,29 +153,27 @@ export function UpdateNotice({ updates, uid }: { updates: UpdateNoticeRow[]; uid
                   setView("feedback");
                 }}
               >
-                提交意见建议
-              </button>
+                {t("提交意见建议")}</button>
             </div>
           </>
         ) : (
           <>
-            <h3>提交意见建议</h3>
+            <h3>{t("提交意见建议")}</h3>
             <p className="un_to">
-              发给：<em>张砷镓</em>（站长）
-            </p>
+              {t("发给：")}<em>{t("张砷镓")}</em>{t("（站长）")}</p>
             {sent ? (
-              <p className="un_done">✓ 已发送，感谢您的反馈！</p>
+              <p className="un_done">{t("✓ 已发送，感谢您的反馈！")}</p>
             ) : isWebmaster ? (
-              <p className="un_done">站长本人登录，无需提交反馈</p>
+              <p className="un_done">{t("站长本人登录，无需提交反馈")}</p>
             ) : isGuest ? (
               // 未登录不能发站内信（/api/message 需登录态），就地给登录提示
-              <p className="un_done">登录后即可给站长提交反馈</p>
+              <p className="un_done">{t("登录后即可给站长提交反馈")}</p>
             ) : (
               <textarea
                 className="un_input"
                 rows={5}
                 maxLength={200}
-                placeholder="说点什么…（200 字以内）"
+                placeholder={t("说点什么…（200 字以内）")}
                 value={draft.value}
                 onChange={(e) => draft.set(e.target.value)}
               />
@@ -178,8 +182,7 @@ export function UpdateNotice({ updates, uid }: { updates: UpdateNoticeRow[]; uid
             <div className="btns">
               {sent || isGuest || isWebmaster ? (
                 <button type="button" className="btn_primary" onClick={onGotIt}>
-                  我知道了
-                </button>
+                  {t("我知道了")}</button>
               ) : (
                 <button
                   type="button"
@@ -187,8 +190,7 @@ export function UpdateNotice({ updates, uid }: { updates: UpdateNoticeRow[]; uid
                   disabled={busy || isWebmaster || !draft.value.trim()}
                   onClick={onSend}
                 >
-                  发送
-                </button>
+                  {t("发送")}</button>
               )}
               <button
                 type="button"
@@ -198,8 +200,7 @@ export function UpdateNotice({ updates, uid }: { updates: UpdateNoticeRow[]; uid
                   setView("list");
                 }}
               >
-                返回
-              </button>
+                {t("返回")}</button>
             </div>
           </>
         )}

@@ -21,6 +21,7 @@ import { resolveAvatarUrl } from "@/lib/avatar";
 import { title } from "@/lib/assess";
 import { getThunderKingThreshold } from "@/lib/title-system";
 import { getUserRanks } from "@/lib/queries";
+import { siteUrlFromRequest } from "@/lib/site-config";
 
 /** user_scores(_nf) 行的成绩列（结构类型，Prisma 行结构兼容） */
 interface ScoresRow {
@@ -72,7 +73,7 @@ export async function GET(req: Request) {
   // 旧站标记位 "1" → 照片墙实体 /images/player/{id}.jpg；其余默认图 no.jpg
   // （与站内 usercard 完全同款解析）。相对路径拼完整域名（SITE_URL 优先，
   // 同 video_info fileUrl 口径），客户端拿到即可直接展示。
-  const base = process.env.SITE_URL ?? new URL(req.url).origin;
+  const base = siteUrlFromRequest(new URL(req.url).origin);
   const rawAvatar = resolveAvatarUrl(
     user.avatar,
     user.avatar === "1" ? `/images/player/${uid}.jpg` : "/images/player/no.jpg"

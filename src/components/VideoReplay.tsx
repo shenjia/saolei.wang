@@ -26,6 +26,7 @@
 // （Left/Right/Double/wasted 细项、Ce=Cl−wasted、Path 按事件像素欧氏累加）；
 // solvedBv/Ops/Isls 与练习页 compute3BV/statsReport 同法（regions/singles/islands）。
 
+import { useT } from "./LocaleProvider";
 import {
   createContext,
   useCallback,
@@ -2837,6 +2838,7 @@ export function VideoReplayProvider({
 /** 数据统计面板内容（十期拆出）：行集/口径/气泡＝共享件 statsRows（2026-11-08
  *  统一，与练习页 statsReport 同源，口径永不分叉）。页面模式与全屏层共用。 */
 function ReplayStatsTable({ level, s }: { level: VideoLevel; s: ReplayStats }) {
+  const tStat = useT();
   /* 难度档：录像页只会出现标准级别（beg/int/exp），ln 直取 1/2/3；
      练习页自定义盘在 core 侧按雷密度折算后传入同一共享件 */
   const ln = level === "beg" ? 1 : level === "int" ? 2 : 3;
@@ -2862,7 +2864,7 @@ function ReplayStatsTable({ level, s }: { level: VideoLevel; s: ReplayStats }) {
   });
   return (
     <>
-      <div className="gr_title">数据统计</div>
+      <div className="gr_title">{tStat("数据统计")}</div>
       <table>
         <tbody>
           {rows.map((r) => (
@@ -2870,7 +2872,7 @@ function ReplayStatsTable({ level, s }: { level: VideoLevel; s: ReplayStats }) {
               <td className="gt">{r[0]}</td>
               <td className="gv">
                 {r[1]}
-                <span className="tip">{r[2]}</span>
+                <span className="tip">{tStat(r[2])}</span>
               </td>
             </tr>
           ))}
@@ -3185,6 +3187,7 @@ function ReplayBar({
   snd?: boolean;
   onSndToggle?: () => void;
 }) {
+  const t = useT();
   const trackRef = useRef<HTMLDivElement>(null);
   /* 倍速菜单开合：点钮切换，点外部（pointerdown 捕获早于 click）或选中后关闭 */
   const [speedOpen, setSpeedOpen] = useState(false);
@@ -3242,8 +3245,8 @@ function ReplayBar({
       <button
         type="button"
         className="rb_btn"
-        title={playing ? "暂停" : "播放"}
-        aria-label={playing ? "暂停" : "播放"}
+        title={playing ? t("暂停") : t("播放")}
+        aria-label={playing ? t("暂停") : t("播放")}
         onClick={(e) => {
           e.stopPropagation(); /* 按钮在 .play_board 内，不冒泡到「点棋盘退出」 */
           onToggle();
@@ -3268,8 +3271,8 @@ function ReplayBar({
           <button
             type="button"
             className={"rb_btn" + (speedOpen || speed !== 1 ? " active" : "")}
-            title="播放速度"
-            aria-label="播放速度"
+            title={t("播放速度")}
+            aria-label={t("播放速度")}
             onClick={(e) => {
               e.stopPropagation();
               setSpeedOpen((o) => !o);
@@ -3280,7 +3283,7 @@ function ReplayBar({
           {speedOpen && (
             <div className="rs_pop" onClick={(e) => e.stopPropagation()}>
               {/* 左侧深灰标签「播放速度」（2026-11-05 张老师需求） */}
-              <span className="rs_label">播放速度</span>
+              <span className="rs_label">{t("播放速度")}</span>
               {/* 滑条＝档位索引（flop speedSlider 同款：value=index、max=len-1），
                   拖动即时生效；speed 恒取自档位数组，indexOf 兜底钳 0 */}
               <input
@@ -3290,15 +3293,15 @@ function ReplayBar({
                 max={SPEED_GEARS.length - 1}
                 step={1}
                 value={Math.max(0, SPEED_GEARS.indexOf(speed))}
-                aria-label="播放速度"
+                aria-label={t("播放速度")}
                 onChange={(e) => onSpeed(SPEED_GEARS[Number(e.target.value)])}
               />
               {/* 复位钮（flop resetSpeed 同款）：显示当前速度，点按回 1x */}
               <button
                 type="button"
                 className="rs_reset"
-                title="复位速度"
-                aria-label="复位速度"
+                title={t("复位速度")}
+                aria-label={t("复位速度")}
                 onClick={() => onSpeed(1)}
               >
                 {fmtSpeed(speed)}
@@ -3311,8 +3314,8 @@ function ReplayBar({
         <button
           type="button"
           className={"rb_btn" + (trajCtx.traj ? " traj_on" : "")}
-          title={trajCtx.traj ? "关闭鼠标轨迹" : "显示鼠标轨迹"}
-          aria-label={trajCtx.traj ? "关闭鼠标轨迹" : "显示鼠标轨迹"}
+          title={trajCtx.traj ? t("关闭鼠标轨迹") : t("显示鼠标轨迹")}
+          aria-label={trajCtx.traj ? t("关闭鼠标轨迹") : t("显示鼠标轨迹")}
           onClick={(e) => {
             e.stopPropagation(); /* 同上：不冒泡到棋盘退出 */
             trajCtx.toggleTraj();
@@ -3330,8 +3333,8 @@ function ReplayBar({
         <button
           type="button"
           className={"rb_btn" + (sndVal ? "" : " snd_off")}
-          title={sndVal ? "关闭声音" : "开启声音"}
-          aria-label={sndVal ? "关闭声音" : "开启声音"}
+          title={sndVal ? t("关闭声音") : t("开启声音")}
+          aria-label={sndVal ? t("关闭声音") : t("开启声音")}
           onClick={(e) => {
             e.stopPropagation(); /* 同上：不冒泡到棋盘退出 */
             sndToggleFn();
@@ -3358,8 +3361,8 @@ function ReplayBar({
         <button
           type="button"
           className={"rb_btn" + (fsActive ? " active" : "")}
-          title={fsActive ? "退出全屏" : "全屏播放"}
-          aria-label={fsActive ? "退出全屏" : "全屏播放"}
+          title={fsActive ? t("退出全屏") : t("全屏播放")}
+          aria-label={fsActive ? t("退出全屏") : t("全屏播放")}
           onClick={(e) => {
             e.stopPropagation(); /* 同上：不冒泡到棋盘退出 */
             onFullscreen();
@@ -3389,7 +3392,7 @@ function ReplayBar({
       <div
         className="rb_track"
         ref={trackRef}
-        title="拖动跳转进度"
+        title={t("拖动跳转进度")}
         onPointerDown={(e) => {
           const d = dragRef.current;
           d.active = true;
@@ -3547,6 +3550,7 @@ export function ReplayFullscreen({
   /** standalone 顶部信息条（标题/关闭按钮，由调用方组装） */
   header?: ReactNode;
 }) {
+  const t = useT();
   const [mounted, setMounted] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const zoomRef = useRef<number | null>(null);
@@ -4221,7 +4225,7 @@ export function ReplayFullscreen({
         <div className="vprfs_center">
           <div className="gwrap">
             <div className="gbar">
-              <svg className="ledc" id="fs_led_mines" viewBox="0 0 410 250" role="img" aria-label="剩余雷数">
+              <svg className="ledc" id="fs_led_mines" viewBox="0 0 410 250" role="img" aria-label={t("剩余雷数")}>
                 <use href="#top-counters" />
                 <use className="d" href="#count-0" x="20" y="20" />
                 <use className="d" href="#count-0" x="150" y="20" />
@@ -4250,7 +4254,7 @@ export function ReplayFullscreen({
                   <use ref={faceUseRef} href="#face-normal" />
                 </svg>
               </button>
-              <svg className="ledc" id="fs_led_time" viewBox="0 0 410 250" role="img" aria-label="计时">
+              <svg className="ledc" id="fs_led_time" viewBox="0 0 410 250" role="img" aria-label={t("计时")}>
                 <use href="#top-counters" />
                 <use className="d" href="#count-0" x="20" y="20" />
                 <use className="d" href="#count-0" x="150" y="20" />
@@ -4330,7 +4334,7 @@ export function ReplayFullscreen({
               <button
                 type="button"
                 className="rb_btn vprfs_backbtn"
-                title="回到回放"
+                title={t("回到回放")}
                 onClick={(e) => {
                   e.stopPropagation();
                   exitPlay();
@@ -4350,7 +4354,7 @@ export function ReplayFullscreen({
                   ref={nfBtnRef}
                   type="button"
                   className={"rb_btn rb_mode" + (playNf ? " active" : "")}
-                  title="NF 模式：不能插旗，右键已禁用（切换重开本局）"
+                  title={t("NF 模式：不能插旗，右键已禁用（切换重开本局）")}
                   onClick={(e) => {
                     e.stopPropagation();
                     togglePlayNf();
@@ -4361,7 +4365,7 @@ export function ReplayFullscreen({
                 <button
                   type="button"
                   className={"rb_btn rb_mode" + (playQuickFlag ? " active" : "")}
-                  title="速旗模式：右键标雷自动双击周围数字格，右键点数字格也视为双击（与 NF 互斥）"
+                  title={t("速旗模式：右键标雷自动双击周围数字格，右键点数字格也视为双击（与 NF 互斥）")}
                   onClick={(e) => {
                     e.stopPropagation();
                     togglePlayQuickFlag();
@@ -4375,7 +4379,7 @@ export function ReplayFullscreen({
                 <button
                   type="button"
                   className={"rb_btn rb_mode" + (playCombo ? " active" : "")}
-                  title="连击模式：按下即触发，按住左/右键滑动连续点击滑过的格子"
+                  title={t("连击模式：按下即触发，按住左/右键滑动连续点击滑过的格子")}
                   onClick={(e) => {
                     e.stopPropagation();
                     togglePlayCombo();
@@ -4393,8 +4397,8 @@ export function ReplayFullscreen({
               <button
                 type="button"
                 className="rb_btn active"
-                title="退出全屏"
-                aria-label="退出全屏"
+                title={t("退出全屏")}
+                aria-label={t("退出全屏")}
                 onClick={(e) => {
                   e.stopPropagation();
                   onExit();
@@ -4407,7 +4411,7 @@ export function ReplayFullscreen({
                   <path d="M19 16v3h-3" />
                 </svg>
               </button>
-              <span className="rb_hint">试玩模式</span>
+              <span className="rb_hint">{t("试玩模式")}</span>
             </div>
           )}
         </div>
@@ -4454,7 +4458,7 @@ export function ReplayFullscreen({
               <button
                 type="button"
                 className="grb"
-                title="退出试玩，从头播放本录像的回放"
+                title={t("退出试玩，从头播放本录像的回放")}
                 onClick={(e) => {
                   e.stopPropagation();
                   exitPlay();
@@ -4467,7 +4471,7 @@ export function ReplayFullscreen({
                 </svg>
                 查看回放
               </button>
-              <a className="grb" href={`/video/download/${boardId}`} title="下载本录像文件">
+              <a className="grb" href={`/video/download/${boardId}`} title={t("下载本录像文件")}>
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                   <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" d="m7 10 5 5 5-5" />
@@ -4480,7 +4484,7 @@ export function ReplayFullscreen({
             ) : !standalone && radarPoints ? (
               <div className="vprfs_side">
                 <h2 className="vr_h">
-                  录像评级
+                  {t("录像评级")}
                   <span className="vr_rate" style={{ color: gradeColor(radarOverallProp ?? "?") }}>
                     {radarOverallProp ?? "—"}
                   </span>
@@ -4523,6 +4527,7 @@ export function VideoReplayBoard({
   level: VideoLevel;
   board: string;
 }) {
+  const t = useT(); // 播放按钮 title/aria 随语言（2026-12-09）；须在 useContext 判空之前——Hook 不可条件调用
   const ctx = useContext(ReplayCtx);
   if (!ctx) return null;
   const replaying = ctx.status !== "idle";
@@ -4538,7 +4543,7 @@ export function VideoReplayBoard({
           全屏层打开时页面态面板收起（全屏层自带面板） */}
       <div
         className={`play_board ${zoomCls}`}
-        title={replaying ? "点击退出回放" : "点击播放在线录像"}
+        title={replaying ? t("点击退出回放") : t("点击播放在线录像")}
         onDragStart={(e) => e.preventDefault()} /* 游戏容器禁拖放（2026-10-24）：防原生拖拽 🚫 光标 */
         onClick={() => {
           if (ctx.status === "idle") ctx.play();
@@ -4560,7 +4565,7 @@ export function VideoReplayBoard({
           <button
             type="button"
             className="play_overlay"
-            aria-label="播放在线录像"
+            aria-label={t("播放在线录像")}
             onClick={(e) => {
               e.stopPropagation();
               ctx.play();
@@ -4642,9 +4647,11 @@ function BoardExtras({ id, level }: { id: number; level: VideoLevel }) {
  *  图标＝手柄（游戏手柄＝亲手玩一盘的语义，与播放三角/下载箭头区分）。 */
 export function VideoReplayButton() {
   const ctx = useContext(ReplayCtx);
+  // ⚠️ t 必须在任何 early-return 之前取（Hooks 规则），不能放在 if (!ctx) 之后
+  const t = useT();
   if (!ctx) return null;
   const { status } = ctx;
-  const label = status === "loading" ? "加载中…" : "播放";
+  const label = status === "loading" ? t("加载中…") : t("播放");
   return (
     <>
       <button type="button" onClick={ctx.playLegacy} disabled={status === "loading"}>
@@ -4657,7 +4664,7 @@ export function VideoReplayButton() {
         type="button"
         onClick={ctx.playGame}
         disabled={status === "loading"}
-        title="全屏试玩本局盘面（锁定本录像布雷，不计成绩不上传）"
+        title={t("全屏试玩本局盘面（锁定本录像布雷，不计成绩不上传）")}
       >
         <svg className="btn_icon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           {/* 手柄主体 + 叉键 + 两键——「亲手玩」语义 */}
@@ -4665,7 +4672,7 @@ export function VideoReplayButton() {
           <path d="M8 10.2v3.6M6.2 12h3.6" />
           <path d="M15.8 11.2h.01M18 13.4h.01" />
         </svg>
-        试玩
+        {t("试玩")}
       </button>
     </>
   );

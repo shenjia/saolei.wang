@@ -1,6 +1,9 @@
+"use client";
+
 // 分页器与筛选标签（移植 Pager / Tabs 组件的链接形态）
 
 import Link from "next/link";
+import { useT } from "./LocaleProvider";
 
 function buildUrl(base: string, params: Record<string, string | number | undefined>): string {
   const q = Object.entries(params)
@@ -27,6 +30,7 @@ export function Pager({
       并把对方页码放进 params 带住不丢——2026-11-13 五轮比赛详情页） */
   pageKey?: string;
 }) {
+  const t = useT();
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
   // 2026-10-15 张老师要求：只有一页时也显示翻页控件，但按钮全灰不可点
   const single = pageCount <= 1;
@@ -42,10 +46,9 @@ export function Pager({
     <div className={"pager" + (single ? " single" : "")}>
       {page > 1 && !single ? (
         <Link href={buildUrl(base, { ...params, [pageKey]: page - 1 })} className="prev">
-          上一页
-        </Link>
+          {t("上一页")}</Link>
       ) : (
-        single && <span className="prev off">上一页</span>
+        single && <span className="prev off">{t("上一页")}</span>
       )}
       {links.map((p, i) =>
         p === "..." ? (
@@ -64,10 +67,9 @@ export function Pager({
       )}
       {page < pageCount && !single ? (
         <Link href={buildUrl(base, { ...params, [pageKey]: page + 1 })} className="next">
-          下一页
-        </Link>
+          {t("下一页")}</Link>
       ) : (
-        single && <span className="next off">下一页</span>
+        single && <span className="next off">{t("下一页")}</span>
       )}
     </div>
   );

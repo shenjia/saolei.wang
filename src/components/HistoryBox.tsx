@@ -14,6 +14,7 @@ import { noFocusJump } from "./useKeepScroll";
 import { TotalCount } from "./TotalCount";
 import { useDraft, useHydrated } from "./useDraft";
 import { confirmDialog } from "./Confirm";
+import { useT } from "./LocaleProvider";
 
 export function HistoryBox({
   userId,
@@ -24,6 +25,7 @@ export function HistoryBox({
   items: HistoryItem[];
   editable: boolean;
 }) {
+  const t = useT();
   const [items, setItems] = useState(initial);
   const [visible, setVisible] = useState(USER_HISTORY_NUMBER);
   // 浮窗：null=关闭；{id:null}=新增；{id:number}=编辑该条
@@ -39,7 +41,7 @@ export function HistoryBox({
   }
 
   async function onDelete(id: number) {
-    if (!(await confirmDialog({ title: "删除纪事", message: "确定删除这条纪事吗？", danger: true, confirmText: "删除" }))) return;
+    if (!(await confirmDialog({ title: t("删除纪事"), message: t("确定删除这条纪事吗？"), danger: true, confirmText: t("删除") }))) return;
     if (!(await call({ action: "delete", id }))) return;
     setItems((list) => list.filter((it) => it.id !== id));
   }
@@ -64,13 +66,13 @@ export function HistoryBox({
     <div className="box" id="history">
       <div className="history_head">
         {/* 2026-09-27 张老师要求：与其他板块同款 26px 大字（.gray 灰次级样式） */}
-        <h1 className="gray">纪事</h1>
+        <h1 className="gray">{t("纪事")}</h1>
         {editable && (
           <a
             href="#"
             className="history_add_btn"
-            title="写纪事"
-            aria-label="写纪事"
+            title={t("写纪事")}
+            aria-label={t("写纪事")}
             onClick={(e) => {
               e.preventDefault();
               setDialog({ id: null });
@@ -80,7 +82,7 @@ export function HistoryBox({
           </a>
         )}
       </div>
-      {items.length === 0 && <p className="text">还没有记录。</p>}
+      {items.length === 0 && <p className="text">{t("还没有记录。")}</p>}
       <table className="history_table" cellPadding={0} cellSpacing={0}>
         <tbody>
           {items.slice(0, visible).map((it) => (
@@ -104,10 +106,10 @@ export function HistoryBox({
                         setDialog({ id: it.id });
                       }}
                     >
-                      编辑
+                      {t("编辑")}
                     </a>{" "}
                     <a href="#" onClick={(e) => (e.preventDefault(), onDelete(it.id))}>
-                      删除
+                      {t("删除")}
                     </a>
                   </span>
                 )}
@@ -181,6 +183,7 @@ function HistoryDialog({
   onClose: () => void;
   onSaved: (item: HistoryItem) => void;
 }) {
+  const t = useT();
   const isEdit = !!item;
   const [month, setMonth] = useState(item?.month ?? "");
   // 草稿秒级备份：新增按属主 uid、编辑按属主 uid + 纪事 id 隔离
@@ -218,8 +221,8 @@ function HistoryDialog({
   }, [isEdit]);
 
   async function submit() {
-    if (!month) return setError("请选择月份");
-    if (!content.trim()) return setError("内容不能为空");
+    if (!month) return setError(t("请选择月份"));
+    if (!content.trim()) return setError(t("内容不能为空"));
     setBusy(true);
     const res = await fetch("/api/history", {
       method: "POST",
@@ -230,7 +233,7 @@ function HistoryDialog({
     });
     setBusy(false);
     const data = await res.json().catch(() => ({}));
-    if (!res.ok) return setError(data.error ?? "操作失败");
+    if (!res.ok) return setError(data.error ?? t("操作失败"));
     if (isEdit) onSaved({ ...item!, content: content.trim() });
     else onSaved({ id: data.id, month, content: content.trim() });
     draft.clear(); // 保存成功清空草稿
@@ -242,15 +245,15 @@ function HistoryDialog({
         <a
           className="login_close"
           href="#"
-          aria-label="关闭"
+          aria-label={t("关闭")}
           onClick={(e) => (e.preventDefault(), onClose())}
         >
           ×
         </a>
-        <h1>{isEdit ? "编辑纪事" : "写纪事"}</h1>
+        <h1>{isEdit ? t("编辑纪事") : t("写纪事")}</h1>
         <div className="history_form">
           <label className="history_month">
-            月份
+            {t("月份")}
             <input
               type="month"
               value={month}
@@ -263,15 +266,15 @@ function HistoryDialog({
             onChange={(e) => setContent(e.target.value)}
             rows={4}
             maxLength={500}
-            placeholder="这个月有什么值得记录的？"
+            placeholder={t("这个月有什么值得记录的？")}
             autoFocus
           />
           <div className="history_form_ops">
             <button className="button active" disabled={busy || !month || !content.trim()} onClick={submit}>
-              {busy ? "保存中…" : isEdit ? "保存" : "添加"}
+              {busy ? t("保存中…") : isEdit ? t("保存") : t("添加")}
             </button>
             <button className="button" onClick={onClose}>
-              取消
+              {t("取消")}
             </button>
             {error && <span className="error">{error}</span>}
           </div>

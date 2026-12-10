@@ -17,6 +17,7 @@ import { AreaRanking } from "@/components/AreaRanking";
 import { RankingNav } from "@/components/RankingNav";
 import { RankingFeed } from "@/components/RankingFeed";
 import { RankingRules, JoinRankingHelp } from "@/components/RankingRules";
+import { getI18n } from "@/lib/i18n/server";
 import { AREA_COL_WIDTHS } from "@/components/RankingRows";
 
 // 地区榜页底规则板块（2026-10-14 张老师要求；口径见 queries.getAreaRanking）
@@ -67,12 +68,50 @@ const AREA_INNER_RULES = [
   </>,
 ];
 
+const AREA_RULES_EN = [
+  <>
+    <b>Region membership</b>: based on the region in the player&apos;s profile; players with no region or multiple regions set are excluded.
+  </>,
+  <>
+    <b>Leading player</b>: follows the current sort — on the <i>Leading player</i> and <i>Power index</i> boards it is the region&apos;s highest-ranked player nationally (the Leading board itself is ordered by each region&apos;s leading player&apos;s national rank); on the <i>Activity index</i> board it is the highest nationally ranked listed player with a 7-day activity above <i>0</i> (&quot;None&quot; if nobody in the region is active).
+  </>,
+  <>
+    <b>Power index</b>: every ranked player in the region contributes (total nationally ranked players − their own national rank); the index is the sum over all members.
+  </>,
+  <>
+    <b>Activity index</b>: weighted from active players, this week&apos;s plays and videos (active players ×<i>20</i>). Plays earn points per game by 3BV completion: <i>Beg</i> complete <i>1</i> pt; <i>Int</i> complete <i>2</i> pts, over half <i>1</i> pt; <i>Exp</i> over-half discounted by completion rate ×<i>10</i> (complete = <i>10</i> pts) — partial boards still contribute; Custom complete <i>1</i> pt. Videos score by difficulty (<i>Beg ×1, Int ×2, Exp ×10</i>). Hourly updates.
+  </>,
+  <>
+    <b>Active players</b>: members who logged in within the last <i>30</i> days.
+  </>,
+  <>
+    <b>Update frequency</b>: power index in real time, activity index hourly; click a region name to open its page with all-level results.
+  </>,
+];
+
+const AREA_INNER_RULES_EN = [
+  <>
+    <b>Scope</b>: same as the CN ranking (best historical results, counted once approved), restricted to players of this region.
+  </>,
+  <>
+    <b>Sorting</b>: same as the CN ranking (<i>9</i> dimensions via headers; time ascending, 3BV/s descending, activity descending).
+  </>,
+  <>
+    <b>Activity</b>: 7-day activity value (daily visits, plays, video uploads and comments all count — same source as the user page, refreshed roughly hourly); <i>0</i> means no activity in the last 7 days.
+  </>,
+  <>
+    <b>Region membership</b>: based on the region in the player&apos;s profile; profile changes take effect immediately.
+  </>,
+];
+
 export async function AreaRankingView({
   sp,
 }: {
   sp: Record<string, string | undefined>;
 }) {
   const area = (sp.name ?? "").trim();
+  const { locale: areaLocale } = await getI18n();
+  const areaEn = areaLocale === "en";
 
   // 地区内用户榜（移植 Ranking_Areas：全级别表，按 By 排序）
   if (area) {
@@ -130,13 +169,13 @@ export async function AreaRankingView({
             {/* 2026-11-10 张老师要求：标题改「XX地区排行」（原「地区排行（XX）」括号样
                 式弃用）；「返回地区排行」按钮从页脚右侧移到标题右侧 */}
             <h1 className="page_title">
-              {areaDisplay(area)}地区排行
+              {areaEn ? `${areaDisplay(area)} Ranking` : `${areaDisplay(area)}地区排行`}
               <Link
                 href="/ranking?view=area"
                 className="button small area_back_btn"
-                title="回到带地图的地区排行总榜"
+                title={areaEn ? "Back to the region overview with map" : "回到带地图的地区排行总榜"}
               >
-                返回地区排行
+                {areaEn ? "Back" : "返回地区排行"}
               </Link>
             </h1>
             <RankingNav current="area" by={by} area={area} me={me} />
@@ -163,10 +202,10 @@ export async function AreaRankingView({
         {/* 规则板块：独立 box，与主卡片平级（2026-10-15 张老师要求，与各排行页同口径）。
             footer：登录未加入该地区排行时板块内底部「如何加入排行？」（2026-10-15 移入规则板块） */}
         <RankingRules
-          title={`地区排行规则（${areaDisplay(area)}）`}
-          items={AREA_INNER_RULES}
-          footer={session?.uid && me?.rank === undefined ? <JoinRankingHelp /> : undefined}
-          smallSuffix
+          title={areaEn ? `${areaDisplay(area)} Ranking Rules` : `地区排行规则（${areaDisplay(area)}）`}
+          items={areaEn ? AREA_INNER_RULES_EN : AREA_INNER_RULES}
+          footer={session?.uid && me?.rank === undefined ? <JoinRankingHelp en={areaEn} /> : undefined}
+          smallSuffix={false}
         />
       </div>
     );
@@ -217,11 +256,11 @@ export async function AreaRankingView({
         order={order}
         head={
           <div className="page_head">
-            <h1 className="page_title">地区排行</h1>
+            <h1 className="page_title">{areaEn ? "Region Ranking" : "地区排行"}</h1>
             <RankingNav current="area" />
           </div>
         }
-        rules={<RankingRules title="地区排行规则" items={AREA_RULES} />}
+        rules={<RankingRules title={areaEn ? "Region Ranking Rules" : "地区排行规则"} items={areaEn ? AREA_RULES_EN : AREA_RULES} />}
       />
     </div>
   );

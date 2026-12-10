@@ -24,6 +24,8 @@ import { RankingName, TitleBadge } from "./Cells";
 import { SystemText } from "./SystemText";
 import { buildUrl } from "./Pager";
 import { toast, toastLoadingDone } from "./Toast";
+import { useT, useLocale } from "./LocaleProvider";
+import { RankCell } from "./RankingRows";
 
 export type TitledActiveRow = ActiveRow & {
   title: string;
@@ -47,6 +49,17 @@ const ACTIVE_COLS: { by: "act" | "beg" | "int" | "exp" | "cmt" | "watch" | "logi
   { by: "act", label: "活跃指数", tip: "排行练习/录像初级1点·中级2点·高级10点；非排行练习初级/自定义0点·中级1点·高级5点；观看每分钟1点（旁观每天限300）；评论1点；登录1点" },
 ];
 
+/** en 紧凑表头（2026-12-09）：Beg/Int/Exp 缩写与雷达/纪录页口径一致 */
+const ACTIVE_LABELS_EN: Record<(typeof ACTIVE_COLS)[number]["by"], string> = {
+  beg: "Beg",
+  int: "Int",
+  exp: "Exp",
+  watch: "Views",
+  cmt: "Comments",
+  login: "Logins",
+  act: "Activity",
+};
+
 export function ActiveFeed({
   initial,
   total,
@@ -69,6 +82,8 @@ export function ActiveFeed({
   const [locating, setLocating] = useState(false);
   const [hlUid, setHlUid] = useState<number | undefined>(initialHl);
   const router = useRouter();
+  const t = useT();
+  const locale = useLocale();
 
   const tableRef = useRef<HTMLTableElement>(null);
   const [winStart, setWinStart] = useState(1);
@@ -318,9 +333,9 @@ export function ActiveFeed({
         </colgroup>
         <thead>
           <tr>
-            <th>排名</th>
-            <th>地区</th>
-            <th className="name">姓名</th>
+            <th>{t("排名")}</th>
+            <th>{t("地区")}</th>
+            <th className="name">{t("姓名")}</th>
             <th>
               <SystemText />
             </th>
@@ -329,9 +344,9 @@ export function ActiveFeed({
                 <Link
                   href={buildUrl("/ranking", { view: "active", by: c.by === "act" ? undefined : c.by })}
                   className={c.by === by ? `current${c.by === "act" ? " act_cur" : ""}` : ""}
-                  data-tip={c.tip}
+                  data-tip={t(c.tip)}
                 >
-                  {c.label}
+                  {locale === "en" ? ACTIVE_LABELS_EN[c.by] : t(c.label)}
                 </Link>
               </th>
             ))}
@@ -341,15 +356,17 @@ export function ActiveFeed({
           {rows.map((u, i) => (
             <tr key={u.id} id={`id_${u.id}`} className={u.id === hlUid ? "hl" : undefined}>
               <td className="rank">
-                第&nbsp;<em>{(winStart - 1) * pageSize + i + 1}</em>&nbsp;位
+                <RankCell n={(winStart - 1) * pageSize + i + 1} />
               </td>
               <td className="ucell_area">
                 {u.area ? (
                   <Link
                     href={buildUrl("/ranking", { view: "area", name: u.area })}
-                    title={`查看${areaDisplay(u.area)}雷友排行`}
+                    title={t("查看{area}雷友排行", { area: t(areaDisplay(u.area)) })}
                   >
-                    {areaDisplay(u.area)}
+                    {/* 地区名过词典（2026-12-09 张老师报：英文站地区列没翻译）——
+                        悬浮提示此前已包 t()，可见文字漏了；链接/查询仍用库内原值 u.area */}
+                    {t(areaDisplay(u.area))}
                   </Link>
                 ) : (
                   "-"
@@ -365,7 +382,7 @@ export function ActiveFeed({
                 <td
                   key={c.by}
                   className={`num${c.by === by ? ` current${c.by === "act" ? " act_cur" : ""}` : ""}`}
-                  title={c.tip}
+                  title={t(c.tip)}
                 >
                   {(c.by === "act" ? u.act : u[c.by]) || "-"}
                 </td>
@@ -375,7 +392,7 @@ export function ActiveFeed({
           {rows.length === 0 && (
             <tr>
               <td colSpan={11} style={{ textAlign: "center" }}>
-                近 7 天还没有活跃数据（每日访问、观看录像、旁观练习、上传录像、练习、发表评论都会计入）。
+                {t("近 7 天还没有活跃数据（每日访问、观看录像、旁观练习、上传录像、练习、发表评论都会计入）。")}
               </td>
             </tr>
           )}

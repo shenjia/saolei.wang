@@ -16,6 +16,7 @@ import { prisma } from "@/lib/db";
 import { requirePartnerEx, unauthorized, rateLimited, partnerRateLimit } from "@/lib/partner";
 import { usersByIds } from "@/lib/queries";
 import { MIN_3BV_FOR_3BVS, VIDEO_LEVELS, type VideoLevel } from "@/lib/config";
+import { siteUrlFromRequest } from "@/lib/site-config";
 
 export async function GET(req: Request) {
   const partner = await requirePartnerEx(req);
@@ -55,7 +56,7 @@ export async function GET(req: Request) {
   const authors = await usersByIds([...new Set(rows.map((r) => Number(r.user)))]);
 
   // 文件域名：SITE_URL 优先（生产切换主域时配 https://saolei.wang），未配时退请求 origin（本地 dev 可用）
-  const base = process.env.SITE_URL ?? new URL(req.url).origin;
+  const base = siteUrlFromRequest(new URL(req.url).origin);
 
   const items = rows.map((r) => {
     const brief = authors.get(Number(r.user));

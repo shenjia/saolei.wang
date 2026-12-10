@@ -17,6 +17,8 @@ import { NewsCellView } from "./NewsCellView";
 import { PageSlider, nextBatchSize, PageCache } from "./PageSlider";
 import { captureViewportAnchor, restoreViewportAnchor } from "./useNoJump";
 import { useTitleSystem } from "./TitleSystemProvider";
+import { useT as useTR, useLocale as useLocale0 } from "./LocaleProvider";
+import { LEVEL_SHORT } from "@/lib/config";
 import { STAGE_TABS_M, STAGE_TABS_C, STAGE_KEYS, type FeedStage } from "@/lib/stage";
 
 export interface NewsFeedItem {
@@ -35,8 +37,14 @@ const LEVEL_TABS: { key: string; label: string }[] = [
   { key: "beg", label: "初级" },
   { key: "int", label: "中级" },
   { key: "exp", label: "高级" },
-  { key: "post", label: "发表" },
-  { key: "comment", label: "评论" },
+  // post/comment 用**语境键**（站内同文异译的统一写法，见 lib/i18n/core.ts「语境键展示后缀」）：
+  // 通用键「评论」在英文站是录像列表「评论/点击」窄表头的单字母缩写「C」（VideoRows），
+  // 筛选 tab 需要完整单词 Comments；「发表」同理，免得通用键日后改值波及这里。
+  // 后缀「（动态筛选）」只用于词典键名：en 查到干净译文；zh 由 t() 的 displayZh 统一剥掉、
+  // 显示「发表」「评论」——**不要再为此加按语言分叉的字段**（enKey 曾是 displayZh 上线前的
+  // 临时补丁，2026-12-10 已简化）。
+  { key: "post", label: "发表（动态筛选）" },
+  { key: "comment", label: "评论（动态筛选）" },
 ];
 
 /** 发表/评论两个 tab 走 type 过滤（与等级筛选互斥），beg/int/exp 走 level 过滤 */
@@ -273,11 +281,22 @@ export function NewsFeed({
       ? LEVEL_TABS
       : LEVEL_TABS.filter((t) => !isTypeTab(t.key));
   const tabDefs =
-    homeOnly && (viewerId ?? 0) > 0 ? [...baseTabDefs, { key: "fol", label: "关注" }] : baseTabDefs;
+    homeOnly && (viewerId ?? 0) > 0 ? [...baseTabDefs, { key: "fol", label: "关注" }] : baseTabDefs; // label 为中文原文，渲染处经 tr() 译出
+  // tab 文案随语言（2026-12-09 i18n）。⚠️ 本组件循环变量名为 t，翻译函数用别名 tr
+  // en 级别 tab 用简称 Beg/Int/Exp（2026-12-09 张老师定，个人主页三板块一致）
+  const locale0 = useLocale0();
+  const tr = useTR();
+  // tab 文案随语言（2026-12-09 i18n）。⚠️ 本组件循环变量名为 t，翻译函数用别名 tr
+  // en 级别 tab 用简称 Beg/Int/Exp（2026-12-09 张老师定，个人主页三板块一致）；
+  // 其余走 tr(label)：语境键（发表/评论（动态筛选））en 查译文、zh 由 displayZh 剥后缀
+  const tabLabel = (key: string, label: string) =>
+    locale0 === "en" && (key === "beg" || key === "int" || key === "exp")
+      ? LEVEL_SHORT[key as "beg" | "int" | "exp"]
+      : tr(label);
   const tabs = tabDefs.map((t) =>
     t.key === level ? (
       <span key={t.key || "all"} className="current">
-        {t.label}
+        {tabLabel(t.key, t.label)}
       </span>
     ) : (
       <a
@@ -288,7 +307,7 @@ export function NewsFeed({
           switchLevel(t.key);
         }}
       >
-        {t.label}
+        {tabLabel(t.key, t.label)}
       </a>
     )
   );

@@ -164,19 +164,63 @@ export function formatDate(time: number, format: string): string {
     .replace("s", pad(d.getSeconds()));
 }
 
+/** 英文站的绝对日期：按英文习惯「Mar 9, 2026 14:05」。
+ *  调用方传入的 format 串是 PHP date() 占位符（如 "Y年n月j日 H:i"），英文分支不解释它，
+ *  只看它是否含时间部分（H/i）决定带不带时刻。 */
+export function formatDateEn(time: number, withTime: boolean, withSeconds = false): string {
+  const d = new Date(time * 1000);
+  const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  const date = `${MONTHS[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`;
+  if (!withTime) return date;
+  const hm = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return withSeconds ? `${date} ${hm}:${pad(d.getSeconds())}` : `${date} ${hm}`;
+}
+
+/** 英文相对时间（对位 timeOpposite 的中文输出）：unit 取 d/w/mo/y，输出如 "3d ago"。
+ *  超过 max 秒数返回 null，由调用方回落绝对日期。 */
+function relativeEn(diffSec: number, future: boolean): string {
+  const suffix = future ? "later" : "ago";
+  const prefix = future ? "in " : "";
+  const n = (v: number, unit: string) => (future ? `${prefix}${v}${unit}` : `${v}${unit} ${suffix}`);
+  const s = Math.floor(diffSec);
+  if (s < 60) return future ? "soon" : "just now";
+  const min = Math.floor(s / 60);
+  if (min < 60) return n(min, "m");
+  const h = Math.floor(min / 60);
+  if (h < 24) return n(h, "h");
+  const d = Math.floor(h / 24);
+  if (d < 7) return n(d, "d");
+  const w = Math.floor(d / 7);
+  if (w < 5) return n(w, "w");
+  const mo = Math.floor(d / 30);
+  if (mo < 12) return n(mo, "mo");
+  return n(Math.floor(d / 365), "y");
+}
+
 /**
  * 相对时间（移植 Time::opposite）
  * @param time   Unix 秒
  * @param max    超过该秒数则显示绝对时间
  * @param format 绝对时间格式
+ * @param locale 语言（2026-12-09 i18n）：缺省 zh＝原行为逐字不变；en 走英文相对/绝对格式
  */
 export function timeOpposite(
   time: number,
   max: number = SECONDS_PER_DAY,
-  format = "Y年n月j日 H:i"
+  format = "Y年n月j日 H:i",
+  locale: "zh" | "en" = "zh"
 ): string {
   let now = Math.floor(Date.now() / 1000);
   let t = time;
+
+  if (locale === "en") {
+    const diff = now - t;
+    // 张老师 2026-12-09 定：英文相对时间最多一周，超过一律绝对日期
+    // （未传 max 时默认上限从「一天」放宽到一周；显式传了 max 则取 min(max, 一周)）
+    const effMax = max === SECONDS_PER_DAY ? 7 * SECONDS_PER_DAY : Math.min(max, 7 * SECONDS_PER_DAY);
+    if (Math.abs(diff) > effMax) return formatDateEn(t, /H|i/.test(format), /s/.test(format));
+    return relativeEn(Math.abs(diff), diff < 0);
+  }
 
   if (Math.abs(t - now) > max) return formatDate(t, format);
 

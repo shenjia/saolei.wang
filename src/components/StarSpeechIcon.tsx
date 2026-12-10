@@ -9,6 +9,7 @@
 
 import { useState } from "react";
 import { StarSpeechDialog } from "./StarSpeechDialog";
+import { useT } from "./LocaleProvider";
 
 export function StarSpeechIcon({
   own,
@@ -30,6 +31,7 @@ export function StarSpeechIcon({
   initialText?: string;
   loggedIn: boolean;
 }) {
+  const t = useT();
   const [open, setOpen] = useState(false);
   // 可写/可改 = 未封嘴 且（没写过 或 当选当日改窗未行使）
   const canEdit = !blocked && (!hasSpeech || canEditOnce);
@@ -50,7 +52,7 @@ export function StarSpeechIcon({
     <>
       <span
         className={`star_write${on ? " on" : ""}${off ? " off" : ""}`}
-        data-tip={blocked ? "感言已被删除两次，不能再撰写" : "撰写当选感言"}
+        data-tip={blocked ? t("感言已被删除两次，不能再撰写") : t("撰写当选感言")}
         role="button"
         aria-disabled={off}
         onClick={click}

@@ -31,8 +31,10 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getVsData, getVsHistory, recordVsDuel, type VsCell, type VsLevelPk, type VsPlayer, type VsRecRow } from "@/lib/vs";import { scoreTime } from "@/lib/format";
-import { AREA_OVERSEAS, areaDisplay } from "@/lib/config";
+import { AREA_OVERSEAS, areaDisplay, LEVEL_SHORT } from "@/lib/config";
 import { AvatarCell, TitleBadge } from "@/components/Cells";
+import { VsNameRow } from "@/components/VsNameRow";
+import { RankNum } from "@/components/RankNum";
 import { AvatarImg } from "@/components/AvatarImg";
 import { DefaultAvatar } from "@/components/DefaultAvatar";
 import { RadarChart } from "@/components/RadarChart";
@@ -42,6 +44,7 @@ import { AvatarFollowBtn } from "@/components/AvatarFollowBtn";
 import type { VsPickPlayer } from "@/components/VsPick";
 import { getHeaderUser } from "@/lib/usercard";
 import { followingSet } from "@/lib/follow";
+import { getI18n } from "@/lib/i18n/server";
 
 const LEVEL_CN: Record<string, string> = { beg: "初级", int: "中级", exp: "高级" };
 /** 级别标准配色：初绿 / 中橙 / 高黄（与 3BV 收集等板块同源） */
@@ -55,11 +58,12 @@ const VS_RULE_TEXT =
 /** 规则行下方的致谢声明（2026-11-11 02:00 张老师逐字指定，02:06 去掉「声明」两字） */
 const VS_DECLARE_TEXT =
   "BV对抗系统借鉴了钟言开发的小瞄机器人，特在此表示感谢";
-function VsRule() {
+async function VsRule() {
+                   const { t } = await getI18n();
   return (
     <div className="vs_rule">
       <p className="vs_rule_line">
-        <span className="vs_rule_label">规则：</span>
+        <span className="vs_rule_label">{t("规则：")}</span>
         <span className="vs_rule_text">{VS_RULE_TEXT}</span>
       </p>
       <p className="vs_rule_line vs_declare">{VS_DECLARE_TEXT}</p>
@@ -108,7 +112,8 @@ function cellVideo(c: VsCell): number {
   if (c.out === "tie") return c.v2; // 平局：打开对方的录像页
   return 0;
 }
-function VsCellSpan({ c, name1, name2 }: { c: VsCell; name1: string; name2: string }) {
+async function VsCellSpan({ c, name1, name2 }: { c: VsCell; name1: string; name2: string }) {
+                                                                                       const { t } = await getI18n();
   // 22:44 张老师：气泡里没有成绩的一侧显示「无录像」（原「—」弃用）
   const a = c.t1 !== null ? scoreTime(c.t1) : "无录像";
   const b = c.t2 !== null ? scoreTime(c.t2) : "无录像";
@@ -137,7 +142,7 @@ function VsCellSpan({ c, name1, name2 }: { c: VsCell; name1: string; name2: stri
         rel="noopener"
         prefetch={false}
         style={style}
-        title="查看对应录像"
+        title={t("查看对应录像")}
       >
         {body}
       </Link>
@@ -166,23 +171,27 @@ function VsCellSpan({ c, name1, name2 }: { c: VsCell; name1: string; name2: stri
  *  胜数金、但**胜数为 0 时亮灰**（22:34）；独有数亮灰；单位暗灰，字号 22/20
  *  （比名字小两号阶梯），单位前留一空格；移动端隐藏「玩家名：」只留统计。
  *  纪录板块同款头部（没有「独有」段，solo 省略时该段不渲染）。 */
-function VsLevelStat({
+async function VsLevelStat({
   name, total, win, solo, side,
 }: { name: string; total: number; win: number; solo?: number; side: "a" | "b" }) {
-  const plain = `${name}：${total.toFixed(2)}分 ${win}胜${solo === undefined ? "" : ` ${solo}独有`}`;
+                                                                                  const { t, locale } = await getI18n();
+  // en 胜场单位用复数 wins（结算大字才是 Win/Lose，词典「胜」= Win）
+  const winUnit = locale === "en" ? "wins" : t("胜");
+  const plain = `${name}: ${total.toFixed(2)} ${t("分")} ${win} ${winUnit}${solo === undefined ? "" : ` ${solo} ${t("独有")}`}`;
   return (
     <span className={`vs_lv_stat vs_lv_stat_${side}`} title={plain}>
       <b className="vs_lv_name">{name}：</b>
-      <b className="vs_lv_score">{total.toFixed(2)}</b>{" "}<i className="vs_lv_unit">分</i>{" "}
-      <b className={`vs_lv_win${win === 0 ? " vs_lv_win_zero" : ""}`}>{win}</b>{" "}<i className="vs_lv_unit">胜</i>
+      <b className="vs_lv_score">{total.toFixed(2)}</b>{" "}<i className="vs_lv_unit">{t("分")}</i>{" "}
+      <b className={`vs_lv_win${win === 0 ? " vs_lv_win_zero" : ""}`}>{win}</b>{" "}<i className="vs_lv_unit">{winUnit}</i>
       {solo !== undefined && (
-        <>{" "}<b className="vs_lv_solo">{solo}</b>{" "}<i className="vs_lv_unit">独有</i></>
+        <>{" "}<b className="vs_lv_solo">{solo}</b>{" "}<i className="vs_lv_unit">{t("独有")}</i></>
       )}
     </span>
   );
 }
 
-function VsLevelBox({ pk, name1, name2 }: { pk: VsLevelPk; name1: string; name2: string }) {
+async function VsLevelBox({ pk, name1, name2 }: { pk: VsLevelPk; name1: string; name2: string }) {
+  const { locale: lvLocale } = await getI18n();
   // 21:42 张老师：整行（十位段）双方都没有任何纪录时不画这一行——
   // 判定用「任一方有纪录」而非格子归属，平局（tie，双方都有成绩）仍算有数据。
   // --vs_cols 也只按可见行算，避免隐藏的空行仍决定列宽。
@@ -196,7 +205,7 @@ function VsLevelBox({ pk, name1, name2 }: { pk: VsLevelPk; name1: string; name2:
       <div className="vs_lv_head">
         <VsLevelStat name={name1} total={pk.total1} win={pk.win1} solo={pk.u1} side="a" />
         <h1 className="gray">
-          <span style={{ color: LEVEL_COLOR[pk.level] }}>{LEVEL_CN[pk.level]}</span>
+          <span style={{ color: LEVEL_COLOR[pk.level] }}>{lvLocale === "en" ? LEVEL_SHORT[pk.level as keyof typeof LEVEL_SHORT] ?? pk.level : LEVEL_CN[pk.level]}</span>
         </h1>
         <VsLevelStat name={name2} total={pk.total2} win={pk.win2} solo={pk.u2} side="b" />
       </div>
@@ -225,7 +234,8 @@ function VsLevelBox({ pk, name1, name2 }: { pk: VsLevelPk; name1: string; name2:
     swapHref：给「换人」X 按钮（2026-11-11 14:38 张老师：对决页左右卡片 hover
     也可换人）——复用竞技场 .vs_swap 骑线样式（.vs_panel hover 显隐同款），
     点击回竞技场并保留另一侧玩家（href 由调用方按保留侧拼好）。 */
-function VsPanel({ p, accent, swapHref, side, viewerId, viewerFollowing }: { p: VsPlayer; accent?: string; swapHref?: string; side?: "l" | "r"; /** 观看者 id（0=未登录）：非本人头像 hover 出关注按钮（2026-11-19 张老师） */ viewerId?: number; /** 观看者是否已关注该玩家（按钮初始态） */ viewerFollowing?: boolean }) {
+async function VsPanel({ p, accent, swapHref, side, viewerId, viewerFollowing }: { p: VsPlayer; accent?: string; swapHref?: string; side?: "l" | "r"; /** 观看者 id（0=未登录）：非本人头像 hover 出关注按钮（2026-11-19 张老师） */ viewerId?: number; /** 观看者是否已关注该玩家（按钮初始态） */ viewerFollowing?: boolean }) {
+                                                                                                                                                                                                                                                                                  const { t } = await getI18n();
   const own = viewerId === p.id;
   return (
     <div className="box vs_panel">
@@ -267,35 +277,33 @@ function VsPanel({ p, accent, swapHref, side, viewerId, viewerFollowing }: { p: 
           </div>
           <div className="ucd_right">
             {/* 姓名 + 性别 + 军衔：与侧栏卡片同一套 AvatarCell + TitleBadge 组件 */}
-            <p className="ucd_name">
+            {/* VsNameRow：军衔名显示不下就整段隐藏、只留徽章（2026-12-09 张老师定） */}
+            <VsNameRow>
               <AvatarCell id={p.id} name={p.name} englishName={p.en} sex={p.sex} gender="small" link />
               <TitleBadge title={p.militaryTitle} classic={p.classicTitle} link />
-            </p>
+            </VsNameRow>
             {/* 地区 / 全国排名：与玩家卡片 .ranks 同构（海外玩家口径一致） */}
             <div className="ranks">
               {p.area === AREA_OVERSEAS ? (
                 p.areaRank !== null ? (
                   <span className="rank_line">
-                    海外第 <em>{p.areaRank}</em> 名
-                  </span>
+                    <RankNum text={t("海外第{n}名", { n: p.areaRank })} n={p.areaRank} /></span>
                 ) : (
-                  <span className="rank_line ranks_overseas">海外玩家</span>
+                  <span className="rank_line ranks_overseas">{t("海外玩家")}</span>
                 )
               ) : (
                 <>
                   {p.areaRank !== null ? (
                     <span className="rank_line">
-                      {areaDisplay(p.area)}第 <em>{p.areaRank}</em> 名
-                    </span>
+                      <RankNum text={t("{area}第{n}名", { area: t(areaDisplay(p.area)), n: p.areaRank })} n={p.areaRank} /></span>
                   ) : (
-                    <span className="rank_line ucd_null">未加入地区排行</span>
+                    <span className="rank_line ucd_null">{t("未加入地区排行")}</span>
                   )}
                   {p.natRank !== null ? (
                     <span className="rank_line">
-                      全国第 <em>{p.natRank}</em> 名
-                    </span>
+                      <RankNum text={t("全国第{n}名", { n: p.natRank })} n={p.natRank} /></span>
                   ) : (
-                    <span className="rank_line ucd_null">未加入全国排行</span>
+                    <span className="rank_line ucd_null">{t("未加入全国排行")}</span>
                   )}
                 </>
               )}
@@ -318,7 +326,8 @@ function VsPanel({ p, accent, swapHref, side, viewerId, viewerFollowing }: { p: 
  *  2026-11-14：平局行两侧成绩格都铺金底（整行金底黑字，张老师定）。
  *  2026-11-11 张老师：纪录中所有成绩格都可点击，新标签页打开对应录像页
  *  （time/3bvs 六项=user_scores 纪录盘、STNB 三行=user_stnb_best 最优盘）。 */
-function RecScore({ mark, side, score, video }: { mark: VsRecRow["mark"]; side: "l" | "r"; score: string; video: number }) {
+async function RecScore({ mark, side, score, video }: { mark: VsRecRow["mark"]; side: "l" | "r"; score: string; video: number }) {
+                                                                                                                            const { t } = await getI18n();
   const winSide = side === "l" ? "p1" : "p2";
   const bg = mark === winSide ? (side === "l" ? "half_p1" : "half_p2") : mark === "tie" ? "half_tie" : "";
   return (
@@ -330,7 +339,7 @@ function RecScore({ mark, side, score, video }: { mark: VsRecRow["mark"]; side: 
           target="_blank"
           rel="noopener"
           prefetch={false}
-          title="查看对应录像"
+          title={t("查看对应录像")}
         >
           {score}
         </Link>
@@ -394,13 +403,14 @@ export async function VsDuelView({
  *  对决——访问即发起，旁观指定他人 PK 也算；落库/查询都以登录者为准） */
   histUid: number;
 }) {
+    const { t } = await getI18n();
   // 不能和自己比拼：入口按钮已灰置，直连 URL 兜底提示
   if (uid1 === uid2) {
     return (
       <div id="page" className="main vs_page">
         <div className="box vs_self">
-          <h1>不能和自己比拼</h1>
-          <p>换一个对手试试？</p>
+          <h1>{t("不能和自己比拼")}</h1>
+          <p>{t("换一个对手试试？")}</p>
         </div>
       </div>
     );
@@ -418,6 +428,14 @@ export async function VsDuelView({
   const total1 = rec1 + bv1;
   const total2 = rec2 + bv2;
   const winner = total1 === total2 ? 0 : total1 > total2 ? 1 : 2;
+
+  // en 显示名（2026-12-09 张老师定）：取英文名第一段（如 "Zhang Shen Jia"→"Zhang"），
+  // 无英文名回落原 name；zh 版不变
+  const { locale: vsLocale } = await getI18n();
+  const vsEn = vsLocale === "en";
+  const enFirst = (p: VsPlayer) => (vsEn && p.en.trim() ? p.en.trim().split(/\s+/)[0] : p.name);
+  const disp1 = enFirst(p1);
+  const disp2 = enFirst(p2);
 
   /** 对决卡片 → 竞技场卡片（16:36 张老师：换人就地清卡——两形状字段同构，
    *  只差 scores，显式摘除；radar/头像/称号等全量复用，零额外查询） */
@@ -440,7 +458,10 @@ export async function VsDuelView({
   // 日期时间（16:26 张老师：进页立刻呈现——服务端算好传 VsScoreBoard，不再等
   // 客户端水合后填空。格式同原客户端实现「YYYY年M月D日 HH:MM」）
   const now = new Date();
-  const duelDateStr = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 ${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const hhmm = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  const duelDateStr = vsLocale === "en"
+    ? `${now.toLocaleString("en-US", { month: "short" })} ${now.getDate()}, ${now.getFullYear()} ${hhmm}`
+    : `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日 ${hhmm}`;
 
   // 对决记录落库（2026-11-11 张老师定：后台「今日胜负」KPI + /admin/vs 对决统计页）：
   // 每次有效访问一行，比分/结果为本次渲染快照；10 分钟窗口去重在函数内，失败静默。
@@ -476,9 +497,9 @@ export async function VsDuelView({
           纪录名按胜方色渲染（我方胜蓝 / 对方胜玫红 / 平金 / 都无亮灰）。 */}
       <div className="vs_lvblk">
         <div className="vs_lv_head">
-          <VsLevelStat name={p1.name} total={rec1} win={recWin1} side="a" />
-          <h1 className="gray">纪录</h1>
-          <VsLevelStat name={p2.name} total={rec2} win={recWin2} side="b" />
+          <VsLevelStat name={disp1} total={rec1} win={recWin1} side="a" />
+          <h1 className="gray">{t("纪录")}</h1>
+          <VsLevelStat name={disp2} total={rec2} win={recWin2} side="b" />
         </div>
         <div className="box" id="vs_records">
           <div className="vs_lvbody">
@@ -489,7 +510,7 @@ export async function VsDuelView({
                     <tr key={row.label}>
                       <RecPts pts={row.pts1} mark={row.mark} side="l" />
                       <RecScore mark={row.mark} side="l" score={row.s1} video={row.v1} />
-                      <th className={`vs_item item_${row.mark}`}>{row.label}</th>
+                      <th className={`vs_item item_${row.mark}`}>{t(row.label)}</th>
                       <RecScore mark={row.mark} side="r" score={row.s2} video={row.v2} />
                       <RecPts pts={row.pts2} mark={row.mark} side="r" />
                     </tr>
@@ -504,7 +525,7 @@ export async function VsDuelView({
       {/* ② 各BV比拼：初级/中级/高级各一个独立板块（无图例/规则尾部模块） */}
       <div id="vs_bv">
         {levels.map((pk) => (
-          <VsLevelBox key={pk.level} pk={pk} name1={p1.name} name2={p2.name} />
+          <VsLevelBox key={pk.level} pk={pk} name1={disp1} name2={disp2} />
         ))}
       </div>
 

@@ -10,6 +10,7 @@
 
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { useT } from "./LocaleProvider";
 
 const LS_KEY = "email_bind_dismiss_until"; // 值 = 免打扰截止时间戳（ms）
 const DISMISS_MS = 24 * 3600 * 1000; // 「以后再说」= 24 小时
@@ -31,6 +32,7 @@ function snapshot(): boolean {
 }
 
 export function EmailBindNotice() {
+  const t = useT();
   // 水合期用 false（服务端不渲染浮层）→ 水合后切客户端快照：
   // 免打扰期内的用户不会先闪一帧浮层再消失
   const shouldShow = useSyncExternalStore(subscribeStorage, snapshot, () => false);
@@ -64,17 +66,14 @@ export function EmailBindNotice() {
     <div className="login_overlay email_bind_overlay">
       <div className="email_bind_modal">
         <p className="text">
-          您的账号尚未绑定邮箱
-          <br />
-          忘记密码时将<b>无法自助找回</b>
+          {t("您的账号尚未绑定邮箱")}<br />
+          {t("忘记密码时将")}<b>{t("无法自助找回")}</b>
         </p>
         <div className="btns">
           <Link href="/account/email" className="btn_primary">
-            马上绑定
-          </Link>
+            {t("马上绑定")}</Link>
           <button type="button" className="btn_later" onClick={dismiss}>
-            以后再说
-          </button>
+            {t("以后再说")}</button>
         </div>
       </div>
     </div>

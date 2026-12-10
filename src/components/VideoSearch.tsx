@@ -22,12 +22,14 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import {
   LEVEL_NAMES,
+  LEVEL_SHORT,
   parseVideoTimeWindow,
   parseVideo3bv,
   VIDEO_TIME_INPUT_RE,
   type Level,
 } from "@/lib/config";
 import { scoreTime } from "@/lib/format";
+import { useT, useLocale } from "./LocaleProvider";
 import { buildUrl } from "./Pager";
 import { toast, toastLoading } from "./Toast";
 
@@ -45,6 +47,8 @@ interface SuggestVideo {
   /** 成绩（毫秒，老录像可能缺失） */
   realTime: number | null;
   chineseName: string;
+  /** 上传者英文名（/api/video/lookup 2026-12-10 起回带；旧响应可能缺省） */
+  englishName?: string;
 }
 
 /** 下拉项：玩家候选 / 录像 ID 直达 / 时间成绩搜索 / 3BV 搜索 / 清除搜索（空数组=无匹配，渲染空态文案） */
@@ -97,6 +101,23 @@ export function VideoSearch({
    *  2026-11-23 比赛页动态筛选上线后，搜索不能只留 vauthor/vtime/3bv 把其他筛选冲掉 */
   preserveParams?: Record<string, string | undefined>;
 }) {
+  const t = useT();
+  // 语言（2026-12-10 张老师报「录像页搜索结果列表需要补充翻译；搜用户时人名前加 #ID」）
+  const locale = useLocale();
+  const en = locale === "en";
+  /** 候选玩家显示名：en 优先英文名（空回落中文）、zh 中文名——与站内 playerDisplayName 同口径。
+   *  ⚠️ 下拉项 / 选中后回填输入框 / pickedRef 抑制键三处必须用同一个值。 */
+  const userName = (u: SuggestUser) => {
+    const cn = u.chineseName.trim();
+    const enName = u.englishName?.trim() ?? "";
+    return en && enName ? enName : cn;
+  };
+  /** 副名：en 显示中文名、zh 显示英文名；都没有则回落 ID */
+  const userSubName = (u: SuggestUser) => {
+    const cn = u.chineseName.trim();
+    const enName = u.englishName?.trim() ?? "";
+    return en ? (enName ? cn : "") : enName;
+  };
   const router = useRouter();
   // 比赛范围模式跳回本详情页用当前 pathname（2026-11-22：代号 URL 进入后搜索，
   // push /tournaments/<id> 会改 pathname → ScrollReset 滚顶；顺带保住地址形态）
@@ -275,9 +296,11 @@ export function VideoSearch({
   }
 
   function pickUser(u: SuggestUser) {
-    pickedRef.current = u.chineseName.trim();
+    // 回填显示名（en＝英文名）；抑制键必须与回填值逐字一致，否则下拉会重新弹出
+    const name = userName(u);
+    pickedRef.current = name;
     setItems(null);
-    setQ(u.chineseName);
+    setQ(name);
     nav({ author: u.id });
   }
 
@@ -354,21 +377,21 @@ export function VideoSearch({
         /* 网络异常继续走玩家反查 */
       }
       if (isUser) {
-        toast(`没有找到 ID 为 ${key} 的录像`);
+        toast(t("没有找到 ID 为 {key} 的录像", { key }));
         return;
       }
       const u = await findUser(key);
       if (u) pickUser(u);
-      else toast(`没有找到 ID 为 ${key} 的录像或玩家`);
+      else toast(t("没有找到 ID 为 {key} 的录像或玩家", { key }));
       return;
     }
     if (isUser) {
-      toast("可输入时间成绩（如 37.29）、3BV 数值或录像 ID 进行查询");
+      toast(t("可输入时间成绩（如 37.29）、3BV 数值或录像 ID 进行查询"));
       return;
     }
     const u = await findUser(key);
     if (u) pickUser(u);
-    else toast("没有找到符合条件的玩家");
+    else toast(t("没有找到符合条件的玩家"));
   }
 
   /** 玩家精确反查：中文名精确命中优先，否则取第一个候选 */
@@ -424,11 +447,11 @@ export function VideoSearch({
           type="text"
           value={q}
           maxLength={12}
-          placeholder={isUser ? "成绩/3BV/ID" : "玩家/成绩/3BV/ID"}
+          placeholder={t(isUser ? "成绩/3BV/ID" : "玩家/成绩/3BV/ID")}
           title={
             isUser
-              ? "输入时间成绩（秒，如 37.29）查找相同成绩的录像，输入 3BV 数值（如 42）查找相同 3BV 的录像，或输入录像 ID（如 345155）直达该录像"
-              : "输入玩家姓名筛选其上传的录像，输入时间成绩（秒，如 37.29）查找相同成绩的所有录像，输入 3BV 数值（如 42）查找相同 3BV 的所有录像，或输入录像 ID（如 345155）直达该录像"
+              ? t("输入时间成绩（秒，如 37.29）查找相同成绩的录像，输入 3BV 数值（如 42）查找相同 3BV 的录像，或输入录像 ID（如 345155）直达该录像")
+              : t("输入玩家姓名筛选其上传的录像，输入时间成绩（秒，如 37.29）查找相同成绩的所有录像，输入 3BV 数值（如 42）查找相同 3BV 的所有录像，或输入录像 ID（如 345155）直达该录像")
           }
           onChange={(e) => {
             dirtyRef.current = true;
@@ -452,7 +475,7 @@ export function VideoSearch({
       {items !== null && (
         <ul className="goto_suggest">
           {items.length === 0 ? (
-            <li className="goto_empty">没有找到符合条件的玩家或录像</li>
+            <li className="goto_empty">{t("没有找到符合条件的玩家或录像")}</li>
           ) : (
             items.map((item, i) => {
               const cls = i === active ? "active" : "";
@@ -464,8 +487,11 @@ export function VideoSearch({
                       onMouseEnter={() => setActive(i)}
                       onClick={() => pickUser(item.user)}
                     >
-                      <em>{item.user.chineseName}</em>
-                      <span>{item.user.englishName || `ID ${item.user.id}`}</span>
+                      {/* 人名前加 #ID（2026-12-10 张老师定）；主名随语言（en＝英文名），副名 zh＝英文名 / en＝中文名 */}
+                      <em>
+                        <span className="pt_id">#{item.user.id}</span> {userName(item.user)}
+                      </em>
+                      <span>{userSubName(item.user)}</span>
                     </button>
                   </li>
                 );
@@ -478,12 +504,17 @@ export function VideoSearch({
                       onMouseEnter={() => setActive(i)}
                       onClick={() => pickVideo(item.video)}
                     >
-                      <em>录像 #{item.video.id}</em>
+                      <em>
+                        {/* 语境键：通用「录像」的英文值是导航页名 Videos（复数），这里需要单数 Video */}
+                        {t("录像（搜索下拉）")} #{item.video.id}
+                      </em>
                       <span>
                         {[
-                          item.video.chineseName,
-                          LEVEL_NAMES[item.video.level as Level] ?? item.video.level,
-                          item.video.realTime != null ? `${scoreTime(item.video.realTime)}秒` : null,
+                          en && item.video.englishName?.trim() ? item.video.englishName.trim() : item.video.chineseName,
+                          en
+                            ? (LEVEL_SHORT[item.video.level as Level] ?? item.video.level)
+                            : (t(LEVEL_NAMES[item.video.level as Level] ?? item.video.level) || item.video.level),
+                          item.video.realTime != null ? `${scoreTime(item.video.realTime)}${t("秒")}` : null,
                         ]
                           .filter(Boolean)
                           .join("・")}
@@ -500,8 +531,10 @@ export function VideoSearch({
                       onMouseEnter={() => setActive(i)}
                       onClick={() => pickTime(item.value)}
                     >
-                      <em>时间成绩 {item.value}</em>
-                      <span>找相同成绩的录像</span>
+                      <em>
+                        {t("时间成绩")} {item.value}
+                      </em>
+                      <span>{t("找相同成绩的录像")}</span>
                     </button>
                   </li>
                 );
@@ -515,7 +548,7 @@ export function VideoSearch({
                       onClick={() => pick3bv(item.value)}
                     >
                       <em>3BV {item.value}</em>
-                      <span>找相同 3BV 的录像</span>
+                      <span>{t("找相同 3BV 的录像")}</span>
                     </button>
                   </li>
                 );
@@ -524,7 +557,7 @@ export function VideoSearch({
               return (
                 <li key="clear" className={cls || undefined}>
                   <button type="button" onMouseEnter={() => setActive(i)} onClick={pickClear}>
-                    <em>清除搜索</em>
+                    <em>{t("清除搜索")}</em>
                     <span>{(isUser ? undefined : authorName) ?? (bv != null ? `3BV ${bv}` : time)}</span>
                   </button>
                 </li>

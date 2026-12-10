@@ -7,13 +7,15 @@
 import Link from "next/link";
 import { BubbleIcon } from "./SendMessageButton";
 import { pollWhenDesktop, useUnreadMessages } from "./useUnreadMessages";
+import { useT } from "./LocaleProvider";
 
 export function MessageBadge() {
+  const t = useT();
   // 挂载点在 layout 的 {session ? ...} 内，未登录不渲染；true 显式化保持签名一致
   const unread = useUnreadMessages(pollWhenDesktop, true);
 
   return (
-    <Link href="/message" className="msg_icon_btn" aria-label="消息" title="消息">
+    <Link href="/message" className="msg_icon_btn" aria-label={t("消息")} title={t("消息")}>
       <BubbleIcon />
       {unread > 0 && <sup className="msg_badge">{unread}</sup>}
     </Link>

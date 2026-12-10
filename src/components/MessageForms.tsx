@@ -6,8 +6,10 @@ import { useRouter } from "next/navigation";
 import { toast } from "./Toast";
 import { confirmDialog } from "./Confirm";
 import { useDraft } from "./useDraft";
+import { useT } from "./LocaleProvider";
 
 export function SendMessageForm({ to, toName, authorId }: { to?: number; toName?: string; authorId: number }) {
+                                                                                                               const t = useT();
   // 草稿秒级备份：受控直绑 draft.value；按作者 uid + 收件人 id 隔离，与用户主页气泡浮窗共用同一份草稿
   const draft = useDraft(to ? `pm:${authorId}:${to}` : null);
   const [error, setError] = useState("");
@@ -39,19 +41,18 @@ export function SendMessageForm({ to, toName, authorId }: { to?: number; toName?
   return (
     <div className="send_form">
       <p>
-        发给：<em>{toName ?? `ID ${to}`}</em>
+        {t("发给：")}<em>{toName ?? `ID ${to}`}</em>
       </p>
       <textarea
         rows={3}
         maxLength={200}
-        placeholder="说点什么…（200 字以内）"
+        placeholder={t("说点什么…（200 字以内）")}
         value={draft.value}
         onChange={(e) => draft.set(e.target.value)}
       />
       <p>
         <button className="button small active" disabled={busy || !draft.value.trim()} onClick={onSend}>
-          发送
-        </button>{" "}
+          {t("发送")}</button>{" "}
         <span className="error">{error}</span>
         <span>{ok}</span>
       </p>
@@ -60,6 +61,7 @@ export function SendMessageForm({ to, toName, authorId }: { to?: number; toName?
 }
 
 export function ClearButton() {
+                               const t = useT();
   const [done, setDone] = useState(false);
   const router = useRouter();
   async function onClear() {
@@ -81,13 +83,13 @@ export function ClearButton() {
   if (done) return null;
   return (
     <button className="button small" onClick={onClear}>
-      清空消息
-    </button>
+      {t("清空消息")}</button>
   );
 }
 
 /** 全部已读（2026-09-24 张老师要求：消息页右上角）；完成后 refresh 推送新列表 */
 export function MarkAllReadButton({ unread }: { unread?: number }) {
+                                                                    const t = useT();
   const [done, setDone] = useState(false);
   const router = useRouter();
   async function onMarkAll() {
@@ -110,8 +112,7 @@ export function MarkAllReadButton({ unread }: { unread?: number }) {
   if (done) return null;
   return (
     <button className="button small" onClick={onMarkAll} disabled={unread === 0}>
-      全部已读
-    </button>
+      {t("全部已读")}</button>
   );
 }
 

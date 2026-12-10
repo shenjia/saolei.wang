@@ -25,6 +25,7 @@ import { avatarUrlFor } from "@/lib/small-avatar";
 import { getOpenmsLink } from "@/lib/openms";
 import { OpenmsBindPrefs } from "@/components/OpenmsBind";
 import { donateYuanPlain } from "@/lib/donate";
+import { getI18n } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "账户设置" };
@@ -39,6 +40,7 @@ export default async function AccountManagePage({
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
+    const { t } = await getI18n();
   const session = await getSession();
   if (!session) redirect("/account/login");
 
@@ -131,26 +133,25 @@ export default async function AccountManagePage({
               <table className="form" cellPadding={0} cellSpacing={0}>
                 <tbody>
                   <tr>
-                    <th>账户名</th>
+                    <th>{t("账户名")}</th>
                     <td>
                       <div>
                         {accountName}
                         {needBindEmail && (
                           <Link href="/account/email" className="bind_email_btn">
-                            绑定邮箱
-                          </Link>
+                            {t("绑定邮箱")}</Link>
                         )}
                       </div>
                     </td>
                   </tr>
                   <tr>
-                    <th>中文名</th>
+                    <th>{t("中文名")}</th>
                     <td>
                       <div>{user.chineseName}</div>
                     </td>
                   </tr>
                   <tr>
-                    <th>英文名</th>
+                    <th>{t("英文名")}</th>
                     <td>
                       <div>{user.englishName}</div>
                     </td>
@@ -159,7 +160,7 @@ export default async function AccountManagePage({
                       23:28 张老师定：开关移隐私设置页，本页只做纯展示（不再显示开关） */}
                   {age !== null && (
                     <tr>
-                      <th>年龄</th>
+                      <th>{t("年龄")}</th>
                       <td>
                         <div>{age}</div>
                       </td>
@@ -167,7 +168,7 @@ export default async function AccountManagePage({
                   )}
                   {constellation && (
                     <tr>
-                      <th>星座</th>
+                      <th>{t("星座")}</th>
                       <td>
                         <div>{constellation}</div>
                       </td>
@@ -182,7 +183,7 @@ export default async function AccountManagePage({
                           {label === "QQ" && QQ_OAUTH_ENABLED && (
                             qqBinding ? (
                               <span className="bind_email_btn qq_bound">
-                                已绑定{qqBinding.nickname ? ` ${qqBinding.nickname}` : ""}
+                                {t("已绑定")}{qqBinding.nickname ? ` ${qqBinding.nickname}` : ""}
                               </span>
                             ) : (
                               <QqBindLink />
@@ -196,15 +197,15 @@ export default async function AccountManagePage({
                       行尾「在主页展示金额」开关控制个人主页数据统计的赞助金额行 */}
                   {donateCents > 0 && (
                     <tr>
-                      <th>赞助金额</th>
+                      <th>{t("赞助金额")}</th>
                       <td>
                         <div className="acct_vis_cell">
                           {/* 金色（2026-11-10 张老师）：同个人主页统计盒赞助金额口径 */}
                           <span className="donate_gold">{donateYuanPlain(donateCents)}</span>
                           <AccountVisibilityToggle
                             field="donate"
-                            label="赞助金额"
-                            switchText="在主页展示金额"
+                            label={t("赞助金额")}
+                            switchText={t("在主页展示金额")}
                             initialHidden={user.donateHidden}
                           />
                         </div>
@@ -227,8 +228,7 @@ export default async function AccountManagePage({
                   <tr>
                     <th>
                       <img src="/openms-logo.svg" alt="" className="openms_th_logo" />
-                      开源扫雷网
-                    </th>
+                      {t("开源扫雷网")}</th>
                     <td>
                       <div>
                         {openmsLink ? (
@@ -237,23 +237,20 @@ export default async function AccountManagePage({
                               className="openms_bound_tag"
                               data-tip={`开源扫雷网用户 #${openmsLink.profile}`}
                             >
-                              已绑定
-                            </span>
+                              {t("已绑定")}</span>
                             <OpenmsBindPrefs
                               initialConsent={openmsLink.consent === 1}
-                              label="自动同步录像到扫雷网"
+                              label={t("自动同步录像到扫雷网")}
                               hint=""
                               inline
                             />
                             {/* 开关正下方的开发提示（2026-11-10 张老师三改：带括号、缩进对齐开关） */}
                             <p className="outer_bind_note">
-                              （同步录像功能正在开发，近日上线）
-                            </p>
+                              {t("（同步录像功能正在开发，近日上线）")}</p>
                           </div>
                         ) : (
                           <Link href="/account/openms/bind" className="bind_email_btn">
-                            绑定开源扫雷网
-                          </Link>
+                            {t("绑定开源扫雷网")}</Link>
                         )}
                       </div>
                     </td>
@@ -266,8 +263,8 @@ export default async function AccountManagePage({
             {/* （2026-11-10 张老师：原页面底部「显示年龄与星座」「公开赞助金额」两个独立开关
                 已移入年龄/星座/赞助金额行尾的「在我的主页展示」行内开关） */}
             {/* 绑定结果反馈（弹窗授权完成后主窗跳回 /account?bound=1 / ?error=taken） */}
-            {sp.bound === "1" && <p className="account_flash ok">QQ 绑定成功，今后点登录框的企鹅图标即可登录</p>}
-            {sp.error === "taken" && <p className="account_flash err">该 QQ 已绑定其他账号，请换一个试试</p>}
+            {sp.bound === "1" && <p className="account_flash ok">{t("QQ 绑定成功，今后点登录框的企鹅图标即可登录")}</p>}
+            {sp.error === "taken" && <p className="account_flash err">{t("该 QQ 已绑定其他账号，请换一个试试")}</p>}
             {/* 本人已有照片时问一句：要不要换成 QQ 头像（2026-10-27 张老师要求）。
                 浮窗自己把 URL 上的 qqavatar 抹掉，只问一次。 */}
             {sp.qqavatar === "1" && qqBinding?.avatar && (

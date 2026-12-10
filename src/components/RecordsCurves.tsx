@@ -38,6 +38,8 @@ import Link from "next/link";
 import { AvatarCell } from "./Cells";
 import { TitleBadge } from "./TitleBadge";
 import type { TitlePair } from "@/lib/title-system";
+import { useT as useTR, useLocale } from "./LocaleProvider";
+import { translateNumbered } from "@/lib/i18n/core";
 
 export interface CurvePoint {
   /** 录像 id（点击跳 /video/<v>；总计无对应录像=0 不渲染链接） */
@@ -161,6 +163,8 @@ export function ChartCard({
   levelName: string;
   color: string;
 }) {
+    const tr = useTR();
+  const locale = useLocale();
   const wrapRef = useRef<HTMLDivElement>(null);
   const downIdxRef = useRef<number | null>(null);
   // ≤600 点的布局宽直接用 CSS 撑满容器（见 svg style），boxW 只用来钉 viewBox/maxWidth；
@@ -219,13 +223,12 @@ export function ChartCard({
       <div className="rec_card">
         <div className="rec_head">
           <span className="rec_name">
-            {levelName}
-            {chart.metricName}：
+            {tr("{level}{metric}：", { level: levelName, metric: chart.metricName })}
           </span>
           {only ? (
             <>
               {only.v > 0 ? (
-                <Link className="rec_val" href={`/video/${only.v}`} target="_blank" prefetch={false} title="点击查看该录像（新标签页）">
+                <Link className="rec_val" href={`/video/${only.v}`} target="_blank" prefetch={false} title={tr("点击查看该录像（新标签页）")}>
                   {fmtVal(chart.metric, only.y)}
                 </Link>
               ) : (
@@ -235,15 +238,15 @@ export function ChartCard({
               <AvatarCell id={only.u} name={only.n} englishName={only.en} sex={only.s} link className="rec_user" gender="small" />
               <TitleBadge title={only.t.m} classic={only.t.c} link />
               <span className="rec_meta">
-                　创造于 {fmtDate(only.x)}（距今{" "}
-                <span suppressHydrationWarning>{daysAgo(only.x)}</span> 天）
+                　{tr("创造于")} {fmtDate(only.x)}{tr("（距今")}{" "}
+                <span suppressHydrationWarning>{daysAgo(only.x)}</span> {tr("天）")}
               </span>
             </>
           ) : (
-            <span className="rec_meta">暂无数据</span>
+            <span className="rec_meta">{tr("暂无数据")}</span>
           )}
         </div>
-        <div className="rec_chart_empty">暂无演变数据（当前纪录快照）</div>
+        <div className="rec_chart_empty">{tr("暂无演变数据（当前纪录快照）")}</div>
       </div>
     );
   }
@@ -315,10 +318,9 @@ export function ChartCard({
     <div className="rec_card">
       <div className="rec_head">
         <span className="rec_name">
-          {levelName}
-          {chart.metricName}：
+          {tr("{level}{metric}：", { level: levelName, metric: chart.metricName })}
         </span>
-        <Link className="rec_val" href={`/video/${last.v}`} target="_blank" prefetch={false} title="点击查看该录像（新标签页）">
+        <Link className="rec_val" href={`/video/${last.v}`} target="_blank" prefetch={false} title={tr("点击查看该录像（新标签页）")}>
           {fmtVal(chart.metric, last.y)}
         </Link>
         <span className="rec_meta">　</span>
@@ -326,7 +328,7 @@ export function ChartCard({
         <AvatarCell id={last.u} name={last.n} englishName={last.en} sex={last.s} link className="rec_user" gender="small" />
         <TitleBadge title={last.t.m} classic={last.t.c} link />
         <span className="rec_meta">
-          　创造于 {fmtDate(last.x)}（距今 <span suppressHydrationWarning>{daysAgo(last.x)}</span> 天）
+          　{tr("创造于")} {fmtDate(last.x)}{tr("（距今")} <span suppressHydrationWarning>{daysAgo(last.x)}</span> {tr("天）")}
         </span>
       </div>
       <div
@@ -343,7 +345,7 @@ export function ChartCard({
           height={H}
           viewBox={`0 0 ${W} ${H}`}
           role="img"
-          aria-label={`${levelName}${chart.metricName}演变`}
+          aria-label={tr("{level}{metric}纪录演变", { level: levelName, metric: chart.metricName })}
           style={{
             touchAction: "pan-y",
             // 刷新闪横滚条修复（张老师 2026-11-10 报）：非滚动模式（≤600 点）SVG 宽度
@@ -486,14 +488,14 @@ export function ChartCard({
             }}
           >
             <div className="d">
-              {fmtDate(hp.x)}（距今 <span suppressHydrationWarning>{daysAgo(hp.x)}</span> 天）
+              {fmtDate(hp.x)}{tr("（距今")} <span suppressHydrationWarning>{daysAgo(hp.x)}</span> {tr("天）")}
             </div>
             <div className="row">
-              <span>纪录值</span>
+              <span>{tr("纪录值")}</span>
               <b>{fmtVal(chart.metric, hp.y)}</b>
             </div>
             <div className="row">
-              <span>创造者</span>
+              <span>{tr("创造者")}</span>
               {/* 强制同行：人名+性别+军衔不换行（三轮张老师要求） */}
               <span className="who">
                 <AvatarCell id={hp.u} name={hp.n} englishName={hp.en} sex={hp.s} link gender="small" />
@@ -501,9 +503,9 @@ export function ChartCard({
               </span>
             </div>
             <div className="row">
-              <span>保持时长</span>
+              <span>{tr("保持时长")}</span>
               <b className="hold">
-                {hover === n - 1 ? "至今" : holdText(hp.x, pts[hover! + 1].x)}
+                {hover === n - 1 ? tr("至今") : translateNumbered(locale, holdText(hp.x, pts[hover! + 1].x))}
               </b>
             </div>
           </div>
@@ -531,6 +533,7 @@ const LEVEL_ORDER: MetricSectionData["levels"][number]["level"][] = ["total", "b
  *  ≤768 通用 .page_head column 堆叠规则影响，两端天然同行（放不下才 wrap 兜底）；
  *  之前为 page_head 打的桌面/移动两个断点补丁全部退掉 */
 function MetricSection({ section }: { section: MetricSectionData }) {
+  const tr = useTR();
   const [level, setLevel] = useState<MetricSectionData["levels"][number]["level"]>("total");
   const byLevel = new Map(section.levels.map((l) => [l.level, l]));
   const cur = byLevel.get(level) ?? section.levels.find((l) => l.points.length > 0) ?? section.levels[0];
@@ -539,7 +542,7 @@ function MetricSection({ section }: { section: MetricSectionData }) {
     <div className="box records_box">
       <div className="news_head">
         <h1 className={"records_sec_title" + (section.metric === "time" ? " gold" : "")}>{section.metricName}</h1>
-        <div className="news_tabs ranking_tabs" aria-label={`${section.metricName}级别筛选`}>
+        <div className="news_tabs ranking_tabs" aria-label={tr("{metric}级别筛选", { metric: section.metricName })}>
           {LEVEL_ORDER.map((lv) => {
             const l = byLevel.get(lv);
             if (!l) return null;

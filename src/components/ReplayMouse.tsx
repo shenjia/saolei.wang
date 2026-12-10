@@ -1,6 +1,7 @@
 "use client";
 
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useT } from "./LocaleProvider";
 import { createPortal } from "react-dom";
 
 /** 回放按键指示器消费的最小事件结构（VideoReplay.ReplayEv 可直接传入）。 */
@@ -147,6 +148,7 @@ const KeyRow = memo(function KeyRow({
   index: number;
   selected: boolean;
 }) {
+  const t = useT();
   const down = e.ev === "lc" || e.ev === "rc" || e.ev === "sc";
   const isLeft = e.ev === "lc" || e.ev === "lr" || e.ev === "mr" || e.ev === "sc";
   const dbl = e.ev === "mr" || e.ev === "sc" || e.inferred ? " dbl" : "";
@@ -154,12 +156,12 @@ const KeyRow = memo(function KeyRow({
      数字是取证关键值，用高亮行时间列同款金（globals.css .rk_hold）。
      hold 优先毫秒差（事件带 ms），厘秒源为整十毫秒——源精度上限。 */
   const action = down
-    ? e.missing ? (isLeft ? "左键按下(缺)" : "右键按下(缺)") : EVENT_LABELS[e.ev]
+    ? e.missing ? t(isLeft ? "左键按下(缺)" : "右键按下(缺)") : t(EVENT_LABELS[e.ev])
     : e.ev === "mr"
-    ? EVENT_LABELS.mr
+    ? t(EVENT_LABELS.mr)
     : e.holdMs === null
-    ? "抬起"
-    : <>持续<span className="rk_hold">{Math.round(e.holdMs)}</span>ms</>;
+    ? t("抬起")
+    : <>{t("持续")}<span className="rk_hold">{Math.round(e.holdMs)}</span>ms</>;
   return (
     <div
       className={"rk_row" + dbl + (e.lPos ? ` pair_l pair_l_${e.lPos}` : "") + (e.rPos ? ` pair_r pair_r_${e.rPos}` : "") + (down ? " down" : "") + (selected ? " current" : "")}
@@ -231,6 +233,7 @@ export function ReplayMouseIndicator({
     press: `rm_press_${uid}`,
     wheel: `rm_wheel_${uid}`,
   };
+  const t = useT();
   const hostRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -379,18 +382,18 @@ export function ReplayMouseIndicator({
       top: Math.max(8, r.top - 38),
     });
   };
-  const stateText = left && right ? "左右键按下" : left ? "左键按下" : right ? "右键按下" : "未按下";
+  const stateText = left && right ? t("左右键按下") : left ? t("左键按下") : right ? t("右键按下") : t("未按下");
   const toggle = () => setOpen((v) => !v);
   const panel = open && typeof document !== "undefined" ? (
     <div className="replay_key_panel" ref={panelRef} data-testid="replay-key-panel" onClick={(e) => e.stopPropagation()}>
       <div className="gr_title">
-        <span>按键记录</span>
-        <span className="gr_hint">支持方向键导航</span>
+        <span>{t("按键记录")}</span>
+        <span className="gr_hint">{t("支持方向键导航")}</span>
       </div>
       <div className="rk_list" ref={listRef}>
         {records.length ? records.map((e, i) => (
           <KeyRow e={e} index={i} selected={i === selected} key={`${e.csec}-${e.ev}-${i}`} />
-        )) : <div className="rk_empty">暂无按键事件</div>}
+        )) : <div className="rk_empty">{t("暂无按键事件")}</div>}
       </div>
     </div>
   ) : null;
@@ -405,7 +408,7 @@ export function ReplayMouseIndicator({
         role="button"
         tabIndex={0}
         aria-expanded={open}
-        aria-label={`鼠标按键状态：${stateText}；点击${open ? "关闭" : "打开"}按键记录`}
+        aria-label={t("鼠标按键状态：{state}；点击{action}按键记录", { state: stateText, action: t(open ? "关闭" : "打开") })}
         onClick={(e) => { e.stopPropagation(); toggle(); }}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -456,7 +459,7 @@ export function ReplayMouseIndicator({
       </div>
       {tip && typeof document !== "undefined" && createPortal(
         <div className="replay_mouse_tip" role="tooltip" style={{ left: tip.left, top: tip.top }}>
-          点击{open ? "关闭" : "打开"}按键记录
+          {t("点击{action}按键记录", { action: t(open ? "关闭" : "打开") })}
         </div>,
         panelPortalTarget || document.body
       )}

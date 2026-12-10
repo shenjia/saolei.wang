@@ -9,6 +9,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
+import { useT } from "./LocaleProvider";
 
 const DISMISS_KEY = "vs_new_hint_dismissed";
 // 绿字硬截止：2026-11-11 上线，一周后（北京时间 2026-11-19 00:00）整体下线
@@ -59,6 +60,7 @@ export function useVsNewHint(): [boolean, () => void] {
  *  onMouseEnter 即计入并当场熄绿——hover 一次后鼠标移开即回普通灰，
  *  hover 伪类绿与绿字同色，过程中零跳变 */
 export function VsNavLink() {
+  const t = useT();
   const [show, dismiss] = useVsNewHint();
   return (
     <Link
@@ -67,7 +69,7 @@ export function VsNavLink() {
       className={show ? "vs_new_hint" : undefined}
       onMouseEnter={show ? dismiss : undefined}
     >
-      胜负
+      {t("胜负")}
     </Link>
   );
 }

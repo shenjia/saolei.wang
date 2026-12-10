@@ -1,3 +1,5 @@
+"use client";
+
 // 比赛板块（服务端组件，2026-11-13 二期抽出共用）：
 // 列表页每场比赛一块；详情页 /tournaments/[id] 顶部板块与列表页完全一致（张老师 14:45 定），
 // 两处渲染同一个 TourBlock，保证信息与状态机不漂移。
@@ -24,13 +26,15 @@
 //   （比赛未结束）仍显示全局 code 存档（空则不显示整行）。
 
 import Link from "next/link";
+import { useT, useLocale } from "../LocaleProvider";
+import { localizedText } from "@/lib/i18n/core";
 import {
   fmtDateRange,
   fmtPrize,
   type TourRow,
 } from "@/lib/tournament";
 import { fmtTourScore, TOUR_METRICS } from "@/lib/tour-metric";
-import { LEVEL_NAMES } from "@/lib/config";
+import { LEVEL_NAMES, LEVEL_SHORT } from "@/lib/config";
 import { AvatarCell } from "@/components/Cells";
 import { TitleBadge } from "@/components/TitleBadge";
 import { TourChart } from "./TourChart";
@@ -69,10 +73,16 @@ export function TourBlock({
       右上角显示「只显示TOP30成绩，完整成绩请在详情页查看」深灰小字；详情页不传=全量无提示 */
   topN?: number;
 }) {
+  const t = useT();
+  const locale = useLocale();
   // 状态标签人数后缀（2026-11-24 张老师需求）：进行中/已结束显示完赛人数、
   // 未开始显示报名人数；人数为 0 时整段后缀不显示（含逗号）
-  const doneSuffix = c.finishedCount > 0 ? `，${c.finishedCount}人已完赛` : "";
-  const signupSuffix = c.entryCount > 0 ? `，${c.entryCount}人已报名` : "";
+  const doneSuffix = c.finishedCount > 0 ? t("，{n}人已完赛", { n: c.finishedCount }) : "";
+  const signupSuffix = c.entryCount > 0 ? t("，{n}人已报名", { n: c.entryCount }) : "";
+  // 英文版四项（2026-12-10 张老师需求）：英文站显示后台录入的英文全名/规则/分配方案，
+  // 未填回落中文原文。分配方案**整份统一**取一种语言——英文版有则整体用英文行，
+  // 否则整体回落中文行（避免「英文版只填一半、另一半混着」的混合态）。
+  const prizeLines = locale === "en" && c.prizeLinesEn.length > 0 ? c.prizeLinesEn : c.prizeLines;
   return (
     <div className="box comp_item">
       {/* 标题行：标题+状态标签左，总奖金右（2026-11-18 起止日期移图表下方「比赛时间」行） */}
@@ -89,27 +99,27 @@ export function TourBlock({
               target={detail ? undefined : "_blank"}
               prefetch={false}
             >
-              {c.name}
+              {localizedText(locale, c.name, c.nameEn)}
             </Link>
           </h3>
           {/* 状态标签（七轮 03:10 张老师定）：绿「进行中」/金「未开始」/亮灰「已结束」；
               2026-11-24 张老师定：「已报名✓」只在未开赛（upcoming）时追加，
               已开赛（active/ended）标题后不再显示 */}
-          {c.status === "active" && <span className="comp_status_tag st_active">进行中{doneSuffix}</span>}
-          {c.status === "upcoming" && <span className="comp_status_tag st_upcoming">未开始{signupSuffix}</span>}
-          {c.status === "ended" && <span className="comp_status_tag st_ended">已结束{doneSuffix}</span>}
+          {c.status === "active" && <span className="comp_status_tag st_active">{t("进行中")}{doneSuffix}</span>}
+          {c.status === "upcoming" && <span className="comp_status_tag st_upcoming">{t("未开始")}{signupSuffix}</span>}
+          {c.status === "ended" && <span className="comp_status_tag st_ended">{t("已结束")}{doneSuffix}</span>}
           {c.joined && c.status === "upcoming" && (
-            <span className="comp_status_tag st_joined">已报名✓</span>
+            <span className="comp_status_tag st_joined">{t("已报名✓")}</span>
           )}
         </div>
         <div className="comp_ctrl">
           {/* 总奖金，hover 出分配方案气泡（朝上） */}
           <span className="comp_tipwrap">
             <span className="comp_prize">
-              总奖金：<b>{fmtPrize(c.prizeTotal)}</b>
+              {t("总奖金：")}<b>{fmtPrize(c.prizeTotal)}</b>
             </span>
-            {c.prizeLines.length > 0 && (
-              <span className="comp_tip">{`分配方案：${c.prizeLines.join("，")}`}</span>
+            {prizeLines.length > 0 && (
+              <span className="comp_tip">{t("分配方案：{lines}", { lines: prizeLines.join(locale === "en" ? ", " : "，") })}</span>
             )}
           </span>
         </div>
@@ -127,15 +137,16 @@ export function TourBlock({
                 右上角深灰小字；详情页全量不显示。
                 2026-11-29 张老师定：文案「TOP30成绩」改「前30名」 */}
             {!!topN && c.chartPoints.length >= topN && (
-              <span className="comp_chart_topn">只显示前{topN}名，完整成绩请在详情页查看</span>
+              <span className="comp_chart_topn">{t("只显示前{top}名，完整成绩请在详情页查看", { top: topN })}</span>
             )}
             <div className="rec_head">
-              <span className="rec_name">最好成绩：</span>
+              <span className="rec_name">{t("最好成绩：")}</span>
               <b className="rec_val">{fmtTourScore(c.scoreMetric, c.bestLine.score)}</b>
               <span className="rec_meta">　</span>
               <AvatarCell
                 id={c.bestLine.uid}
                 name={c.bestLine.name}
+                englishName={c.bestLine.englishName}
                 sex={c.bestLine.sex}
                 link
                 className="rec_user"
@@ -143,7 +154,7 @@ export function TourBlock({
               />
               {c.bestLine.title && <TitleBadge title={c.bestLine.title} link />}
               {/* at>0 才显示「创造于」（列表形态为省查询不取精确时刻） */}
-              {!!c.bestLine.at && <span className="rec_meta">　创造于 {fmtBestAt(c.bestLine.at)}</span>}
+              {!!c.bestLine.at && <span className="rec_meta">　{t("创造于 {time}", { time: fmtBestAt(c.bestLine.at) })}</span>}
             </div>
             <TourChart points={c.chartPoints} myUid={myUid} desc={c.scoreDesc} digits={chartDigits(c.scoreMetric)} />
           </div>
@@ -151,7 +162,7 @@ export function TourBlock({
           <div className="rec_card comp_chart_body">
             {/* 2026-11-19 早张老师定：占位卡左上角不显示「最好成绩」，只留居中文案（稍大） */}
             <div className="comp_chart_placeholder">
-              {c.status === "upcoming" ? "尚未开始" : "尚无成绩数据"}
+              {c.status === "upcoming" ? t("尚未开始") : t("尚无成绩数据")}
             </div>
           </div>
         )}
@@ -164,43 +175,43 @@ export function TourBlock({
           （上传挂接只认它，同右栏 WindowPlayBox）；已结束回退全局标识存档） */}
       <div className="comp_meta">
         <span className="comp_levels">
-          比赛级别：
+          {t("比赛级别：")}
           {c.levels.map((l) => (
             <span key={l} className={"comp_lv_plain comp_lv_" + l}>
-              {LEVEL_NAMES[l]}
+              {locale === "en" ? LEVEL_SHORT[l as keyof typeof LEVEL_SHORT] ?? l : LEVEL_NAMES[l]}
             </span>
           ))}
         </span>
         {c.windowHours > 0 ? (
           c.mySession ? (
             <span className="comp_code">
-              比赛标识：
-              <b className="comp_code_started" title={c.mySession.finished ? "个人比赛窗口已结束（已完赛）" : "上传录像时此标识自动挂接本比赛"}>
+              {t("比赛标识：")}
+              <b className="comp_code_started" title={c.mySession.finished ? t("个人比赛窗口已结束（已完赛）") : t("上传录像时此标识自动挂接本比赛")}>
                 {c.mySession.race}
               </b>
             </span>
           ) : c.status === "ended" ? (
             c.code && (
               <span className="comp_code">
-                比赛标识：
+                {t("比赛标识：")}
                 <b className="comp_code_started">{c.code}</b>
               </span>
             )
           ) : (
             <span className="comp_code">
-              比赛标识：
-              <b className="comp_code_pending">开赛后生成个人标识</b>
+              {t("比赛标识：")}
+              <b className="comp_code_pending">{t("开赛后生成个人标识")}</b>
             </span>
           )
         ) : c.status === "upcoming" ? (
           <span className="comp_code">
-            比赛标识：
-            <b className="comp_code_pending">待定</b>
+            {t("比赛标识：")}
+            <b className="comp_code_pending">{t("待定")}</b>
           </span>
         ) : (
           c.code && (
             <span className="comp_code">
-              比赛标识：
+              {t("比赛标识：")}
               <b className="comp_code_started">{c.code}</b>
             </span>
           )
@@ -208,13 +219,13 @@ export function TourBlock({
       </div>
       <div className="comp_time_line">
         <span className="comp_time">
-          比赛时间：{fmtDateRange(c.start, c.end)}
+          {t("比赛时间：")}{fmtDateRange(c.start, c.end, locale)}
           {/* 窗口赛括号文案（2026-11-19 张老师定）：自选 X 小时窗口 */}
-          {c.windowHours > 0 && <span className="comp_time_window">（任选 {c.windowHours} 小时）</span>}
+          {c.windowHours > 0 && <span className="comp_time_window">{t("（任选 {hours} 小时）", { hours: c.windowHours })}</span>}
         </span>
       </div>
 
-      <p className="comp_rules">比赛规则：{c.rules}</p>
+      <p className="comp_rules">{t("比赛规则：")}{localizedText(locale, c.rules, c.rulesEn)}</p>
     </div>
   );
 }

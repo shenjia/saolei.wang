@@ -16,6 +16,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { canUseRsc } from "@/lib/bot-challenge";
 import { apiKeyAllowsDownload } from "@/lib/partner";
+import { DEV_LANG_HEADER, isLocale } from "@/lib/i18n/core";
 
 export const config = {
   // 拦截旧站路径。三类：
@@ -168,6 +169,21 @@ function withPage(base: string, page: number | undefined, extra?: Record<string,
   return s ? `${base}?${s}` : base;
 }
 
+/** dev 预览专用（2026-12-09 i18n）：?lang=en|zh 调试语言。
+ *  ⚠️ 函数体首行在 NODE_ENV!==development 即返回——生产构建里是死代码，语言在生产只由
+ *  域名决定（minesweepers.cn → en）。RSC 渲染期读不到 URL 查询串，故在这里把调试语言
+ *  写进**请求头**传给下游 getLocale()：必须用 NextResponse.next({ request: { headers } })
+ *  （proxy 文档「Adding request headers」）——next({ headers }) 是发给客户端的，下游读不到。
+ *  入参是调用方原本要返回的响应；只在带合法 ?lang= 时才换成带请求头的新响应。 */
+function withDevLang(req: NextRequest, res: NextResponse): NextResponse {
+  if (process.env.NODE_ENV !== "development") return res;
+  const lang = req.nextUrl.searchParams.get("lang");
+  if (!isLocale(lang)) return res;
+  const reqHeaders = new Headers(req.headers);
+  reqHeaders.set(DEV_LANG_HEADER, lang);
+  return NextResponse.next({ request: { headers: reqHeaders } });
+}
+
 /** 翻页 API 端点全集（与 config.matcher 显式列表一一对应；Set O(1) 查询） */
 const MORE_API_PATHS = new Set([
   "/api/video/more",
@@ -219,7 +235,8 @@ export async function proxy(req: NextRequest) {
         { status: 403, headers: { "x-saolei-challenge": "minesweeper", "Cache-Control": "no-store" } },
       );
     }
-    return NextResponse.next();
+    // 页面 RSC 放行（i18n dev：?lang= 调试语言随请求头下传，生产恒原样返回）
+    return withDevLang(req, NextResponse.next());
   }
   // IIS 路径大小写不敏感，统一小写匹配
   const path = url.pathname.toLowerCase().replace(/\/+$/, "") || "/";
@@ -264,7 +281,8 @@ export async function proxy(req: NextRequest) {
       const next = `${url.pathname}${url.search}`;
       return movedTo(req, `/bot/challenge?next=${encodeURIComponent(next)}`, 307);
     }
-    return NextResponse.next();
+    // 新站文档放行（i18n dev：?lang= 调试语言随请求头下传，生产恒原样返回）
+    return withDevLang(req, NextResponse.next());
   }
 
   // ---------- 裸目录路径（旧站目录浏览形态 /BBS /Video 等，外链与手输常见） ----------

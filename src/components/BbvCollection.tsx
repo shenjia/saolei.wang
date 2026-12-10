@@ -33,11 +33,12 @@
 // 纯服务端渲染：无客户端 JS、无 hydration、无 API 路由。
 
 import Link from "next/link";
-import { LEVEL_NAMES, VIDEO_LEVELS, UNREACHABLE_3BV, type VideoLevel } from "@/lib/config";
+import { LEVEL_NAMES, LEVEL_SHORT, VIDEO_LEVELS, UNREACHABLE_3BV, type VideoLevel } from "@/lib/config";
 import { gradeColor } from "@/lib/videoscore";
 import { scoreTime } from "@/lib/format";
 import type { BbvCell } from "@/lib/queries";
 import { bbvProbabilityPercent } from "@/lib/bbv-probability";
+import { getI18n } from "@/lib/i18n/server";
 
 /**
  * 评级 → 方格底色的五档归类（2026-11-16 张老师定：SS 及以上（不含 SS-）用标题金，
@@ -57,7 +58,7 @@ function gradeTone(grade: string): string {
   return "g_gray"; // F / ?
 }
 
-export function BbvCollection({
+export async function BbvCollection({
   userId,
   ranges,
   collected,
@@ -68,9 +69,11 @@ export function BbvCollection({
   /** level -> (3BV -> 该 3BV 的录像数 + 最好成绩录像与评级)（口径见 getUser3bvCollection） */
   collected: Record<VideoLevel, Map<number, BbvCell>>;
 }) {
+  // 侧栏服务端组件：标题/气泡文案走 i18n（2026-12-09 en 扫尾）
+  const { t, locale } = await getI18n();
   return (
     <div className="box" id="user_3bv">
-      <h2 className="bbv_title">BV收集</h2>
+      <h2 className="bbv_title">{t("BV收集")}</h2>
       {VIDEO_LEVELS.map((level) => {
         const range = ranges[level];
         if (!range) return null;
@@ -87,7 +90,12 @@ export function BbvCollection({
         return (
           <div className={`bbv_level ${level}`} key={level}>
             <div className="bbv_head">
-              <span className="bbv_name">{LEVEL_NAMES[level]}</span>
+              {/* 级别名随语言（2026-12-10 张老师报「BV收集的级别应用简称 Beg/Int/Exp」）：
+                  en 用 LEVEL_SHORT 简称（与记录行名 / Feed tab / 军衔徽章区同口径），
+                  zh 仍走 LEVEL_NAMES（初级 / 中级 / 高级）。孤立标签，不进整句。 */}
+              <span className="bbv_name">
+                {locale === "en" ? LEVEL_SHORT[level] : t(LEVEL_NAMES[level])}
+              </span>
               <span className="bbv_stat">
                 <em>{n}</em>/{total}
               </span>
@@ -105,23 +113,23 @@ export function BbvCollection({
                   <i className="tip">
                     <b>
                       3BV = {b}
-                      {prob != null && <span className="prob">　出现概率：{prob}%</span>}
+                      {prob != null && <span className="prob">　{t("出现概率：")}{prob}%</span>}
                     </b>
                     {cell ? (
                       <>
                         {/* 2026-10-27 张老师要求：3BV 行下加「最好成绩 + 评级」 */}
                         <span>
-                          最好成绩：<em>{scoreTime(cell.bestTime)}</em> 秒　评级：
+                          {t("最好成绩：")}<em>{scoreTime(cell.bestTime)}</em>{locale === "en" ? "s" : " 秒"}{locale === "en" ? " " : "　"}{t("评级：")}
                           <b className="gr" style={{ color: gradeColor(cell.grade) }}>
                             {cell.grade}
                           </b>
                         </span>
                         <span>
-                          共 <em>{cell.n}</em> 个录像，点击查看
+                          {locale === "en" ? <>Click to view <em>{cell.n}</em> videos</> : <>共 <em>{cell.n}</em> 个录像，点击查看</>}
                         </span>
                       </>
                     ) : (
-                      <span>暂无录像</span>
+                      <span>{t("暂无录像")}</span>
                     )}
                   </i>
                 );

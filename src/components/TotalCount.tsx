@@ -4,6 +4,10 @@
 //   剩余条数（剩余 0 = 已全部加载时回退显示总数，与旁侧「已加载全部」提示不重复；
 //   不传 loaded 则保持纯总数语义，兼容 BBS 搜索栏等非「加载更多」计数场景）。
 
+"use client";
+
+import { useT } from "./LocaleProvider";
+
 export function TotalCount({
   total,
   loaded,
@@ -16,17 +20,18 @@ export function TotalCount({
   /** 计数单位（条/个/帖/位/人…） */
   unit?: string;
 }) {
+  const t = useT();
   const totalSafe = Math.max(0, total);
   const remain = loaded === undefined ? 0 : Math.max(0, totalSafe - loaded);
   return (
     <span className="total_count">
       {loaded !== undefined && remain > 0 ? (
         <>
-          剩余 <em>{remain.toLocaleString("zh-CN")}</em> {unit}
+          {t("剩余")} <em>{remain.toLocaleString("zh-CN")}</em> {t(unit)}
         </>
       ) : (
         <>
-          共 <em>{totalSafe.toLocaleString("zh-CN")}</em> {unit}
+          {t("共")} <em>{totalSafe.toLocaleString("zh-CN")}</em> {t(unit)}
         </>
       )}
     </span>

@@ -19,6 +19,7 @@ import { AvatarCropper, useAvatarPick, type CropResult } from "./AvatarCropper";
 import { toast } from "./Toast";
 import { useTitleSystem } from "./TitleSystemProvider";
 import { DefaultAvatar } from "./DefaultAvatar";
+import { useT } from "./LocaleProvider";
 
 interface Props {
   /** 当前生效的头像 URL */
@@ -34,6 +35,7 @@ interface Props {
 }
 
 export function AvatarUploader({ currentUrl, pendingUrl, pendingReason, rejected, defaultSex }: Props) {
+                                                                                                        const t = useT();
   const router = useRouter();
   const { inputRef, pickedUrl, setPickedUrl, onPick } = useAvatarPick();
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -55,7 +57,7 @@ export function AvatarUploader({ currentUrl, pendingUrl, pendingReason, rejected
   return (
     // id="avatar"：外部（如自己主页）可跳 /account/profile#avatar 直接定位到这一行
     <tr id="avatar">
-      <th>头像</th>
+      <th>{t("头像")}</th>
       <td>
         <div className="avatar_uploader">
           <button
@@ -63,29 +65,27 @@ export function AvatarUploader({ currentUrl, pendingUrl, pendingReason, rejected
             className="avatar_pick"
             onClick={() => inputRef.current?.click()}
             disabled={!!pickedUrl}
-            title="点击更换头像"
+            title={t("点击更换头像")}
           >
             {showDefault ? (
-              <DefaultAvatar sex={defaultSex} size="mid" alt="我的头像" />
+              <DefaultAvatar sex={defaultSex} size="mid" alt={t("我的头像")} />
             ) : (
               /* eslint-disable-next-line @next/next/no-img-element */
-              <img src={shown} alt="我的头像" />
+              <img src={shown} alt={t("我的头像")} />
             )}
-            <span className="avatar_mask">点击更换</span>
-            {pendingUrl && <span className="avatar_flag">审核中</span>}
+            <span className="avatar_mask">{t("点击更换")}</span>
+            {pendingUrl && <span className="avatar_flag">{t("审核中")}</span>}
           </button>
 
           <input ref={inputRef} type="file" accept="image/*" hidden onChange={onPick} />
 
           <div className="avatar_tip">
             <p>
-              点击左侧图片选择照片，仅接受<b>本人真实照片</b>（不收卡通、动漫、风景、表情包）。
-            </p>
+              {t("点击左侧图片选择照片，仅接受")}<b>{t("本人真实照片")}</b>{t("（不收卡通、动漫、风景、表情包）。")}</p>
             <p>
-              选好后可先裁剪成正方形再提交；提交后<b>需经审核才会生效</b>，审核期间原头像继续对外展示。
-            </p>
-            {pendingReason && <p className="hint">上一张正在审核中：{pendingReason}</p>}
-            {rejected && <p className="error">上次上传未通过：{rejected.reason}</p>}
+              {t("选好后可先裁剪成正方形再提交；提交后")}<b>{t("需经审核才会生效")}</b>{t("，审核期间原头像继续对外展示。")}</p>
+            {pendingReason && <p className="hint">{t("上一张正在审核中：")}{pendingReason}</p>}
+            {rejected && <p className="error">{t("上次上传未通过：")}{rejected.reason}</p>}
             {message && <p className={message.ok ? "hint" : "error"}>{message.text}</p>}
           </div>
         </div>

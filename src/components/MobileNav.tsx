@@ -18,6 +18,8 @@ import { AvatarImg } from "./AvatarImg";
 import { useVsNewHint } from "./VsNewHint";
 import { usePracticeLive } from "./PracticeNavHint";
 import { isManager } from "@/lib/config";
+import { useLocale, useT } from "./LocaleProvider";
+import { MobileLangItems, type LangOrigins } from "./LangMenu";
 
 export interface MobileNavUser {
   uid: number;
@@ -33,8 +35,10 @@ export interface MobileNavUser {
 }
 
 /** 站内主导航（与桌面 #header_nav 前八项一致；/titles 项文案随称号体系切换，见渲染处）
- *  loginOnly：登录态才显示（2026-11-11「对决」入口，/vs 页本身有登录门槛） */
-const SITE_LINKS: { href: string; label: string; loginOnly?: boolean }[] = [
+ *  loginOnly：登录态才显示（2026-11-11「对决」入口，/vs 页本身有登录门槛）
+ *  zhOnly：仅中文站显示（2026-12-09 张老师定：英文站 header 导航隐藏 Tutorials / Downloads，
+ *  与桌面 layout.tsx 同口径；页面本身与 footer 链接保留） */
+const SITE_LINKS: { href: string; label: string; loginOnly?: boolean; zhOnly?: boolean }[] = [
   { href: "/", label: "首页" },
   { href: "/ranking", label: "排行" },
   { href: "/video", label: "录像" },
@@ -44,10 +48,10 @@ const SITE_LINKS: { href: string; label: string; loginOnly?: boolean }[] = [
   { href: "/tournaments", label: "比赛" },
   { href: "/vs", label: "胜负", loginOnly: true },
   { href: "/bbs", label: "论坛" },
-  { href: "/page/guide", label: "教程" },
+  { href: "/page/guide", label: "教程", zhOnly: true },
   { href: "/titles", label: "" }, // 军衔/称号（SystemText 动态）
   { href: "/records", label: "纪录" },
-  { href: "/page/download", label: "下载" },
+  { href: "/page/download", label: "下载", zhOnly: true },
 ];
 
 function useOutsideClose(onClose: () => void) {
@@ -73,9 +77,14 @@ function useOutsideClose(onClose: () => void) {
 
 export function MobileNav({
   user,
+  langOrigins,
 }: {
   user: MobileNavUser | null;
+  /** 语言菜单跳转目标（服务端按当前 Host 算好传入，见 lib/i18n/core.ts siteOriginsFor） */
+  langOrigins: LangOrigins;
 }) {
+  const t = useT();
+  const locale = useLocale();
   const [siteOpen, setSiteOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
   const siteRef = useOutsideClose(() => setSiteOpen(false));
@@ -117,7 +126,7 @@ export function MobileNav({
         <button
           type="button"
           className={"mn_burger" + (siteOpen ? " open" : "")}
-          aria-label="菜单"
+          aria-label={t("菜单")}
           aria-expanded={siteOpen}
           onClick={toggleSite}
         >
@@ -140,10 +149,10 @@ export function MobileNav({
                   <circle cx="9" cy="9" r="5.6" />
                   <path d="M17 17l-4.1-4.1" />
                 </svg>
-                搜索
+                {t("搜索")}
               </button>
             </li>
-            {SITE_LINKS.filter((l) => !l.loginOnly || user).map((l) => (
+            {SITE_LINKS.filter((l) => (!l.loginOnly || user) && (!l.zhOnly || locale === "zh")).map((l) => (
               <li key={l.href}>
                 {/* /titles 文案随观看者称号体系切换（军衔/称号）；
                     /vs「对决」未看过时挂绿字 class，点击计入 localStorage（移动端无 hover）。
@@ -159,21 +168,24 @@ export function MobileNav({
                   }
                   onClick={l.href === "/vs" ? dismissVsNew : undefined}
                 >
-                  {l.href === "/titles" ? <SystemText /> : l.label}
+                  {l.href === "/titles" ? <SystemText /> : t(l.label)}
                 </Link>
               </li>
             ))}
             {!user && (
               <li>
-                <LoginLink>登录</LoginLink>
+                <LoginLink>{t("登录")}</LoginLink>
               </li>
             )}
+            {/* 语言入口（2026-12-09 i18n）：移动版无 hover，header 地球标记隐藏，
+                入口折进本菜单末尾（简体中文 / English，跨域名跳转同路径） */}
+            <MobileLangItems origins={langOrigins} />
           </ul>
         )}
       </div>
       {user && (
         <div className="mn_item">
-          <Link prefetch={false} href="/message" className="mn_msg_btn" aria-label="消息">
+          <Link prefetch={false} href="/message" className="mn_msg_btn" aria-label={t("消息")}>
             <BubbleIcon />
             {unread > 0 && <sup className="mn_msg_badge">{unread}</sup>}
           </Link>
@@ -184,7 +196,7 @@ export function MobileNav({
           <button
             type="button"
             className="mn_avatar_btn"
-            aria-label="用户菜单"
+            aria-label={t("用户菜单")}
             aria-expanded={userOpen}
             onClick={toggleUser}
           >
@@ -205,33 +217,33 @@ export function MobileNav({
               <li>
                 <Link prefetch={false} href={`/user/${user.uid}`}>
                   <IconPerson />
-                  个人主页
+                  {t("个人主页")}
                 </Link>
               </li>
               <li>
                 <Link prefetch={false} href="/video/upload">
                   <IconUpload />
-                  上传录像
+                  {t("上传录像")}
                 </Link>
               </li>
               <li>
                 <Link prefetch={false} href="/account">
                   <IconGear />
-                  账户设置
+                  {t("账户设置")}
                 </Link>
               </li>
               {isManager(user.role) && (
                 <li>
                   <Link prefetch={false} href="/admin">
                     <IconAdmin />
-                    管理后台
+                    {t("管理后台")}
                   </Link>
                 </li>
               )}
               <li>
                 <a href="/api/auth/logout">
                   <IconLogout />
-                  退出登录
+                  {t("退出登录")}
                 </a>
               </li>
             </ul>

@@ -30,8 +30,12 @@ import { getGrowRankOfUsers, getSumTimeDeltas } from "@/lib/ranksnap";
 import { TITLE_THRESHOLDS } from "@/lib/config";
 // 上升箭头（与排行表升降列同款小三角）
 import { DeltaArrow } from "@/components/RankingRows";
+import { getI18n } from "@/lib/i18n/server";
+import { RankNum } from "@/components/RankNum";
+import { StarNameRow } from "@/components/StarNameRow";
 
 export async function DailyStar() {
+  const { t } = await getI18n();
   // 先取 session（getTodayStar 带上 viewer，SSR 顺带查出 myVote——跨设备一致的已投态；
   // 带 role：踩数仅管理员下发真实值）
   const session = await getSession();
@@ -82,9 +86,8 @@ export async function DailyStar() {
     <div id="daily_star" className="box">
     <ClickTracker userId={star.user.id} source="star" />
       <h2>
-        每日一星
-        {/* 问号圆圈图标（十轮 04:17）：hover 显示评选规则气泡（data-tip 复用全站模式） */}
-        <span className="star_help" data-tip="每日凌晨，在30天内有打破过记录且排名处上升状态，或高级SUB50的玩家中随机选择。30日内当选过的不参选，7日内未登录的玩家不参选。排名上升较多，或排名较高且仍在进步，以及上传本人真实照片的玩家，提升选中概率。">
+        {t("每日一星")}{/* 问号圆圈图标（十轮 04:17）：hover 显示评选规则气泡（data-tip 复用全站模式） */}
+        <span className="star_help" data-tip={t("每日凌晨，在30天内有打破过记录且排名处上升状态，或高级SUB50的玩家中随机选择。30日内当选过的不参选，7日内未登录的玩家不参选。排名上升较多，或排名较高且仍在进步，以及上传本人真实照片的玩家，提升选中概率。")}>
           <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
             <circle cx="10" cy="10" r="8.4" />
             <path d="M7.6 8a2.5 2.5 0 1 1 3.4 2.33c-.7.28-1 .77-1 1.47v.3" strokeLinecap="round" />
@@ -110,7 +113,7 @@ export async function DailyStar() {
             href={`/user/${card.id}`}
             target="_blank"
             prefetch={false}
-            title={`进入 ${card.chineseName} 的地盘`}
+            title={t("进入{name}的地盘", { name: card.chineseName })}
           >
             {/* 144px 展示位走 big 360px 档（2x retina）；小图缺失回退原图（2026-11-10）
                 无头像：军衔制下按性别给军装默认头像（big 档），旧版称号仍 no.jpg（2026-11-11） */}
@@ -131,12 +134,25 @@ export async function DailyStar() {
           )}
         </span>
         <div className="star_right">
-          <p className="star_name">
+          {/* 名字行（2026-12-09 19:07 张老师定）：人名单行显示全 + 性别标记紧随其后；
+              放不下由 StarNameRow 逐 px 缩人名字号（下限 10px）。
+              下一行 = 发消息气泡按钮 + 军衔（徽章+名）同排——张老师：「对话气泡按钮和军衔放同一行」。
+              ⚠️ 不要试图把五件套塞进一行：右栏仅 93px（侧栏内容宽 210 − 头像 105 − 间距 12），
+              性别 13 + 气泡钮 22 + 军衔 47.6 = 82.6，人名只剩 10px——英文站实测人名溢出压在
+              图标上重叠成团（19:16 首版踩坑）。两行各 ~70px 才宽裕。 */}
+          <StarNameRow>
             <AvatarCell id={card.id} name={card.chineseName} englishName={card.englishName} sex={card.sex} gender="small" link />
-            {/* 发消息气泡按钮（八轮）：与用户卡片同逻辑——登录且非本人 */}
-            <SendMessageButton to={card.id} name={card.chineseName} authorId={session?.uid ?? 0} sex={card.sex} />
-          </p>
+            {/* zh 版：对话气泡按钮在名字行（人名+性别之后，原版位置）；en 版隐藏（CSS 双轨，
+                en 的气泡在下面 star_title 军衔右侧——2026-12-09 21:44 张老师定） */}
+            <span className="ucd_msg star_msg_name">
+              <SendMessageButton to={card.id} name={card.chineseName} authorId={session?.uid ?? 0} sex={card.sex} />
+            </span>
+          </StarNameRow>
+          {/* 军衔行：zh 版独占一行（无气泡）；en 版军衔在前、气泡居右（flex order 双轨） */}
           <p className="star_title">
+            <span className="star_msg_title">
+              <SendMessageButton to={card.id} name={card.chineseName} authorId={session?.uid ?? 0} sex={card.sex} />
+            </span>
             <TitleBadge title={card.militaryTitle} classic={card.classicTitle} link />
           </p>
           {/* 排名行（2026-11-26 改版）：无 sub50 者不显地区/全国排名，
@@ -144,10 +160,9 @@ export async function DailyStar() {
           {!isSub50 && growRank !== null && growDelta !== null ? (
             <div className="ranks">
               <span className="rank_line">
-                进步榜第 <em>{growRank}</em> 名
-              </span>
+                {t("进步榜第{n}名", { n: growRank })}</span>
               <span className="rank_line">
-                本月排名 <em className="star_delta_up"><DeltaArrow dir="up" />{growDelta}</em>
+                {t("本月排名")}<em className="star_delta_up"><DeltaArrow dir="up" />{growDelta}</em>
               </span>
             </div>
           ) : (
@@ -155,26 +170,23 @@ export async function DailyStar() {
             {card.area === AREA_OVERSEAS ? (
               card.areaPos !== null ? (
                 <span className="rank_line">
-                  海外第 <em>{card.areaPos}</em> 名
-                </span>
+                  <RankNum text={t("海外第{n}名", { n: card.areaPos })} n={card.areaPos} /></span>
               ) : (
-                <span className="rank_line ranks_overseas">海外玩家</span>
+                <span className="rank_line ranks_overseas">{t("海外玩家")}</span>
               )
             ) : (
               <>
                 {card.areaPos !== null ? (
                   <span className="rank_line">
-                    {areaDisplay(card.area)}第 <em>{card.areaPos}</em> 名
-                  </span>
+                    <RankNum text={t("{area}第{n}名", { area: t(areaDisplay(card.area)), n: card.areaPos })} n={card.areaPos} /></span>
                 ) : (
-                  <span className="rank_line star_null">未加入地区排行</span>
+                  <span className="rank_line star_null">{t("未加入地区排行")}</span>
                 )}
                 {card.rank !== null ? (
                   <span className="rank_line">
-                    全国第 <em>{card.rank}</em> 名
-                  </span>
+                    <RankNum text={t("全国第{n}名", { n: card.rank })} n={card.rank} /></span>
                 ) : (
-                  <span className="rank_line star_null">未加入全国排行</span>
+                  <span className="rank_line star_null">{t("未加入全国排行")}</span>
                 )}
               </>
             )}

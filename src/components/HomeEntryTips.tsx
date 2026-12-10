@@ -18,6 +18,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { PracticeCountText, usePracticeCount } from "./PracticeNavHint";
+import { useT } from "./LocaleProvider";
 
 /** 气泡壳：hover/focus-visible 才显（CSS .entry_bubble，朝下弹 + ::before 上指三角）；
  *  数据未到不渲染——父级 <Link> 由 CSS 加 position:relative 作锚（#play_row a / #play_entry） */
@@ -46,6 +47,7 @@ export function PracticeEntryTip() {
  *  数据未到时本组件渲染 null（无 DOM）——hover 监听不能挂在自己身上，
  *  改挂宿主 <a>（本组件在 <Link> 内，用 ref 取 .closest("a")）。 */
 export function UploadEntryTip() {
+  const t = useT();
   const [remaining, setRemaining] = useState<number | null>(null);
   const anchorRef = useRef<HTMLSpanElement>(null);
   const aliveRef = useRef(true);
@@ -84,7 +86,6 @@ export function UploadEntryTip() {
   }
   return (
     <EntryBubble>
-      你还可以上传 <b className="bt_num">{remaining}</b> 个录像
-    </EntryBubble>
+      {t("你还可以上传")}<b className="bt_num">{remaining}</b> {t("个录像")}</EntryBubble>
   );
 }

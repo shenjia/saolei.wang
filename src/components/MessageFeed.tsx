@@ -30,6 +30,7 @@ import { AvatarCell, TitleBadge } from "./Cells";
 import { SendMessageButton } from "./SendMessageButton";
 import { PageSlider, nextBatchSize, PageCache } from "./PageSlider";
 import { captureViewportAnchor, restoreViewportAnchor } from "./useNoJump";
+import { useT } from "./LocaleProvider";
 
 /** 正文渲染：链接段（《文章标题》跳文章页）与纯文本段交错（与下线的详情页同口径） */
 function MessageContent({ content }: { content: string }) {
@@ -61,6 +62,7 @@ export function MessageRow({
   /** 当前登录用户 id：发信浮窗草稿键 pm:{uid}:{to} 与气泡/表单共用一份 */
   authorId: number;
 }) {
+    const t = useT();
   // 已发送视角：isRead=对方是否已读（正文尾状态标），无未读行交互、无「回复」入口；
   // 不套 read 类——「已读整行变灰」是收件视角语义，发出的消息行保持常规色
   if (m.sent) {
@@ -68,12 +70,12 @@ export function MessageRow({
       <tr id={`msg_${m.id}`}>
         <td>
           <span className={`board_tag ${m.isSystem ? "msg_sys" : ""}`}>
-            {m.isSystem ? "系统" : "私信"}
+            {m.isSystem ? t("系统") : t("私信")}
           </span>
         </td>
         <td className="user">
           {m.isSystem ? (
-            <span className="avatar_link msg_sys">【系统广播】</span>
+            <span className="avatar_link msg_sys">{t("【系统广播】")}</span>
           ) : m.to ? (
             <>
               <AvatarCell id={m.to.id} name={m.to.chineseName} englishName={m.to.englishName} sex={m.to.sex} gender="small" link />
@@ -86,7 +88,7 @@ export function MessageRow({
         <td className={`msg_content ${m.isSystem ? "msg_sys" : ""}`}>
           <MessageContent content={m.content} />
           <span className={`msg_read_flag ${m.isRead ? "is_read" : ""}`}>
-            {m.isRead ? "已读" : "未读"}
+            {m.isRead ? t("已读") : t("未读")}
           </span>
         </td>
         <td className="time"><RelTime time={m.createTime} max={TIME_NEVER} /></td>
@@ -97,12 +99,12 @@ export function MessageRow({
     <tr id={`msg_${m.id}`} className={m.isRead ? "read" : "unread"}>
       <td>
         <span className={`board_tag ${m.isSystem ? "msg_sys" : ""}`}>
-          {m.isSystem ? "系统" : "私信"}
+          {m.isSystem ? t("系统") : t("私信")}
         </span>
       </td>
       <td className="user">
         {m.isSystem ? (
-          <span className="avatar_link msg_sys">【系统广播】</span>
+          <span className="avatar_link msg_sys">{t("【系统广播】")}</span>
         ) : m.from ? (
           <>
             <AvatarCell id={m.from.id} name={m.from.chineseName} englishName={m.from.englishName} sex={m.from.sex} gender="small" link />
@@ -118,12 +120,12 @@ export function MessageRow({
         onClick={m.isRead ? undefined : () => onRead(m.id)}
       >
         <MessageContent content={m.content} />
-        {!m.isRead && <span className="msg_new">新</span>}
+        {!m.isRead && <span className="msg_new">{t("新")}</span>}
         {/* 回复入口（2026-10-27 张老师要求）：只有手写私信才有——
             评论/回复通知（notice）不设按钮；已回复过的显示灰色非链接「已回复」 */}
         {!m.isSystem && m.from && !m.notice && (
           m.replied ? (
-            <span className="msg_reply_done">已回复</span>
+            <span className="msg_reply_done">{t("已回复")}</span>
           ) : (
             <SendMessageButton
               variant="text"
@@ -160,6 +162,7 @@ export function MessageFeed({
   /** 每页条数（MESSAGE_PAGESIZE，服务端传参避免双份常量） */
   pageSize: number;
 }) {
+    const t = useT();
   const sent = type === "sent";
   const [items, setItems] = useState(initial);
   const [curPage, setCurPage] = useState(page);
@@ -311,10 +314,10 @@ export function MessageFeed({
       <table ref={tableRef} cellPadding={0} cellSpacing={0} className="table full bbs_list">
         <thead>
           <tr>
-            <th className="cat">类型</th>
-            <th className="author">{sent ? "收件人" : "发件人"}</th>
-            <th className="topic">内容</th>
-            <th className="time">时间</th>
+            <th className="cat">{t("类型")}</th>
+            <th className="author">{sent ? t("收件人") : t("发件人")}</th>
+            <th className="topic">{t("内容")}</th>
+            <th className="time">{t("时间")}</th>
           </tr>
         </thead>
         <tbody>
@@ -323,7 +326,7 @@ export function MessageFeed({
           ))}
           {items.length === 0 && (
             <tr>
-              <td colSpan={4}>{sent ? "还没有发送过消息。" : "还没有消息。"}</td>
+              <td colSpan={4}>{sent ? t("还没有发送过消息。") : t("还没有消息。")}</td>
             </tr>
           )}
         </tbody>

@@ -9,19 +9,22 @@
 
 "use client";
 
+import { useT } from "./LocaleProvider";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { StnbBestVideo, StnbRankingRow } from "@/lib/queries";
-import { LEVEL_NAMES, type BvRankingBy, type VideoLevel } from "@/lib/config";
+import { LEVEL_NAMES, LEVEL_SHORT, type BvRankingBy, type VideoLevel } from "@/lib/config";
 import { timeOpposite, TIME_NEVER } from "@/lib/format";
 import { RankingName, TitleBadge } from "./Cells";
+import { RankCell } from "./RankingRows";
 import { SystemText } from "./SystemText";
 import { PageSlider, nextBatchSize, PageCache } from "./PageSlider";
 import { captureViewportAnchor, restoreViewportAnchor } from "./useNoJump";
 import { toast, toastLoadingDone } from "./Toast";
-import { BV_COL_WIDTHS } from "./BvRankingFeed";
+import { useLocale } from "./LocaleProvider";
+import { BV_COL_WIDTHS, BV_COL_WIDTHS_EN } from "./BvRankingFeed";
 
 export type StnbTitledRow = StnbRankingRow & { title: string; classic?: { name: string; color: string } | null };
 
@@ -100,7 +103,9 @@ export function StnbRankingFeed({
   nf?: boolean;
 }) {
   const router = useRouter();
+  const locale = useLocale();
   const nfQuery = nf ? "&nf=1" : "";
+  const t = useT();
   function rankingHref(sort: BvRankingBy) {
     const qs = new URLSearchParams({ view: "stnb" });
     if (sort !== "total") qs.set("by", sort);
@@ -308,9 +313,9 @@ export function StnbRankingFeed({
             <Link
               className="back"
               href={rankingHref(by)}
-              title="返回 STNB 排行第一页"
+              title={t("返回 STNB 排行第一页")}
             >
-              回到榜首
+              {t("回到榜首")}
             </Link>
           )}
         </div>
@@ -326,14 +331,14 @@ export function StnbRankingFeed({
         >
           {/* 列宽钉死（2026-10-26 张老师要求：NF 开关列宽零变化），与 BV 榜同款 colgroup */}
           <colgroup>
-            {BV_COL_WIDTHS.map((w, i) => (
+            {(locale === "en" ? BV_COL_WIDTHS_EN : BV_COL_WIDTHS).map((w, i) => (
               <col key={i} style={{ width: w }} />
             ))}
           </colgroup>
           <thead>
             <tr>
-              <th>排名</th>
-              <th className="name">姓名</th>
+              <th>{t("排名")}</th>
+              <th className="name">{t("姓名")}</th>
               <th>
                 <SystemText />
               </th>
@@ -342,9 +347,14 @@ export function StnbRankingFeed({
                   <Link
                     href={rankingHref(c)}
                     className={c === by ? "current" : ""}
-                    title={`按${c === "total" ? "总计" : LEVEL_NAMES[c]}STNB 排列`}
+                    title={
+                      locale === "en"
+                        ? `Sort by ${c === "total" ? "Total" : LEVEL_SHORT[c]} STNB`
+                        : `按${c === "total" ? "总计" : LEVEL_NAMES[c]}STNB 排列`
+                    }
                   >
-                    {c === "total" ? "总计" : LEVEL_NAMES[c]}
+                    {/* 表头级别名（2026-12-09 张老师定：统一用 Beg/Int/Exp）：英文站短名；title 整句不动 */}
+                    {locale === "en" ? LEVEL_SHORT[c === "total" ? "sum" : c] : c === "total" ? "总计" : LEVEL_NAMES[c]}
                   </Link>
                 </th>
               ))}
@@ -354,7 +364,7 @@ export function StnbRankingFeed({
             {rows.map((u) => (
               <tr key={u.id} id={`id_${u.id}`} className={u.id === hlUid ? "hl" : undefined}>
                 <td className="rank">
-                  第&nbsp;<em>{u.rank}</em>&nbsp;位
+                  <RankCell n={u.rank} />
                 </td>
                 <td className="name">
                   <RankingName id={u.id} name={u.chineseName} englishName={u.englishName} sex={u.sex} avatar={u.avatar} act={u.act} actTip={u.actTip} />
@@ -371,7 +381,7 @@ export function StnbRankingFeed({
             {rows.length === 0 && (
               <tr>
                 <td colSpan={7} style={{ textAlign: "center" }}>
-                  暂无数据
+                  {t("暂无数据")}
                 </td>
               </tr>
             )}

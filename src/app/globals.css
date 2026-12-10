@@ -2532,6 +2532,10 @@ del[data-tip]:hover::after {
   font-weight: bold;
   color: #e6db74;
 }
+/* RankNum 数字 em 不吃 legacy em{margin:0 5px}（2026-12-09 张老师：No.XXX 数字前不要空格） */
+body.en .ranks .rank_line em {
+  margin: 0;
+}
 .user_card .ucd_hr {
   border: 0;
   border-top: 1px solid #49483e;
@@ -2657,6 +2661,82 @@ del[data-tip]:hover::after {
   top: 50%;
   margin-top: -11px; /* 按钮高 22px 的半高上移，与两行排名中线对齐（禁 transform，理由见上） */
   line-height: 0;
+}
+/* en 版玩家卡片名字行（2026-12-09 张老师定）：军衔徽章在名称**前面**、
+   名称后紧跟对话气泡按钮（居右对齐）——整行 flex 不换行（Sergeant First Class
+   这类长名在 9px 缩字号下仍会撑破 74px 高的名字行，flex 收紧后 shrink 量测
+   以行宽为准逐 px 降字号）；
+   实现＝.ucd_name flex + .title 保持 inline（徽章在 DOM 前天然在前）+
+   .ucd_msg 从 .ranks 的绝对定位改为名字行内 flow 排布 margin-left:auto */
+/* en 版玩家卡片（2026-12-09 张老师定，两行制同每日一星）：
+   第一行 = 人名 + 性别（人名 shrink 逐 px 缩字号，TitleBadge 不在本行）；
+   第二行 = 军衔徽章+名称 + 对话气泡按钮（居右）。
+   单行塞五件套在 126px 行宽下 title 被压到 4px（实测），故拆两行。
+   ucd_right 高度 74px 放两行 + 排名两行放不下 → en 版放开高度，改为自然流。 */
+body.en .user_card .ucd_right {
+  height: auto;
+  justify-content: flex-start;
+}
+body.en .user_card .ucd_name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+body.en .user_card .ucd_name .avatar_link {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+body.en .user_card .ucd_name .gender {
+  flex-shrink: 0;
+}
+body.en .user_card .ucd_name .title {
+  display: none; /* TitleBadge 移出名字行（DOM 留在原处，en 隐藏） */
+}
+body.en .user_card .ucd_name .ucd_msg_name {
+  display: none; /* 名字行副本不用（en 用第二行的副本） */
+}
+/* 第二行：军衔 + 气泡（复用 .ucd_badge_row 容器，UserCard en 分支渲染） */
+body.en .user_card .ucd_badge_row {
+  display: flex;
+  align-items: center;
+  margin-top: 2px;
+}
+body.en .user_card .ucd_badge_row .title {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+body.en .user_card .ucd_badge_row .title em {
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body.en .user_card .ucd_badge_row .ucd_msg_name {
+  /* 压过 .user_card .ucd_msg 的 absolute 定位（否则按钮被钉到卡片视口右缘外） */
+  position: static;
+  display: inline-block;
+  margin-left: auto;
+  margin-top: 0;
+  line-height: 0;
+  flex-shrink: 0;
+}
+/* zh 版双副本全部隐掉（维持原结构原视觉） */
+body:not(.en) .user_card .ucd_name .ucd_msg_name {
+  display: none;
+}
+body:not(.en) .user_card .ucd_badge_row {
+  display: none;
+}
+/* en 版：.ranks 内的中文版原件气泡隐掉（2026-12-10 张老师报「英文版出现了两个对话气泡」）。
+   上面两条只藏了 zh 侧的新副本，没有对称地藏 en 侧的旧原件——en 版于是
+   「军衔行气泡 + 排名块气泡」两个并存（实测 t=119 与 t=168 上下各一个）。
+   en 版统一用第二行（.ucd_badge_row）的那一个。 */
+body.en .user_card .ranks .ucd_msg_ranks {
+  display: none;
 }
 /* 用户卡片「和TA比拼一下」对战按钮已于 2026-11-10 下线（张老师要求：
    VS 入口只保留玩家主页，侧栏卡片不再提供）——.ucd_vs 样式一并移除 */
@@ -5690,18 +5770,87 @@ body #page.ranking_old .ranking_box {
   font-size: 13px;
   line-height: 22px;
 }
+/* 名字行（2026-12-09 19:07 张老师定）：人名单行显示全 + 性别标记紧随其后。
+   右栏仅 93px（侧栏内容宽 210 − 头像 105 − 间距 12）；en「Qian Xu Cheng + 性别」71px 放得下，
+   更长的人名由 StarNameRow 逐 px 缩**人名**字号（下限 10px，经 --star-name-px 下发），
+   性别是 8px 固定图标一律不缩。改造前人名一长就折行（en 实测「Qian Xu / Cheng」两行，
+   性别图标掉到第二行末尾）。
+   ⚠️ 气泡按钮与军衔**不要**并入这一行：五件套塞 93px 时人名只剩 ~10px，实测人名溢出
+   压在图标上重叠成团（19:16 首版踩坑）。它们在下一行 .star_title。 */
 #daily_star .star_name {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
   font-size: 14px;
   line-height: 22px;
   margin: 0 0 2px; /* 十四轮：清 legacy p 默认上边距 8.4px——姓名与头像顶对齐的关键 */
 }
-#daily_star .star_name {
-  font-size: 14px;
-  line-height: 22px;
+/* 人名：单行、可收缩、字号可缩；hover 气泡 .pt_bubble 是 absolute 不占宽 */
+#daily_star .star_name .avatar_link {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--star-name-px, 14px); /* 2026-12-09 张老师定：默认同首页侧栏玩家名 14px，放不下才缩 */
 }
+/* 性别标记绝对定位（2026-12-09 21:41 张老师定，**仅 en 版**）：钉在行右缘，不占
+   文字流——人名量测/缩字号只看自身宽度；zh 版保持紧跟人名的原版式 */
+body.en #daily_star .star_name {
+  position: relative;
+  padding-right: 10px; /* 性别 8px 图标 + 2px 间隙 */
+}
+body.en #daily_star .star_name .gender {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  margin: -4px 0 0 0; /* 8px 图标半高上移 */
+}
+/* 气泡按钮 + 军衔同排（张老师：「对话气泡按钮和军衔放同一行」）。
+   改造前气泡钮在人名行、军衔独占一行 → 人名一长气泡钮就被挤掉行贴边。
+   两者自然宽 22 + 47.6 = 70 ≤ 93，无需缩放；align-items:center 让 17px 高的军衔
+   对 22px 高的气泡钮中线取齐。 */
 #daily_star .star_title {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
   line-height: 22px;
   margin-top: 2px;
+}
+#daily_star .star_title button.msg_btn {
+  flex: none;
+  margin-left: 0;
+}
+/* en 版每日一星（2026-12-09 张老师定）：军衔在前、对话气泡在军衔右侧居右 */
+body.en #daily_star .star_title button.msg_btn {
+  order: 2;
+  margin-left: auto;
+}
+body.en #daily_star .star_title .title {
+  order: 1;
+}
+/* 21:44 张老师：zh 版气泡在名字行（人名+性别之后，原版位置）——双轨分流：
+   zh 显示名字行副本、隐藏军衔行副本；en 相反 */
+body:not(.en) #daily_star .star_msg_name {
+  display: inline-block;
+  /* 原版式：气泡紧跟性别图标（HEAD 基线 button.msg_btn margin 0 0 0 2px inline 流），
+     不推右——21:44 张老师「气泡应在人名性别标记后面」 */
+  margin-left: 0;
+}
+body:not(.en) #daily_star .star_msg_title {
+  display: none;
+}
+body.en #daily_star .star_msg_name {
+  display: none;
+}
+#daily_star .star_title .title {
+  flex: none;
+  margin-left: 4px;
+  white-space: nowrap;
+}
+#daily_star .star_title .title em,
+#daily_star .star_title .title .rank-badge {
+  font-size: 14px;
 }
 #daily_star .ranks .rank_line {
   display: block;
@@ -5714,6 +5863,10 @@ body #page.ranking_old .ranking_box {
   color: #e6db74;
   font-weight: bold;
   font-style: normal;
+}
+/* 同上：No.X 数字前不要空格（legacy em 左右 5px margin 造成的视觉空隙） */
+body.en #daily_star .ranks .rank_line em {
+  margin: 0;
 }
 /* 非 sub50 当选者的进步行（2026-11-26 张老师定）：上升数字绿色+上箭头（进步排行同款） */
 #daily_star .ranks .rank_line em.star_delta_up {
@@ -5738,6 +5891,16 @@ body #page.ranking_old .ranking_box {
   color: #b1b1a4;
   overflow-wrap: anywhere;
   word-break: break-all;
+}
+/* en 版感言对话气泡居右对齐（2026-12-09 张老师定，截图反馈）；
+   zh 版保持左对齐不动 */
+/* en 版每日一星（2026-12-09 张老师 20:03 定）：不显示玩家感言（含编辑按钮）——
+   感言内容本身是中文（数据为中文原文），en 站直接整块隐藏 */
+body.en #daily_star .star_speech {
+  display: none !important;
+}
+body.en #daily_star h2 .star_write {
+  display: none;
 }
 /* 感言双渲染显隐（2026-11-13 张老师定）：移动版（star_speech_mob，在 star_right 内
    排名下方）≤880 单列带显示；桌面版（star_speech_desk，star_body 下方通栏，九轮口径）
@@ -6504,6 +6667,11 @@ body #page.ranking_old.main .ranking_nav {
 .ranking_table {
   font-size: 14px;
 }
+/* en 版排行页（2026-12-09 张老师定）：军衔列隐藏文字后名字列腾出空间，
+   人名 14→13px 尽量完整显示（英文名普遍比中文长） */
+body.en .ranking_table td.name .ranking_name a {
+  font-size: 13px;
+}
 .ranking_table th {
   font-size: 14px;
   color: #75715e;
@@ -6517,6 +6685,11 @@ body #page.ranking_old.main .ranking_nav {
 }
 .ranking_table td.miltitle .title em {
   font-size: 15px;
+}
+/* en 版排行页（2026-12-09 张老师定）：军衔列只显示徽章不显名（同首页 #video_hot 口径），
+   名字列随之有更多空间完整显示人名 */
+body.en .ranking_table td.miltitle .title em {
+  display: none;
 }
 
 /* 老式分页/查找表单字号对齐正文 */
@@ -7756,6 +7929,20 @@ body #page {
    改 block + 清底距，行高保持 39px。
    二轮（同日）：标题与筛选器改垂直居中对齐（居中后 39px 行高不再需要贴底线）。
    注意不能写成 #news .news_head h1——首页「新闻」黄 h1 同在 #news 下，会被误伤成灰。 */
+/* en 版用户页（2026-12-09 张老师定）：Records 指标筛选器（Time/3BV/s/STNB）不换行、
+   Feed 筛选器最后一项不被裁——en 标题与 tab 文字比 zh 短，但 tab 18px 水平内距累计大，
+   收紧内距 + 禁 tabs 换行（news_head 保持 wrap 兜底窄屏）。 */
+body.en #user_view .news_head .ranking_tabs.news_tabs {
+  flex-wrap: nowrap;
+}
+body.en #user_view .news_head .ranking_tabs.news_tabs a,
+body.en #user_view .news_head .ranking_tabs.news_tabs span {
+  padding: 9px 12px;
+}
+body.en #user_view .news_head .user_record_metric_tabs {
+  margin-left: auto;
+  white-space: nowrap;
+}
 #user_view #news .news_head h1 {
   display: block;
   margin: 0;
@@ -8475,7 +8662,7 @@ body #page.video_old .page_head {
    页面复用首页 #home two_columns 版式（主栏宽度与首页一致，右栏 288/盒 210），
    右栏两个板块：热门录像（作者+级别+成绩紧凑行）与统计。
    「热门录像」行比首页侧栏（.table td padding 8px 20px）更紧凑，
-   列间距收紧为 4px 8px，成绩列贴行尾右对齐；级别/成绩色沿用列表页级别色档。 */
+   列间距收紧为 4px 8px，成绩列居左对齐（2026-12-09 张老师定，原为贴行尾右对齐）；级别/成绩色沿用列表页级别色档。 */
 #video_hot .video_hot_table td {
   padding: 4px 8px 4px 0;
   white-space: nowrap;
@@ -8500,27 +8687,30 @@ body #page.video_old .page_head {
 #video_hot td.score.lv_exp {
   color: #ddddcf;
 }
-/* 成绩贴行尾，链接继承级别色（与 .video_table td.score a 同语义）。
-   2026-09-27 张老师要求：NF 小标浮动不占空间——链接做定位锚（inline-block），
-   NF 绝对定位悬浮在时间右侧外，各行时间严格右对齐、行宽不被 NF 撑出板块。
-   2026-10-22 二次返工（张老师拍板「固定预留」）：成绩列右 padding 固定 28px
-   作为 NF 专属空间（NF 占用 = margin 3px + 字宽 ~15px = 18px，余 10px 安全垫），
-   NF 悬挂其中、不再依赖「吸收链」。
+/* 成绩列（2026-12-09 19:08 张老师定：成绩数字**居左**对齐，中英两版一致）。
+   改造前：text-align right + padding-right 28px + 链接 margin-right -20px，是 2026-09-27→10-22
+   为「各行时间右缘严格对齐 + NF 悬挂在右侧 28px 预留区」做的两轮配合。左对齐后：
+     · text-align right → left：各行时间**起点**对齐（张老师要求）；
+     · 链接 margin-right -20px 删除：它是为把右缘伸回预留区做的视觉补偿，左对齐下无意义；
+     · padding-right 28 → 0：**不能保留**。实测（zh/en 对照）成绩列一带右 padding，auto 布局
+       下 td 盒子就伸出表格（210 放不下 作者+级别+成绩 6+44+20）：td 右缘 1089/1094 > 表格 1079。
+       置 0 后 td = 6 + 44 = 50，回到表格内。
+     · padding-left 6px：与级别列拉开一点（原靠右对齐天然有间隔，左对齐后要显式给）。
+   NF 小标仍 absolute 悬挂在时间右侧不占空间（09-27 口径不动），右侧 18px 落进板块 padding
+   ——这是**既有行为**：实测改造前「10.402」行的 NF 右缘就是 1088.7（内容缘 1080），
+   一直悬在板块 30px padding 内（外框右缘 1110）；改造后 NF 右缘 1087/1091.7，与之持平。
    ⚠️ 提权为 .video_hot_table td.score（1,3,1）：#video_hot .video_hot_table td
-   的 padding: 4px 8px 4px 0 是 (1,2,1)，低特异性写 padding-right 根本不生效
-   （上轮 10px 版即栽在这，时间数字右缘反而被 zoom 舍入顶出滚动条）。 */
+   的 padding 是 (1,2,1)，低特异性写 padding 不生效（10-22 判例）。 */
 #video_hot .video_hot_table td.score {
-  text-align: right;
+  text-align: left;
   font-weight: bold;
-  padding-right: 28px;
+  padding-left: 6px;
+  padding-right: 0;
 }
 #video_hot td.score a {
   color: inherit;
   position: relative;
   display: inline-block;
-  /* 时间数字右缘视觉补偿：伸进 28px 预留区 20px，右缘落在 td 右缘内 8px
-     （与原 8px padding 时代完全一致，非 NF 行/NF 行时间仍严格右对齐） */
-  margin-right: -20px;
 }
 /* 成绩数字随行 hover 按级别变色（与 .video_table 同语言；2026-10-15 改行触发） */
 #video_hot tbody tr:hover td.score.lv_beg a {
@@ -8537,8 +8727,9 @@ body #page.video_old .page_head {
   left: 100%;
   top: 50%;
   transform: translateY(-50%);
-  margin-left: 3px; /* NF 悬挂在「时间右侧 28px 固定预留区」内（td padding-right 28px；
-     margin 3px + 字宽 ~15px = 18px 占用 < 28px 预留，无论视口/zoom 舍入都不再外溢） */
+  margin-left: 3px; /* NF 悬浮在时间右侧、不占空间（09-27 口径不变）。2026-12-09 成绩列改居左后
+     这 18px（margin 3px + 字宽 ~15px）落进板块 padding：改造前右对齐时它同样悬在内容缘之外
+     （实测「10.402」行 NF 右缘 1088.7 / 内容缘 1080），两版持平，不是回归 */
   font-size: 11px;
   font-weight: normal;
   line-height: 1;
@@ -8550,6 +8741,16 @@ body #page.video_old .page_head {
 }
 #video_hot td.user .title em {
   font-size: 12px; /* 2026-11-05 内容整体缩号：徽章 14→12，随作者名 16→14 保持比例 */
+}
+/* en 版热门录像（2026-12-09 张老师定）：军衔只留徽章不显名（同首页 #video 口径）；
+   作者名缩号 14→13（右栏窄列，英文名长） */
+/* #video_hot 军衔名**固定隐藏**（2026-12-10 08:28 张老师定：热门录像恒不显示，
+   不走 FitNamesScope 宽度自适应） */
+body.en #video_hot td.user .title em {
+  display: none;
+}
+body.en #video_hot td.user .avatar_link {
+  font-size: 13px;
 }
 /* 统计盒：沿用雷界统计口径（标签不折行、数值右对齐黄字） */
 #video_stats .table td {
@@ -18769,6 +18970,22 @@ body #header .nav li a.has_nav_bubble {
 /* 10 名外追加的「我」行：虚线分隔，名次/成绩沿用排行列对齐 */
 .comp_rank_mine_outside { margin-top: 5px; padding-top: 5px; border-top: 1px dashed #49483e; }
 .comp_rank_name { color: #b1b1a4; font-size: 13px; text-decoration: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* en 版排行榜名字（2026-12-10 03:23 张老师定）：军衔名已隐藏（hideName），
+   名字需完整显示——放不下时缩字体（13→11px 两档），仍放不下才截断 */
+/* 宽度自适应军衔名（2026-12-10 03:35 张老师定，FitBadge）：行宽放得下显示军衔名、
+   放不下（挤得玩家名不全）才隐藏 em 只留徽章——排行榜 li 与录像表 td.name 通用。
+   玩家名优先完整，字体 13px 不再缩小（自然宽足够，12px 特例撤销） */
+body.en .comp_rank_name {
+  font-size: 13px;
+}
+/* 比赛详情排行榜军衔名固定隐藏（2026-12-10 08:44 张老师定：hideName 走 React 层，
+   此处双保险兜底）——中文站不受影响（body.en 限定） */
+body.en .comp_rank_row .title em {
+  display: none;
+}
+.fit_badge_tight .title em {
+  display: none; /* tight：军衔名整段隐藏，只留徽章（同 .vs_name_tight 口径） */
+}
 .comp_rank_name:hover { color: #a6e22e; }
 /* 军衔徽章小号（comp_rank_row 内压过全局 .title 尺寸，向 VideoHot 紧凑行看齐） */
 .comp_rank_row .title { font-size: 12px; line-height: 18px; }
@@ -21370,6 +21587,14 @@ html.op-fakefs #online_play .op_root .owb_fs,
   font-size: 12px;
   color: #75715e;
 }
+/* 英文站玩家行的括号中文名（2026-12-10 张老师定：英文名在前、中文名放括号，同个人主页
+   <h1>Zhang Shen Jia</h1><h2>(张砷镓)</h2> 口径）：灰字小一号、紧跟英文名同一行；不设
+   max-width——它和主名同在 .gsearch_main 里，由主名的省略号统一兜溢出 */
+.gs_cn {
+  margin-left: 6px;
+  font-size: 12px;
+  color: #75715e;
+}
 /* 行内作者名（录像行：#ID 级别 成绩 NF 后跟上传者） */
 .gsearch_author {
   flex: none;
@@ -21587,4 +21812,458 @@ body #header .nav li .gs_nav_host:hover > .nav_bubble {
   overflow: visible;
   text-overflow: clip;
   color: #b1b1a4;
+}
+
+/* ---------- 语言入口：footer 版权行左侧地球标记 + hover 语言菜单（2026-12-09 张老师需求） ----------
+   形态：地球标记在 #footer .footer-meta 的版权文字左侧，hover / 键盘聚焦时在标记**上方**弹出
+   菜单——全站「气泡一律朝上」规范（ui-conventions：footer 贴页底，下方没有空间）+ 下指三角。
+   菜单是可点击的真实链接（跨域名整页跳转），故不做纯提示气泡的 pointer-events:none；
+   标记与菜单之间 6px 间隙用 ::before 透明桥盖住，鼠标上移不会掉 hover。
+   配色沿用 .nav_bubble 同款：暗底 #1e1f1c / #49483e 边 / 3px 圆角 / 投影。
+   ⚠️ DOM 全是短语元素（span/button/a，宿主是 <p>）：块级表现全靠这里的 display，
+      不要改回 div/ul（会截断 <p>，菜单被吐到外层 flex 里）。
+   ≤960 移动版无 hover：地球入口整体隐藏，入口在 MobileNav 汉堡菜单底部。 */
+body #footer .footer-meta .lang_switch {
+  position: relative; /* 菜单的定位锚 */
+  display: inline-flex;
+  align-items: center;
+  margin-right: 8px; /* 与右侧版权文字的间隔 */
+  /* 对齐说明见下方 .lang_btn 的 top 位移（2026-12-10）。这里保持 baseline：
+     换成 middle 反而偏另一侧 +1.37px（middle 的「中线」按父元素 x-height 半高算，
+     与 14px 微软雅黑文字行盒的实际中线不是一回事，实测中英文站同）。 */
+  vertical-align: baseline;
+}
+body #footer .lang_btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 20px; /* 与 .footer-meta 行高 20px 一致，不撑高版权行 */
+  padding: 0 2px;
+  margin: 0;
+  /* 垂直居中（2026-12-10 张老师报：地球图标没有和文字垂直居中）。实测 baseline 对齐时
+     按钮盒（20px）与版权文字行盒（16px，14px 字号）底边贴齐，按钮中线比文字行盒中线
+     高 2.5px（中英文站同）。按钮是 inline-flex 且参与基线对齐，直接改 vertical-align 不精确
+     （middle → 反向偏 1.37px），故保持 baseline 并用相对位移下移。
+     位移量 4.4px 的由来：下移 2.5px 只是「对齐行盒中线」，此时图标圆心仍比大写字母的
+     视觉中线高 1.9px（canvas TextMetrics 实测：14px 微软雅黑 asc 13 / desc 3 / 大写高 10.19）。
+     人眼判断居中看的是大写字母那一格，降部（p / y）是伸出去的部分不计入——所以再补
+     1.9px，以大写字母中线为准。中英文站字体相同，偏移一致。
+     position 加在按钮上而非外层 .lang_switch——后者是弹出菜单的定位锚，挪它会带走菜单。
+     相对位移不改变行盒排布，版权行高不变（4.4 < 20 − 15 的余量，图标仍在按钮盒内）。 */
+  position: relative;
+  top: 4.4px;
+  border: 0;
+  border-radius: 3px;
+  background: none;
+  color: #636359; /* 同 .footer-meta 文字色 */
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  cursor: pointer;
+}
+body #footer .lang_btn:hover,
+body #footer .lang_switch:focus-within .lang_btn {
+  color: #a6e22e; /* 同 footer 链接 hover 绿 */
+}
+body #footer .lang_btn .lang_globe {
+  display: block;
+  flex: none;
+  width: 15px;
+  height: 15px;
+}
+body #footer .lang_btn .lang_label {
+  display: none; /* 只显地球标记，与旁边纯文字链接等高；名称见 aria-label/title */
+}
+body #footer .lang_menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 7px); /* 6px 间隙 + 1px 三角描边 */
+  display: block;
+  padding: 3px 0;
+  border: 1px solid #49483e;
+  border-radius: 3px;
+  background: #1e1f1c;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+  text-align: left;
+  z-index: 9999; /* 与 .nav_bubble 同层：压过吸顶 header(1100) 与普通内容层 */
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.08s, visibility 0.08s;
+}
+body #footer .lang_switch:hover .lang_menu,
+body #footer .lang_switch:focus-within .lang_menu {
+  opacity: 1;
+  visibility: visible;
+}
+/* hover 透明桥：盖住标记与菜单之间的 6px 间隙，鼠标垂直移动不掉 hover */
+body #footer .lang_switch::before {
+  content: "";
+  position: absolute;
+  left: -4px;
+  right: -4px;
+  bottom: 100%;
+  height: 9px; /* 间隙 6 + 三角 7 的重叠量，桥只盖间隙不盖菜单本体 */
+}
+/* 下指小三角——双层实心 + 描边（照抄 .nav_bubble 几何，方向镜像：气泡在标记上方、尖朝下）。
+   ::before 外层＝边框色三角（宽 12 / 高 7，top:calc(100% + 1px) 跨过菜单 1px 边框），
+   ::after 内层＝气泡底色三角（宽 10 / 高 7，top:100% 从 padding-box 底起，盖住菜单底边框在
+   三角宽度内那段）。两层都 border-top 着色＝尖端朝下（ui-conventions 几何铁律）。
+   left 对准地球标记中心：标记左内边距 2 + 图标半宽 7.5 ≈ 9.5px */
+body #footer .lang_menu::before,
+body #footer .lang_menu::after {
+  content: "";
+  position: absolute;
+  left: 9px;
+  transform: translateX(-50%);
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  pointer-events: none;
+}
+body #footer .lang_menu::before {
+  top: calc(100% + 1px);
+  border-top: 7px solid #49483e; /* 外层：边框色描边 */
+}
+body #footer .lang_menu::after {
+  top: 100%;
+  border-left-width: 5px;
+  border-right-width: 5px;
+  border-top: 7px solid #1e1f1c; /* 内层：气泡底色，填满三角 */
+}
+/* 语言选项：真实链接，30px 行高；<a> 默认 inline，这里显式 flex 成整行可点 */
+body #footer .lang_opt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  min-width: 112px;
+  box-sizing: border-box;
+  height: 30px;
+  padding: 0 12px;
+  color: #b1b1a4;
+  font-size: 14px;
+  line-height: 30px;
+}
+body #footer .lang_opt:hover {
+  color: #a6e22e;
+  background: #272822;
+}
+body #footer .lang_opt[aria-current="true"] {
+  color: #a6e22e; /* 当前语言：绿色 + 右侧对勾 */
+}
+body #footer .lang_cur {
+  color: #a6e22e;
+  font-size: 12px;
+}
+/* ≤960 移动端：无 hover，footer 地球入口整体隐藏（入口在 MobileNav 汉堡菜单底部） */
+@media (max-width: 960px) {
+  body #footer .footer-meta .lang_switch {
+    display: none;
+  }
+}
+/* 移动端汉堡菜单底部的语言分组：细顶线与正文项分隔；条目沿用 .mn_menu li a 的 36px 行高/配色 */
+@media (max-width: 960px) {
+  .mn_menu li.mn_lang_group {
+    height: auto; /* 含两条语言项，覆盖 .mn_menu li 的单行高 36px */
+    border-top: 1px solid #49483e;
+    margin-top: 4px;
+    padding-top: 4px;
+  }
+  .mn_menu li.mn_lang_group .mn_lang_opt {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 7px;
+    height: 36px;
+    padding: 0 14px 0 10px;
+    box-sizing: border-box;
+    color: #b1b1a4;
+    font-size: 14px;
+  }
+  .mn_menu li.mn_lang_group .mn_lang_opt:hover {
+    color: #a6e22e;
+  }
+  .mn_menu li.mn_lang_group .mn_lang_opt[aria-current="true"],
+  .mn_menu li.mn_lang_group .lang_cur {
+    color: #a6e22e;
+  }
+}
+/* ---------- VS 卡片名字行：军衔名显示不下就隐藏、只留徽章（2026-12-09 张老师定） ----------
+   现象：英文站 /vs 选人页三栏错位（右卡片折到下一行、页面横向溢出）。
+   根因：#vs_pick_hero > .box.vs_panel 没有定宽，卡片宽度由内容决定。中文站最宽处是雷达图
+   （内容 198）；英文站名字行「英文名 + 军衔徽章 + 军衔名」并排不可断，最小内容宽到 270，
+   把卡片撑宽 72px → 三栏放不下，flex-wrap 把右卡片折行。
+   （hover 气泡已用隔离实验排除。）
+   口径：军衔名显示不下就整段隐藏、只留徽章——全有或全无，不截成半截。
+   实现：① 右侧信息区封顶 114px（= 198 − 头像 74 − 间距 10），卡片自然宽度不再被名字行推高；
+        ② 「放不放得下」由 VsNameRow 客户端组件测量后加 .vs_name_tight（CSS 无法在宽度由
+           内容决定的盒子上判断是否放得下；容器查询会让卡片塌成 0——均已实测排除）。
+   ⚠️ 中文站自然宽度就是 114、名字行放得下，不会进 tight，形态与改造前一致。 */
+.vs_panel .ucd_right {
+  max-width: 114px;
+}
+.vs_panel .ucd_name {
+  margin: 0;
+  line-height: 1.5;
+}
+/* 名字过长时允许在任意位置断行（英文名无空格断点时不至于溢出） */
+.vs_panel .ucd_name .avatar_link {
+  overflow-wrap: anywhere;
+}
+/* tight：军衔名整段隐藏，只留徽章；徽章紧跟名字 */
+.vs_panel .ucd_name.vs_name_tight .title em {
+  display: none;
+}
+
+/* en 版 VS 卡片名字行（2026-12-10 02:31 张老师定）：性别标记绝对定位钉行右缘，
+   不占文字流——人名可用宽度变大；text-overflow 截断兜底不再触发
+   （"Zhang Shen Jia" 112px 仍被 114px max-width 挤出省略号，绝对定位后不再发生） */
+body.en .vs_panel .ucd_name {
+  position: relative;
+  padding-right: 12px; /* 性别 8px + 2px 间隙 */
+}
+body.en .vs_panel .ucd_name .gender {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  margin: -4px 0 0;
+}
+
+/* ---------- /titles 英文版：隐藏侧栏（人神界+偏好）后主栏全宽（2026-12-09 张老师定） ----------
+   保留 two_columns 类名以继承移动端单列化等既有规则，仅把主栏从 calc(100% - 290px) 放开。 */
+body #page.titles_full #home > li.main {
+  width: 100%;
+}
+
+/* ---------- 英文版首页录像区：军衔名宽度自适应（FitNamesScope 测量接管，2026-12-10 03:35 张老师定） ---------- */
+body.en #video th.c.stnb,
+body.en #video td.c.stnb {
+  display: none;
+}
+
+/* ---------- 英文版 header（2026-12-09 张老师定） ----------
+   只显示头像不显示玩家名（原有 body #header .nav li.user_menu .um_name 特异性更高，须同权重覆盖）。 */
+body.en #header .nav li.user_menu .um_name {
+  display: none;
+}
+
+/* ---------- 英文版 /titles 卡片（2026-12-09 张老师定；12-10 01:44 再放宽） ----------
+   军衔全名较长，卡片从 112px 放宽让名称完整显示。
+   140px 时「Sergeant First Class」(145.1px) 与「Private Second Class」(152.6px) 折行
+   （内容宽 140-6-6-1-1=126px）。最宽者 152.6px + 内边距 14px ≈ 167px，再留 ≥20px 余量
+   （dev 数据偏窄、按 dev 定阈值上线易翻车的教训）→ 175px。一行最多 4 卡：
+   175×4 + 间距 30 = 730px < 主栏内容宽 960px，行内不换行；中文版不受影响（112px）。 */
+body.en .titles_grid .title_card {
+  width: 175px;
+}
+/* ---------- 英文版 /video 搜索框（2026-12-09 张老师定；12-10 02:14 收窄） ----------
+   占位符「Name/Score/3BV/ID」完整显示即可，不必更长。
+   实测（dev，14px 微软雅黑/Arial）占位符自然宽 126.1px；原 200px 多出 74px，连外壳
+   （图标 14 + 间距 6 + 内边距 20 + 边框 2 = 42px）整框 242px 偏长。收到 145px——
+   留约 18px（~14%）给字体回退的宽度出入（按实测值卡死换台机器就被截）；
+   整框 187px。回显值最长「3BV 123」仅 54px，不构成约束。中文版不受影响（120px）。 */
+body.en .page_head .video_nav .video_search .goto_form input[type="text"] {
+  width: 145px;
+}
+
+/* ---------- 对决页卡片名字行（2026-12-09 19:04 张老师定，英文版） ----------
+   「调整人名字体，让性别标记和军衔图标保证能显示在人名后面；必要时可让这两个标记绝对定位
+   在名字后面，占用卡片的右 padding 空间，但要保证不超出容器。」
+   现象（实测 /vs/1/2051 en）：左卡「Zhang Shen Jia」人名 112px 占满 114px 的信息区，
+   性别图标与军衔徽章被挤到**下一行行首**（截图：♂ 与盾牌掉到名字下方、紧贴头像右侧）。
+   根因：名字行是行内排版，三段（人名/性别/军衔）谁放不下谁换行；信息区封顶 114px
+   （21837 行 .vs_panel .ucd_right，选人页三栏不折行而设）。
+   可借用空间：卡片外框 .box 左右各 30px padding——内容区右缘 474、外框右缘 505，
+   **右 padding 31px** 本就允许内容出血（雷达 SVG 出血到 486）。
+   口径：名字行改 flex 单行；行宽借右 padding 扩到 145px（114 + 31 = 外框内缘，绝不超出）；
+   人名可缩可断、性别与军衔标记 flex:none 不缩——**标记永远紧跟人名同一行**。
+   中文站人名短，行宽没变（仍 ≤114 自然放下），形态与改造前一致。
+   作用域 #vs_hero（对决页）——选人页 #vs_pick_hero 的三栏布局不动。 */
+#vs_hero .vs_panel .ucd_name {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  /* 借卡片右 padding：行向右扩 31px（外框 505 − 内容区右缘 474），恰好到外框内缘不越界 */
+  margin-right: -31px;
+}
+/* 人名：可收缩、单行放不下才在任意处断行；hover 气泡 .pt_bubble 是 absolute 不占宽 */
+#vs_hero .vs_panel .ucd_name .avatar_link {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+/* 性别标记 + 军衔：固定不收缩，始终与人名同行、紧随其后 */
+#vs_hero .vs_panel .ucd_name .gender,
+#vs_hero .vs_panel .ucd_name .title {
+  flex: none;
+  white-space: nowrap;
+}
+#vs_hero .vs_panel .ucd_name .gender {
+  margin: 0 2px 0 3px;
+}
+/* tight（军衔名隐藏、只留徽章）时徽章与性别之间留 2px；军衔名显示时自带字距 */
+#vs_hero .vs_panel .ucd_name .title {
+  margin-left: 2px;
+}
+/* ≤960 移动端：卡片改上下排版、文字居中，名字行不借 padding（宽度本就充裕） */
+@media (max-width: 960px) {
+  #vs_hero .vs_panel .ucd_name {
+    margin-right: 0;
+    justify-content: center;
+  }
+}
+
+/* ── 录像详情计数对齐（2026-12-09 张老师报「英文版 views/comments/downloads 三个数字
+   应对齐」）── 仅英文站（body.en）；中文站三个标签等宽（次浏览/条评论/次下载）本来
+   就成列，不套本规则、版式零变化。
+   根因：三个 .counters 是 .meta_area 右列里各自独立的盒子，text-align:right 让
+   「数字+标签」整体靠右——标签宽度不同（views/comments/downloads），数字就被推到
+   三个位置。纯 CSS 无法让三个兄弟容器共享内部列宽；改成让数字与标签**直接成为
+   .meta_area 的 grid 项**（.counters 用 display:contents 拆开），三行落在同一外层
+   grid 的同一列 → 天然等宽（数字列宽随最宽数字自适应，浏览量上千也不挤）。
+   ⚠️ 标签文本已包 .clabel（page.tsx）——中文站无规则命中它，行内渲染与裸文本一致。
+   ⚠️ 左列 minmax(0,1fr)：允许左列收缩，右两列永不被挤出容器（窄 meta 区 + 5 位
+   浏览量实测 overflow=false）。 */
+body.en #video_view .video_cell .meta_area {
+  grid-template-columns: minmax(0, 1fr) max-content max-content;
+  column-gap: 4px;
+}
+body.en #video_view .video_cell .meta_area > p {
+  grid-column: 1;
+  min-width: 0;
+}
+body.en #video_view .video_cell .meta_area .counters {
+  display: contents;
+}
+body.en #video_view .video_cell .meta_area .counters em {
+  grid-column: 2;
+  text-align: right;
+}
+body.en #video_view .video_cell .meta_area .counters .clabel {
+  grid-column: 3;
+  text-align: left;
+  white-space: nowrap;
+  line-height: 24px;
+}
+
+/* ── 练习页结算面板按钮排布（2026-12-09 张老师定）────────────────────────────────
+   非排行模式：
+     · 本局**没有**「复活」按钮（复活开关关着 / 胜局 / 首击即雷无死亡快照）
+         →「重玩本局」拉长独占一行；
+     · 本局**有**「复活」按钮 →「复活」与「重玩本局」同一行、各占半行。
+   判定按「复活按钮是否真实渲染」而非「开关是否打开」（张老师同日定：这局没有复活
+   按钮时重玩本局照样独占一行，不留半行空白）。状态类由 OnlinePlay.tsx
+   renderResultPanel 挂在宿主 .gresult 上：gr_has_revive / gr_no_dl（触屏无下载钮）。
+   背景：复活按钮原在 .gr_btns **之外**独占整行（带 width:100% + margin-bottom:4px）；
+   本次挪进 .gr_btns 才能与「重玩本局」同排，故须清掉它在 grid 内多余的 margin，
+   否则同排两钮高度不齐（实测桌面 70 vs 77px）。
+   ⚠️ 作用域只含练习页两处宿主（#online_play / #gr_modal），**不含 .vprfs_side**——
+     录像页全屏试玩「我的评级」卡复用同一套 .gr_btns/.grb，它没有复活/重玩本局。
+   ⚠️ 不动 .gr_btns 的 grid-template-columns / gap / container-type：键帽显隐靠
+     @container (min-width:170px)（容器宽 = 2 列 + 5px gap），跨列用的是 grid-column。 */
+/* grid 内按钮清掉 legacy 的 button margin-right:8px（`button, a.button{margin-right:8px}`，
+   2013 版给行内按钮留间距用的）：进了 grid 间距已由 gap 控制，这 8px 会让按钮比所在
+   格子窄一截——独占一行的「重玩本局」右缘比正上方「再来一局」短 8px（实测 1054.8 vs
+   1062.3），同行两钮也因此不等宽。复活按钮原在 grid 外时还带 margin-bottom:4px，
+   一并清掉（否则把自己撑高 7px）。 */
+#online_play .gresult .gr_btns .grb,
+#gr_modal .gresult .gr_btns .grb {
+  margin: 0;
+  min-width: 0;
+}
+/* 列间距补回原视觉间距：清掉 margin 前，同行两钮之间是 gap 5px + 右钮 margin 8px
+   ≈ 13px；清掉后只剩 5px，连既有的「查看回放 | 下载录像」行也跟着变挤——
+   那一行不在本次改动范围，观感必须保持。横向 13px、纵向沿用 5px。 */
+#online_play .gresult .gr_btns,
+#gr_modal .gresult .gr_btns {
+  gap: 5px 13px;
+}
+/* 无复活按钮：「重玩本局」跨两列拉长独占一行 */
+#online_play .gresult:not(.gr_has_revive) .gr_btns #grb_replay_same,
+#gr_modal .gresult:not(.gr_has_revive) .gr_btns #grb_replay_same {
+  grid-column: 1 / -1;
+}
+/* 触屏无「下载录像」：末行只剩「查看回放」→ 跨两列铺满，不留空格 */
+#online_play .gresult.gr_no_dl .gr_btns .tip_host,
+#gr_modal .gresult.gr_no_dl .gr_btns .tip_host {
+  grid-column: 1 / -1;
+}
+/* 有复活按钮那一行两钮必须等宽：基础规则 1fr 1fr 的 1fr 下限是 auto（min-content），
+   侧边窄面板（~185px）下「复活+空格键帽」比「重玩本局+R」宽，会把第一列撑开
+   （实测 90 vs 83px）。这里把列下限压到 0 → 两列恒等分；钮内文字不折行，
+   放不下时由既有的 @container 规则隐藏键帽、不会溢出。 */
+#online_play .gresult.gr_has_revive .gr_btns,
+#gr_modal .gresult.gr_has_revive .gr_btns {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+/* 按钮内文案不被挤成两行（英文 Retry/Replay 等短词同样适用） */
+#online_play .gresult .gr_btns .grb,
+#gr_modal .gresult .gr_btns .grb {
+  white-space: nowrap;
+}
+
+/* ── 用户主页大徽章旁的军衔名（2026-12-10 张老师定）──────────────────────────────
+   英文站显示**全称**（Marshal / Lieutenant General / Private First Class…），不再是缩写。
+   徽章区定宽 120px（.rank_label）、原 14px 粗体下全称放不下——实测各字号宽度：
+     Private Second Class  14px 142 | 13px 132 | 12px 122 | 11px 112
+     Lieutenant General    14px 127 | 12px 109
+     Private First Class   14px 122 | 12px 105
+   · 英文站默认 12px：22 个全称里 21 个可单行（最长余量 11px）；
+   · 三个单词的（Private First/Second/Third Class）再降到 11px：Private Second Class
+     留 8px 余量，防字体回退（用户机器无 Arial 时更宽）挤出折行。
+   中文站不受影响（选择器限定 body.en；中文名 2–3 字在 14px 本就宽裕，字号不动）。
+   竖向：名字行变矮后，下方排名块靠 .ranks 的 margin-top:auto 沉底，整体 160px 不变。 */
+body.en #user_view .info .rank_label .rank_name {
+  font-size: 12px;
+  white-space: nowrap;
+}
+body.en #user_view .info .rank_label .rank_name.rank_name_long {
+  font-size: 11px;
+}
+/* ── en 版玩家卡片顶部版式（2026-12-10 02:43 张老师定，三行制）────────────────────
+   ① 名字行 → 军衔行 → 排名行（No.N in China）：三行**等间距**；
+   ② 排名行文字底端与**头像底端对齐**；
+   ③ 对话气泡放在**排行后面**（排名行右端）——军衔行独占整行 126px，
+      全称（最长 Lieutenant General @11px = 94px）完整显示不截断。
+   背景：别线 12-09 的两行制把 .ucd_right 放成自然流（height:auto + flex-start），
+   实测右列 87px 比头像（74px）高 13px、军衔行底→排名行 18px 而名字→军衔只有 2px，
+   且气泡占军衔行 24px 把军衔截成「Lieutenant Ge…」。
+   实现：恢复 74px 定高（= 头像高），排名块 margin-top:auto 沉底 → 文字底与头像底对齐；
+   上两行自然相邻；多余间距清零后行与行之间都只剩同一个值（见下）。
+   ⚠️ 气泡用的是 DOM 里 .ranks 内的原件副本（.ucd_msg_ranks）——上方 12-09 那条
+   「body.en … .ucd_msg_ranks{display:none}」是修双气泡时加的，这里必须重新显示，
+   同时把名字行/军衔行两个副本都藏掉，保证全卡只有这一个气泡。 */
+body.en .user_card .ucd_right {
+  height: 74px; /* = 头像高（.ucd_avatar 72px + 边框） */
+  justify-content: flex-start;
+}
+/* 行间距统一：名字行不带上/下外边距 */
+body.en .user_card .ucd_name {
+  margin: 0;
+}
+/* 军衔行：上下各 2px。三行行盒 24 + 24 + 22 = 70px，74px 里只剩 4px → 两个间隔各 2px
+   （行盒自身还有内部留白，视觉间隔比这个数值大）。别线原来的 margin-top:2px +
+   margin-bottom:9.6px 会让下面的间隔远大于上面的（实测 2px vs 18px）。 */
+body.en .user_card .ucd_badge_row {
+  margin: 2px 0;
+}
+/* 排名块：沉底（文字底 = 头像底），去掉基础规则的 margin-top:8px。
+   ⚠️ 排名块本身做 flex 行容器——气泡（.ucd_msg_ranks）是 .rank_line 的**兄弟**而非子元素，
+   给 .rank_line 设 space-between 管不到它（实测气泡掉到下一行、块高撑到 42px）。 */
+body.en .user_card .ranks {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: auto;
+}
+/* 气泡：排行后面（排名行右端），回到文档流内、不再绝对定位 */
+body.en .user_card .ranks .ucd_msg_ranks {
+  position: static;
+  display: inline-block;
+  margin: 0;
+  flex: none;
+}
+/* 名字行 / 军衔行的两个气泡副本在 en 版都不用 */
+body.en .user_card .ucd_name .ucd_msg_name,
+body.en .user_card .ucd_badge_row .ucd_msg_name {
+  display: none;
 }

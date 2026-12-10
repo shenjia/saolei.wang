@@ -6,8 +6,10 @@
 import { useState } from "react";
 import { toast } from "./Toast";
 import { confirmDialog } from "./Confirm";
+import { useT } from "./LocaleProvider";
 
 export function StarSpeechDeleteButton() {
+  const t = useT();
   const [busy, setBusy] = useState(false);
 
   async function del() {
@@ -47,7 +49,6 @@ export function StarSpeechDeleteButton() {
       }}
       aria-disabled={busy}
     >
-      删除
-    </a>
+      {t("删除")}</a>
   );
 }

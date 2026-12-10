@@ -21,6 +21,7 @@ import { useRouter } from "next/navigation";
 import { postOp } from "@/components/admin/AdminAction";
 import { toast } from "@/components/Toast";
 import { VIDEO_STATUS } from "@/lib/config";
+import { useT } from "./LocaleProvider";
 
 /** 任意副本进入处理中 → 广播给全部副本一起禁用 */
 const BUSY_EVENT = "review-entry-busy";
@@ -88,6 +89,7 @@ export function ReviewEntry({
   /** 需核定（只能手审）数，服务端 getPoolCounts 初值 */
   need: number;
 }) {
+  const t = useT();
   const router = useRouter();
   const [counts, setCounts] = useState({ exempt, need });
   const [busy, setBusy] = useState(false);
@@ -164,18 +166,16 @@ export function ReviewEntry({
   return (
     <div id={mobile ? "review_entry_top" : "review_entry"}>
       <span className="n">
-        <b>{total}</b> 部录像待审核
-      </span>
+        <b>{total}</b> {t("部录像待审核")}</span>
       {counts.exempt > 0 && (
         <button type="button" className="go go--ok" disabled={busy} onClick={approveAll}>
           {busy && <span className="rv_spin" aria-hidden="true" />}
-          {busy ? "处理中" : "一键过"}
+          {busy ? t("处理中") : t("一键过")}
         </button>
       )}
       {counts.need > 0 && (
         <Link className="go go--need" href="/admin/review?status=10&pool=need">
-          需手审
-        </Link>
+          {t("需手审")}</Link>
       )}
     </div>
   );

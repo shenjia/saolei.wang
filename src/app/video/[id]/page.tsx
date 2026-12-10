@@ -13,6 +13,7 @@ import {
   INVALID_STNB_TIP,
   INVALID_TIME_TIP,
   LEVEL_NAMES,
+  LEVEL_SHORT,
   MIN_3BV_FOR_3BVS,
   TERM_3BVS_TIP,
   TERM_3BV_TIP,
@@ -39,6 +40,9 @@ import { ensureVideoBoard } from "@/lib/videometrics";
 import { gradeColor } from "@/lib/videoscore";
 import { VIDEO_STATUS } from "@/lib/config";
 import { findTourByCodeInWindow } from "@/lib/tournament";
+import { getI18n } from "@/lib/i18n/server";
+import { localizedText } from "@/lib/i18n/core";
+import { playerDisplayName } from "@/lib/i18n/core";
 
 export const dynamic = "force-dynamic";
 
@@ -61,16 +65,22 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   }
   const level = video.level as VideoLevel;
   const time = scoreTime(videoScores(video.board3bv, video.realTime, level).time);
+  // en 标题（2026-12-09 张老师）：级别用简称 Beg/Int/Exp，「xx的录像」→ "xx's video"
+  const { locale: vLocale } = await getI18n();
+  const vEn = vLocale === "en";
+  const levelName = vEn ? (LEVEL_SHORT[level] ?? video.level) : (LEVEL_NAMES[level] ?? video.level);
   const score = [
-    LEVEL_NAMES[level] ?? video.level,
+    levelName,
     time,
     video.noflag && "NF",
     `(3bv${video.board3bv})`,
   ]
     .filter(Boolean)
     .join(" ");
-  const name = video.author?.chineseName ?? "未知玩家";
-  return { title: `${score} ${name}的录像` };
+  // 作者名（2026-12-09 张老师「审核者的名字应是英文名」同口径）：英文站取英文名、为空回落中文名
+  // ——只在渲染层挑字段（playerDisplayName），查询层/缓存不分语言
+  const name = video.author ? playerDisplayName(vLocale, video.author) : "未知玩家";
+  return { title: vEn ? `${score} ${name}'s video` : `${score} ${name}的录像` };
 }
 
 export default async function VideoViewPage({
@@ -80,6 +90,7 @@ export default async function VideoViewPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
+    const { t, locale } = await getI18n();
   const { id } = await params;
   const videoId = parseInt(id, 10);
   if (!videoId) notFound();
@@ -119,7 +130,7 @@ export default async function VideoViewPage({
   const linkedComp = video.tournamentId
     ? await prisma.tournament.findUnique({
         where: { id: BigInt(video.tournamentId) },
-        select: { id: true, shortName: true },
+        select: { id: true, shortName: true, shortNameEn: true },
       })
     : null;
   const raceComp =
@@ -212,14 +223,18 @@ export default async function VideoViewPage({
   }
   // 气泡「个人最佳」文案（2026-11-08 张老师定）：带上当前录像级别，
   // 如「个人初级最佳纪录」；NF 紧跟级别，如「个人高级NF最佳纪录」。
-  const perfBestLabel = `个人${LEVEL_NAMES[level] ?? level}${video.noflag ? "NF" : ""}最佳纪录`;
+  // 纪录标签（2026-12-09 i18n）：英文站 "Personal Beginner best record"（NF 另有 NF 段）
+  const perfBestLabel =
+    locale === "en"
+      ? `Personal ${t(LEVEL_NAMES[level] ?? level)}${video.noflag ? " NF" : ""} best record`
+      : `个人${LEVEL_NAMES[level] ?? level}${video.noflag ? "NF" : ""}最佳纪录`;
   // 个人发挥盒内层（2026-11-09 张老师需求：与 radarInner 同模式抽成常量，侧栏原件 +
   // 主栏副本 .perf_main 两处渲染，≤880 主栏副本与录像评级雷达并排一行）
   const perfBody = perfRows.length > 0 ? (
     <>
       {/* 标题无问号（2026-11-05 张老师定：疑义不多） */}
       <h2 className="vr_h">
-        <span className="vr_h_left">个人发挥</span>
+        <span className="vr_h_left">{t("个人发挥")}</span>
       </h2>
       <div className="vr_line" />
       {perfRows.map((r) => {
@@ -234,12 +249,12 @@ export default async function VideoViewPage({
         const pb = !r.off && (r.ratio >= 1 || perfPct(r.ratio) === "100.0");
         return (
           <div className={`perf_row${r.off ? " off" : ""}`} key={r.key}>
-            <span className="perf_label">{r.key}</span>
+            <span className="perf_label">{t(r.key)}</span>
             <span className="perf_bar">
               <em style={{ width: `${width}%` }} />
             </span>
             <span className="perf_pct">
-              {pb ? <i className="pb_badge">PB</i> : r.off ? "无效" : `${perfPct(r.ratio)}%`}
+              {pb ? <i className="pb_badge">PB</i> : r.off ? t("无效") : `${perfPct(r.ratio)}%`}
             </span>
             <span className="perf_tip">
               {r.key} = {r.off ? <s className="perf_tip_cur">{r.cur}</s> : r.cur}
@@ -262,10 +277,9 @@ export default async function VideoViewPage({
           必须包进同一左组 span，否则问号会被推到行中） */}
       <h2 className="vr_h">
         <span className="vr_h_left">
-          录像评级
-          {/* 问号圆圈图标（2026-10-30，与首页每日一星同款 star_help）：hover 讲清
+          {t("录像评级")}{/* 问号圆圈图标（2026-10-30，与首页每日一星同款 star_help）：hover 讲清
               评级规则（NF/FL 分池 + 3BV 相关参数按相近 3BV 分桶比） */}
-          <span className="star_help" data-tip={ratingHelpTip}>
+          <span className="star_help" data-tip={t(ratingHelpTip)}>
             <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
               <circle cx="10" cy="10" r="8.4" />
               <path d="M7.6 8a2.5 2.5 0 1 1 3.4 2.33c-.7.28-1 .77-1 1.47v.3" strokeLinecap="round" />
@@ -307,31 +321,30 @@ export default async function VideoViewPage({
               文案在 config.ts TERM_*_TIP。data-tip 只挂术语文字（.term），不挂整个成绩
               span——无效成绩时 del 自带的「不承认」气泡不能被整 span 气泡连带触发重叠 */}
           <h1>
-            {LEVEL_NAMES[level] ?? video.level}
+            {locale === "en" ? (LEVEL_SHORT[level] ?? video.level) : (LEVEL_NAMES[level] ?? video.level)}
             {/* 运气盘（noRecord，2026-11-02 张老师定）：时间成绩同 3BV/s/STNB 划线不承认 */}
             {video.noRecord ? (
-              <del data-tip={INVALID_TIME_TIP} aria-label={INVALID_TIME_TIP}>
-                <em className={lvCls}>{scoreTime(scores.time)}</em>秒
-              </del>
+              <del data-tip={t(INVALID_TIME_TIP)} aria-label={t(INVALID_TIME_TIP)}>
+                <em className={lvCls}>{scoreTime(scores.time)}</em>{t("秒")}</del>
             ) : (
               <em className={lvCls}>{scoreTime(scores.time)}</em>
             )}
-            {video.noflag && <ins data-tip={TERM_NF_TIP}>NF</ins>}
+            {video.noflag && <ins data-tip={t(TERM_NF_TIP)}>NF</ins>}
           </h1>
           <h2>
             <span className="board_3bv">
-              <span className="term" data-tip={TERM_3BV_TIP}>3BV</span>
+              <span className="term" data-tip={t(TERM_3BV_TIP)}>3BV</span>
               <em>{video.board3bv}</em>
             </span>
             <span className="score_3bvs">
-              <span className="term" data-tip={TERM_3BVS_TIP}>3BV/s</span>
+              <span className="term" data-tip={t(TERM_3BVS_TIP)}>3BV/s</span>
               {scores["3bvs"] > 0 && !video.noRecord ? (
                 <em>{score3bvs(scores["3bvs"])}</em>
               ) : (
                 // 无效成绩：hover 弹自定义气泡说明原因（2026-10-13 张老师要求，
                 // 原生 title 有 1s 延迟且是系统灰样式，故走 data-tip）；
                 // 运气盘即使 3BV/s 值达标也整个划线（2026-11-02）
-                <del data-tip={INVALID_3BVS_TIP} aria-label={INVALID_3BVS_TIP}>
+                <del data-tip={t(INVALID_3BVS_TIP)} aria-label={t(INVALID_3BVS_TIP)}>
                   {score3bvs(Math.abs(scores["3bvs"]))}
                 </del>
               )}
@@ -342,11 +355,11 @@ export default async function VideoViewPage({
                 无指标行（rmv 旧盘等）不渲染整个 span，与右栏雷达盒「无基准不渲染」同思路 */}
             {video.stnb != null && video.stnb > 0 && (
               <span className="score_stnb">
-                <span className="term" data-tip={TERM_STNB_TIP}>STNB</span>
+                <span className="term" data-tip={t(TERM_STNB_TIP)}>STNB</span>
                 {video.board3bv >= MIN_3BV_FOR_3BVS[level] && !video.noRecord ? (
                   <em>{video.stnb.toFixed(1)}</em>
                 ) : (
-                  <del data-tip={INVALID_STNB_TIP} aria-label={INVALID_STNB_TIP}>
+                  <del data-tip={t(INVALID_STNB_TIP)} aria-label={t(INVALID_STNB_TIP)}>
                     {video.stnb.toFixed(1)}
                   </del>
                 )}
@@ -376,8 +389,7 @@ export default async function VideoViewPage({
                 <span className="create_time">
                   {/* 2026-11-07 张老师：与称号徽标隔开（CSS margin 实现——JSX 文本空格会被
                       inline 渲染折叠，实测 0 宽）；site logo 紧跟「上传于」后面、时间之前 */}
-                  上传于
-                  {video.fromSite && video.fromSite.logo && (
+                  {t("上传于")}{video.fromSite && video.fromSite.logo && (
                     <span className="site_icon" data-tip={`来自${video.fromSite.name}`}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={video.fromSite.logo} alt={video.fromSite.name} width={16} height={16} />
@@ -387,41 +399,46 @@ export default async function VideoViewPage({
                 </span>
               </p>
               <span className="counters">
-                <em>{clicksShown}</em>次浏览
-              </span>
+                {/* 标签包 .clabel（2026-12-09 张老师报「英文版 views/comments/downloads 三个数字
+                    应对齐」）：三个 .counters 是 meta_area grid 右列里各自独立的盒子，纯 CSS 无法
+                    让它们共享列宽；英文站由 CSS（body.en 作用域，见 globals.css「录像详情
+                    计数对齐」块）把本行拆成 grid 项——数字与标签各占一列、三行同属外层 grid
+                    的同列天然等宽。中文站无规则命中 .clabel，行内渲染与裸文本节点一致 */}
+                <em>{clicksShown}</em><span className="clabel">{t("次浏览")}</span></span>
               <p>
                 {video.reviewer && video.reviewTime && (
                   <>
                     <Link href={`/user/${video.reviewer.id}`} className="avatar_link reviewer" target="_blank" prefetch={false}>
-                      {video.reviewer.chineseName}
+                      {/* 审核者显示名（2026-12-09 张老师报「英文版中审核者的名字应是英文名」）：
+                          与同页作者行（AvatarCell 内 playerDisplayName）同口径——英文站优先
+                          英文名、为空回落中文名；中文站不变。气泡 PlayerTip 仍收双名 */}
+                      {playerDisplayName(locale, video.reviewer)}
                       <span className="pt_bubble">
                         <PlayerTip id={video.reviewer.id} name={video.reviewer.chineseName} englishName={video.reviewer.englishName} />
                       </span>
                     </Link>
                     <span className="review_time">
-                      审核于<em><RelTime time={video.reviewTime} /></em>
+                      {t("审核于")}<em><RelTime time={video.reviewTime} /></em>
                     </span>
                   </>
                 )}
                 {/* 2026-10-23 张老师需求：已通过（st20）文字后放 ✓（继承 st20 绿）；
                     待审核（st10）橙色显示（globals.css 提权覆盖 legacy 绿） */}
                 <span className={`status st${video.status}`}>
-                  {VIDEO_STATUS_NAMES[video.status] ?? video.status}
+                  {t(VIDEO_STATUS_NAMES[video.status] ?? video.status)}
                   {video.status === VIDEO_STATUS.REVIEWED && <em className="ok">✓</em>}
                 </span>
               </p>
               <span className="counters">
-                <em>{video.comments}</em>条评论
-              </span>
+                <em>{video.comments}</em><span className="clabel">{t("条评论")}</span></span>
               <p>
                 {/* 2026-10-29 张老师需求：软件名前加原色图标（列表页灰度、详情页原色） */}
                 <span className="software">
-                  软件
-                  <SoftwareIcon software={video.software} version={video.version} detail />
+                  {t("软件")}<SoftwareIcon software={video.software} version={video.version} detail />
                   <em>{video.software} {video.version}</em>
                 </span>
                 <span className="signature">
-                  签名<em>{video.signature}</em>
+                  {t("签名")}<em>{video.signature}</em>
                 </span>
                 {/* 比赛标识（2026-11-14 张老师需求）：evf race_identifier / rmv token
                     段提取落库，仅非空时展示——历史存量与站内生成的 evf 恒 NULL 不渲染。
@@ -432,13 +449,12 @@ export default async function VideoViewPage({
                     hover 气泡（朝上）说明「未识别到对应比赛」 */}
                 {(raceCompShown || video.race) && (
                   <span className="race_name">
-                    比赛
-                    {raceCompShown ? (
+                    {t("比赛")}{raceCompShown ? (
                       <Link href={`/tournaments/${raceCompShown.id}`} prefetch={false}>
-                        {raceCompShown.shortName}
+                        {localizedText(locale, raceCompShown.shortName, raceCompShown.shortNameEn)}
                       </Link>
                     ) : (
-                      <em className="race_unmatched" data-tip="未识别到对应比赛">
+                      <em className="race_unmatched" data-tip={t("未识别到对应比赛")}>
                         {video.race}
                       </em>
                     )}
@@ -446,8 +462,7 @@ export default async function VideoViewPage({
                 )}
               </p>
               <span className="counters">
-                <em>{video.downloads}</em>次下载
-              </span>
+                <em>{video.downloads}</em><span className="clabel">{t("次下载")}</span></span>
             </div>
             <hr />
             <VideoReplayButton />
@@ -457,8 +472,7 @@ export default async function VideoViewPage({
                 <path d="M4.9 8 9 12.1 13.1 8" />
                 <path d="M2.4 14.8h13.2" />
               </svg>
-              下载
-            </a>
+              {t("下载")}</a>
             {/* 本人可在下载按钮旁删除自己的待审/屏蔽录像；已通过录像不开放自助删除。
                 确认后连带清理评论/引用动态，跳回个人主页。 */}
             {(video.status === VIDEO_STATUS.NORMAL || video.status === VIDEO_STATUS.BANNED) &&

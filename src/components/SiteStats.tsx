@@ -18,6 +18,7 @@
 
 import Link from "next/link";
 import { getSiteStats } from "@/lib/queries";
+import { getI18n } from "@/lib/i18n/server";
 
 function StatRow({
   label,
@@ -42,29 +43,30 @@ function StatRow({
 }
 
 export async function SiteStats() {
+  const { t } = await getI18n();
   const s = await getSiteStats();
   return (
     <div id="site_stats" className="box">
-      <h2>数据统计</h2>
+      <h2>{t("数据统计")}</h2>
       <table cellPadding={0} cellSpacing={0} className="table full">
         <tbody>
-          <StatRow label="雷友总数" total={s.userTotal} today={s.userToday} />
-          <StatRow label="排行人数" total={s.rankedTotal} />
+          <StatRow label={t("雷友总数")} total={s.userTotal} today={s.userToday} />
+          <StatRow label={t("排行人数")} total={s.rankedTotal} />
           {/* 2026-10-22 张老师要求：新增「练习盘数」——practice_daily 汇总；
               2026-11-13 张老师定：改按「完成盘数」口径（wins 列，含游客完成局）——
               尝试盘数含踩雷可刷，完成才是有效盘数；行位移到「排行人数」之下 */}
-          <StatRow label="练习盘数" total={s.practiceTotal} today={s.practiceToday} />
-          <StatRow label="上传录像" total={s.videoTotal} today={s.videoToday} />
+          <StatRow label={t("练习盘数")} total={s.practiceTotal} today={s.practiceToday} />
+          <StatRow label={t("上传录像")} total={s.videoTotal} today={s.videoToday} />
           {/* 2026-10-22 张老师要求：新增「录像评论」（原「发布评论」的 comment 表数据归此处） */}
-          <StatRow label="录像评论" total={s.commentTotal} today={s.commentToday} />
-          <StatRow label="论坛主题" total={s.bbsTotal} today={s.bbsToday} />
+          <StatRow label={t("录像评论")} total={s.commentTotal} today={s.commentToday} />
+          <StatRow label={t("论坛主题")} total={s.bbsTotal} today={s.bbsToday} />
           {/* 论坛评论固定在最底行（2026-10-13 张老师要求；2026-10-22 换数据源 bbs_reply） */}
-          <StatRow label="论坛评论" total={s.bbsReplyTotal} today={s.bbsReplyToday} />
+          <StatRow label={t("论坛评论")} total={s.bbsReplyTotal} today={s.bbsReplyToday} />
           {/* 2026-11-02 张老师要求：底部新增「资金结余」行（赞助页同口径结余）；
               正数金色、负数红色；点击跳赞助页——target=_blank 必配 prefetch=false（铁律）。
               2026-11-02 二轮（张老师要求）：不显示小数——四舍五入取整到元，与整列整数对齐；
               赞助页 donateYuanPlain 口径不变 */}
-          <StatRow label="资金结余">
+          <StatRow label={t("资金结余")}>
             <Link href="/page/donate" target="_blank" prefetch={false}>
               <em className={s.donateBalanceCents >= 0 ? "balance_pos" : "balance_neg"}>
                 {`${s.donateBalanceCents < 0 ? "-" : ""}¥${Math.round(

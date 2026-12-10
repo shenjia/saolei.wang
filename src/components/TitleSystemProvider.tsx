@@ -12,6 +12,7 @@
 // dispatchEvent 通知全部订阅者（同页多处 TitleBadge 即时同步切换）。
 
 import { createContext, useContext, useSyncExternalStore } from "react";
+import { useLocale } from "./LocaleProvider";
 import type { TitleSystem } from "@/lib/title-system";
 
 const LS_KEY = "title_pref";
@@ -55,7 +56,10 @@ export function TitleSystemProvider({
 }) {
   // 本地覆盖优先（'c'/'m' 之外忽略）；无本地值时回落服务端值（登录用户库内偏好）
   const local = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
-  const system: TitleSystem = local === "c" || local === "m" ? local : value.system;
+  // 英文站强制军衔体系（2026-12-09 张老师定）：本地偏好/库内偏好一律不生效
+  const locale = useLocale();
+  const system: TitleSystem =
+    locale === "en" ? "m" : local === "c" || local === "m" ? local : value.system;
   return <Ctx.Provider value={{ ...value, system }}>{children}</Ctx.Provider>;
 }
 

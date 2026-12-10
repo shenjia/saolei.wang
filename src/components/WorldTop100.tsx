@@ -14,6 +14,7 @@ import { getWorldTop100, getWorldCountryStats, WORLD_RANKING_PAGE } from "@/lib/
 import { RankingNav } from "@/components/RankingNav";
 import { WorldRankingBody } from "@/components/WorldRankingBody";
 import { RankingRules } from "@/components/RankingRules";
+import { getI18n } from "@/lib/i18n/server";
 
 // 世界榜规则板块（2026-10-14 张老师要求；口径见 lib/worldtop.ts）。
 // 配色（2026-10-15 张老师定）：金只留小标题，正文数字 <i> 亮灰
@@ -37,9 +38,41 @@ const WORLD_RULES = [
   </>,
 ];
 
+// 世界榜规则板块（英文站，2026-12-10 张老师要求「排行规则板块也需翻译」）。
+// 与 BV/STNB 榜同一先例：规则含 <b>/<i>/<a> 富文本，按语言选整套 JSX，不走整句词典。
+// 配色同中文版：金只留小标题，正文数字 <i> 亮灰
+function worldRulesEn() {
+  return [
+    <>
+      <b>Data source</b>: the top <i>100</i> of the world time ranking on{" "}
+      <a href={WORLD_RANKING_PAGE} target="_blank" rel="noopener noreferrer">minesweepergame.com</a>.
+      This board is not based on results from this site.
+    </>,
+    <>
+      <b>Order</b>: the original site&apos;s ranks are kept (total world time, ascending) and are not
+      re-sorted here; players from China are highlighted.
+    </>,
+    <>
+      <b>Country ranking</b>: the map aggregates the full board (over <i>4000</i> players) by
+      nationality and counts how many players each country has on it. The overall ranking index only
+      counts each country&apos;s players within the world top <i>1000</i> &mdash; index = &Sigma;(total
+      players worldwide &minus; individual world rank). Countries are ranked by index, descending; the
+      map shading follows the index, and the index in each tooltip is shown in units of <i>10,000</i>.
+    </>,
+    <>
+      <b>Result columns</b>: the beginner / intermediate / expert world records and the dates they were
+      set. Records with a video are clickable and play in the on-site player.
+    </>,
+    <>
+      <b>Update frequency</b>: data is cached for <i>1</i> day and refreshed once a day.
+    </>,
+  ];
+}
+
 export async function WorldTop100() {
   // TOP100 表与全量国家聚合同源（minesweepergame.com 同一接口分页），各挂 1 天缓存
-  const [data, stats] = await Promise.all([getWorldTop100(), getWorldCountryStats()]);
+  const [data, stats, i18n] = await Promise.all([getWorldTop100(), getWorldCountryStats(), getI18n()]);
+  const en = i18n.locale === "en";
   return (
     // head/rules 跨 RSC 边界进客户端组件多孩子数组，无 key 会触发 dev key 警告，显式 key 豁免
     <WorldRankingBody
@@ -47,11 +80,17 @@ export async function WorldTop100() {
       stats={stats?.countries ?? null}
       head={
         <div key="head" className="page_head">
-          <h1 className="page_title">世界排行</h1>
+          <h1 className="page_title">{en ? "World Ranking" : "世界排行"}</h1>
           <RankingNav current="world" />
         </div>
       }
-      rules={<RankingRules key="rules" title="世界排行规则" items={WORLD_RULES} />}
+      rules={
+        <RankingRules
+          key="rules"
+          title={en ? "World Ranking Rules" : "世界排行规则"}
+          items={en ? worldRulesEn() : WORLD_RULES}
+        />
+      }
     />
   );
 }

@@ -52,6 +52,7 @@ import { TIME_NEVER, isRecent } from "@/lib/format";
 import { RelTime } from "@/components/RelTime";
 import { NewsFeed, type NewsFeedItem } from "@/components/NewsFeed";
 import { VideoFeed } from "@/components/VideoFeed";
+import { FitNamesScope } from "@/components/FitBadge";
 import { AvatarCell, TitleBadge } from "@/components/Cells";
 import { BbsLatestFeed } from "@/components/BbsLatest";
 import { DailyStar } from "@/components/DailyStar";
@@ -68,10 +69,12 @@ import { getSiteUpdates } from "@/lib/site-updates";
 import { getFeedSalts } from "@/lib/feedsalt";
 import { title as assessTitle, recordNewsExpTime } from "@/lib/assess";
 import { getThunderKingThreshold } from "@/lib/title-system";
+import { getI18n } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
+  const { t } = await getI18n();
   // 邮箱绑定提醒（2026-10-15）：登录且未绑定已验证邮箱 → 遮罩浮层（2026-10-16 改版）
   const session = await getSession();
   let showEmailNotice = false;
@@ -172,7 +175,7 @@ export default async function HomePage() {
           <svg viewBox="0 0 260 260" width="36" height="36" aria-hidden="true">
             <use href="#face-flat" />
           </svg>
-          <span>开始练习</span>
+          <span>{t("开始练习")}</span>
           {/* hover 气泡「X人正在练习」（2026-11-30 张老师要求；移动端触屏无 hover，
               气泡由 CSS @media (hover:hover) 兜底，触屏不显） */}
           <PracticeEntryTip />
@@ -197,7 +200,7 @@ export default async function HomePage() {
         <div id="news" className="box">
           <NewsFeed
             key={newsFeedKey}
-            title="新闻"
+            title={t("新闻")}
             homeOnly
             initial={feed}
             pageSize={HOME_NEWS_NUMBER}
@@ -207,16 +210,16 @@ export default async function HomePage() {
           />
         </div>
         <div id="video" className="box">
-          <VideoFeed
+          <FitNamesScope selector="#video td.name"><VideoFeed
             key={videoFeedKey}
-            title="录像"
+            title={t("录像")}
             titleClassName="gray"
             initial={videos}
             pageSize={HOME_VIDEO_NUMBER}
             initialHasMore={videos.length === HOME_VIDEO_NUMBER}
             initialTotal={videoTotal}
             viewerId={session?.uid ?? 0}
-          />
+          /></FitNamesScope>
         </div>
       </li>
       <li className="sidebar">
@@ -234,14 +237,14 @@ export default async function HomePage() {
               <svg viewBox="0 0 260 260" width="24" height="24" aria-hidden="true">
                 <use href="#face-flat" />
               </svg>
-              <span>开始练习</span>
+              <span>{t("开始练习")}</span>
               {/* hover 气泡「X人正在练习」（2026-11-30 张老师要求，下方弹出+小三角） */}
               <PracticeEntryTip />
             </Link>
             <Link id="upload_entry" href="/video/upload">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src="/images/upload-folder-icon.png" alt="" width={24} />
-              <span>传录像</span>
+              <span>{t("传录像")}</span>
               {/* hover 气泡「你还可以上传 X 个录像」（2026-11-30 张老师要求，下方弹出+小三角） */}
               <UploadEntryTip />
             </Link>
@@ -251,7 +254,7 @@ export default async function HomePage() {
             <svg viewBox="0 0 260 260" width="24" height="24" aria-hidden="true">
               <use href="#face-flat" />
             </svg>
-            <span>开始练习</span>
+            <span>{t("开始练习")}</span>
             {/* hover 气泡「X人正在练习」（2026-11-30 张老师要求；未登录同样出） */}
             <PracticeEntryTip />
           </Link>
@@ -279,7 +282,7 @@ export default async function HomePage() {
         <div id="newbie" className="box">
           {/* 板块名随观看者称号体系切换：军衔制「入伍新兵」/ 旧版「新人报到」（2026-10-18 张老师定） */}
           <h2>
-            <SystemText m="入伍新兵" c="新人报到" />
+            <SystemText m={t("入伍新兵")} c={t("新人报到")} />
           </h2>
           <table cellPadding={0} cellSpacing={0} className="table full">
             <tbody>

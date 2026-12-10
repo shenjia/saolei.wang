@@ -4,6 +4,7 @@ import { randomBytes } from "crypto";
 import { prisma } from "@/lib/db";
 import { hashPassword, revokeUserSessions } from "@/lib/auth";
 import { consumeResetToken, createResetToken, sendResetEmail } from "@/lib/password-reset";
+import { siteUrlFromRequest } from "@/lib/site-config";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest) {
     const created = await createResetToken(email);
     // 无论邮箱是否存在都返回成功，避免账号枚举
     if (created) {
-      const base = process.env.SITE_URL ?? req.nextUrl.origin;
+      const base = siteUrlFromRequest(req.nextUrl.origin);
       await sendResetEmail(email, `${base}/account/reset?token=${created.token}`).catch(() => {});
     }
     return NextResponse.json({ ok: true });

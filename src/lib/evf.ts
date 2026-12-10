@@ -547,6 +547,8 @@ export function evfToRawvf(buf: Uint8Array): string[] {
   // 事件轴末端被压到 14.23s，而头文件/库内成绩是 15.31s，回放先定格、秒表还在走，
   // 且开局前 20 个事件变负值后被回放引擎在 0 点一次性应用（光标开头乱跳的观感来源）。
   // 元扫雷录的 evf 仍是「0 点＝首个 lc」口径，照旧平移。
+  // 与 lib/evfwrite.ts 的 RANKED_SOFTWARE 同值同义（本站客户端软件名）；此处是解析热路径，
+  // 不为一个字面量引入对写入模块的依赖，改动时两处同步。
   const SITE_SOFTWARE = "Saolei.wang";
   let t0Ms = 0;
   /* 判等用前缀匹配（2026-10-29 起 Software 自报「Saolei.wang 0.4」带版本号）——

@@ -14,6 +14,7 @@
 // 点击定位功能已按张老师要求去除（滚动定位在 TOP100 表前不生效）。
 
 import { useState, type ReactNode } from "react";
+import { useT } from "./LocaleProvider";
 import { WorldTop100Table } from "./WorldTop100Table";
 import { WorldMap } from "./WorldMap";
 import { FlopPlayer } from "./FlopPlayer";
@@ -34,6 +35,7 @@ export function WorldRankingBody({
   rules?: ReactNode;
 }) {
   const [hover, setHover] = useState<string | null>(null);
+  const t = useT();
 
   return (
     <>
@@ -56,7 +58,7 @@ export function WorldRankingBody({
           />
         )}
         {rows.length === 0 && (
-          <p className="world_fail">暂时无法获取世界排行，请稍后再试。</p>
+          <p className="world_fail">{t("暂时无法获取世界排行，请稍后再试。")}</p>
         )}
       </div>
       {rules}

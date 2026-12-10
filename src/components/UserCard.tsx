@@ -27,13 +27,15 @@ import { DefaultAvatar } from "./DefaultAvatar";
 import { RadarChart } from "./RadarChart";
 import ClickTracker from "./ClickTracker";
 import { SendMessageButton } from "./SendMessageButton";
-import { areaDisplay, AREA_OVERSEAS, LEVELS, LEVEL_NAMES } from "@/lib/config";
-import { formatDate } from "@/lib/format";
+import { areaDisplay, AREA_OVERSEAS, LEVELS, LEVEL_NAMES, LEVEL_SHORT } from "@/lib/config";
+import { formatDate, formatDateEn } from "@/lib/format";
+import { getI18n } from "@/lib/i18n/server";
+import { RankNum } from "./RankNum";
 // 关注系统（2026-11-18）：头像 hover 关注按钮 + 初始态
 import { AvatarFollowBtn } from "./AvatarFollowBtn";
 import { isFollowing } from "@/lib/follow";
 
-export function UserCard({
+export async function UserCard({
   card,
   viewerId = 0,
   viewerFollowing = false,
@@ -44,6 +46,7 @@ export function UserCard({
   /** 观看者是否已关注该用户（2026-11-18：hover 关注按钮初始态；仅 viewerId>0 且非本人时有意义） */
   viewerFollowing?: boolean;
 }) {
+  const { t, locale } = await getI18n();
   const own = viewerId === card.id;
   return (
     <div className="user_card">
@@ -55,7 +58,7 @@ export function UserCard({
               href={`/user/${card.id}`}
               target="_blank"
               prefetch={false}
-              title={`进入 ${card.chineseName} 的地盘`}
+              title={t("进入{name}的地盘", { name: card.chineseName })}
             >
               {/* 无头像：军衔制下按性别给军装默认头像（72px 位走 mid 档），旧版称号仍 no.jpg（2026-11-11）；
                   有头像走 mid 档 WebP，缺档 onError 回退原图（2026-11-13 35193 破图教训） */}
@@ -81,7 +84,20 @@ export function UserCard({
               （军衔条件文案由 TitleBadge 的 data-tip 在 hover 时显示） */}
           <p className="ucd_name">
             <AvatarCell id={card.id} name={card.chineseName} englishName={card.englishName} sex={card.sex} gender="small" link />
-            <TitleBadge title={card.militaryTitle} classic={card.classicTitle} link />
+            <TitleBadge title={card.militaryTitle} classic={card.classicTitle} link fullName shrink />
+            {/* en 版：对话气泡按钮移到名字行右端（居右对齐，2026-12-09 张老师定）；
+                zh 版保持 .ranks 内绝对定位原视觉（CSS 双轨） */}
+            <span className="ucd_msg ucd_msg_name">
+              <SendMessageButton to={card.id} name={card.chineseName} authorId={viewerId} sex={card.sex} />
+            </span>
+          </p>
+          {/* en 版第二行：军衔徽章+名称 + 气泡居右（zh 隐藏，CSS 双轨）；zh 名字行
+              与 ranks 内原件不动 */}
+          <p className="ucd_badge_row">
+            <TitleBadge title={card.militaryTitle} classic={card.classicTitle} link fullName shrink />
+            <span className="ucd_msg ucd_msg_name">
+              <SendMessageButton to={card.id} name={card.chineseName} authorId={viewerId} sex={card.sex} />
+            </span>
           </p>
           {/* 地区 / 全国排名：与用户主页 #user_view .info .rank_label .ranks 完全同构
               （两行 rank_line、13px、文字 #888、名次数字 Monokai 黄加粗正体；
@@ -92,26 +108,30 @@ export function UserCard({
             {card.area === AREA_OVERSEAS ? (
               card.areaPos !== null ? (
                 <span className="rank_line">
-                  海外第 <em>{card.areaPos}</em> 名
+                  <RankNum text={t("海外第{n}名", { n: card.areaPos })} n={card.areaPos} />
                 </span>
               ) : (
-                <span className="rank_line ranks_overseas">海外玩家</span>
+                <span className="rank_line ranks_overseas">{t("海外玩家")}</span>
               )
             ) : (
               <>
-                {card.areaPos !== null ? (
-                  <span className="rank_line">
-                    {areaDisplay(card.area)}第 <em>{card.areaPos}</em> 名
-                  </span>
-                ) : (
-                  <span className="rank_line ucd_null">未加入地区排行</span>
-                )}
+                {/* en 版只显示全国排行（2026-12-10 张老师定「只显示 No.xxx in China 就行，
+                    不需要显示地区排行」）：省份行不渲染。zh 版两行原样。海外玩家走上面的
+                    分支（只有「海外第 N 名」一行，与语言无关）。 */}
+                {locale !== "en" &&
+                  (card.areaPos !== null ? (
+                    <span className="rank_line">
+                      <RankNum text={t("{area}第{n}名", { area: t(areaDisplay(card.area)), n: card.areaPos })} n={card.areaPos} />
+                    </span>
+                  ) : (
+                    <span className="rank_line ucd_null">{t("未加入地区排行")}</span>
+                  ))}
                 {card.rank !== null ? (
                   <span className="rank_line">
-                    全国第 <em>{card.rank}</em> 名
+                    <RankNum text={t("全国第{n}名", { n: card.rank })} n={card.rank} />
                   </span>
                 ) : (
-                  <span className="rank_line ucd_null">未加入全国排行</span>
+                  <span className="rank_line ucd_null">{t("未加入全国排行")}</span>
                 )}
               </>
             )}
@@ -119,7 +139,7 @@ export function UserCard({
                 与两行排名的中线垂直对齐（二轮调整：原「最近登录」行右端位置被否），
                 登录且非本人时渲染——不参与文字流、不挤占排名文字 */}
             {/* 十二轮（2026-10-25）：按钮常驻——未登录/看自己灰置 + hover 提示 */}
-            <span className="ucd_msg">
+            <span className="ucd_msg ucd_msg_ranks">
               <SendMessageButton to={card.id} name={card.chineseName} authorId={viewerId} sex={card.sex} />
             </span>
           </div>
@@ -138,12 +158,16 @@ export function UserCard({
             const bvsRec = card.scores[`${level}_3bvs`];
             return (
               <tr key={level} className={level}>
-                <th>{LEVEL_NAMES[level]}纪录</th>
+                {/* 纪录表头（2026-12-09 张老师定）：英文站 Beg/Int/Exp/Total；「秒」单位隐藏。
+                    2026-12-10 张老师报：卡片行名窄，「Beg Time」折成两行 → 去掉 Time
+                    只留级别短名（LEVEL_SHORT 的 all/sum 键本就是 Total）。 */}
+                <th>{locale === "en" ? LEVEL_SHORT[level] : `${LEVEL_NAMES[level]}纪录`}</th>
                 <td>
                   <ScoreTime
                     score={timeRec?.score ?? null}
                     videoId={timeRec?.videoId ?? null}
                     className={level}
+                    unit={locale !== "en"}
                   />
                 </td>
                 <td>
@@ -165,8 +189,12 @@ export function UserCard({
           日期用亮灰 #b1b1a4（em，与卡片中级数字/正文亮灰同源）；
           三轮：标签后不放冒号，空格分隔 */}
       <p className="ucd_login">
-        最近登录{" "}
-        {card.lastLoginTime > 0 ? <em>{formatDate(card.lastLoginTime, "Y年n月j日")}</em> : "?"}
+        {t("最近登录")}{" "}
+        {card.lastLoginTime > 0 ? (
+          <em>{locale === "en" ? formatDateEn(card.lastLoginTime, false) : formatDate(card.lastLoginTime, "Y年n月j日")}</em>
+        ) : (
+          "?"
+        )}
       </p>
     </div>
   );
@@ -188,6 +216,7 @@ export async function UserPanel({
   cardId?: string;
   hideRadar?: boolean;
 }) {
+  const { t } = await getI18n();
   const card = await getUserCard(userId);
   if (!card) return null;
   // 卡片展示计人气（十五轮 2026-10-25；2026-11-09 剥离到客户端）：渲染期计数
@@ -207,7 +236,7 @@ export async function UserPanel({
       </div>
       {card.hasVideos && !hideRadar && (
         <div className="radar box">
-          <h2>实力</h2>
+          <h2>{t("实力（雷达标题）")}</h2>
           <RadarChart data={radar} />
         </div>
       )}

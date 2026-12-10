@@ -13,6 +13,7 @@
 
 import { useState } from "react";
 import { toast } from "./Toast";
+import { useT } from "./LocaleProvider";
 
 export function AvatarFollowBtn({
   uid,
@@ -28,6 +29,7 @@ export function AvatarFollowBtn({
   /** 观看者当前是否已关注该用户（服务端查出） */
   following: boolean;
 }) {
+  const t = useT();
   const [isFol, setIsFol] = useState(following);
   const [busy, setBusy] = useState(false);
   const [hoverBtn, setHoverBtn] = useState(false);
@@ -73,7 +75,7 @@ export function AvatarFollowBtn({
         void act();
       }}
     >
-      {isFol ? (hoverBtn ? "取消关注" : "✓已关注") : sex ? "+关注他" : "+关注她"}
+      {isFol ? (hoverBtn ? t("取消关注") : t("✓已关注")) : sex ? t("+关注他") : t("+关注她")}
     </button>
   );
 }

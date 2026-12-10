@@ -4,14 +4,39 @@
 // - OAuth 临时票据：扫码回调后未绑定账号时，携带 openid 信息进入绑定/注册流程
 
 import { createHash, createHmac, timingSafeEqual } from "crypto";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { prisma } from "./db";
 import { ensureBansLifted } from "./ban";
+import { HOSTS, SESSION_COOKIE_PARENT_DOMAIN, hostBelongsTo, normalizeHost } from "./site-config";
 
 const SESSION_COOKIE = "saolei_session";
 const TICKET_COOKIE = "saolei_oauth_ticket";
 const SESSION_TTL = 7 * 24 * 3600; // 7 天
 const TICKET_TTL = 10 * 60; // 10 分钟，扫码后绑定/注册的窗口期
+
+// ---------- 会话 cookie 的作用域（按请求 Host 决定）----------
+// 两站是**独立登录**（张老师 2026-12-09 定）：
+// · 中文站（saolei.wang 及其子域）：父域 cookie Domain=.saolei.wang——排行对局 WS 直连
+//   rank-<region>.saolei.wang 等子域时浏览器才会携带凭据（authority 握手校验，2026-10-28）。
+// · 英文站（minesweepers.cn）与其他主机（localhost 等）：**host-only**（不写 Domain）。
+//   浏览器不会把 saolei.wang 的 cookie 发给 minesweepers.cn，两站登录态互不串；
+//   反过来若在英文站签 Domain=.saolei.wang，浏览器会按跨站 cookie 直接拒收 → 永远登录不上。
+// 判定依据是**真实主机名**而非语言：cookie 的 Domain 是浏览器安全边界，只认 Host。
+
+/** 会话 cookie 应使用的 Domain 属性；null＝host-only（不写 Domain） */
+export function sessionCookieDomainFor(host: string | null | undefined): string | null {
+  return hostBelongsTo(normalizeHost(host), HOSTS.zh) ? SESSION_COOKIE_PARENT_DOMAIN : null;
+}
+
+/** 当前请求下会话 cookie 的 Domain 属性（异步读请求头；RSC / Route Handler 可用） */
+export async function currentSessionCookieDomain(): Promise<string | null> {
+  return sessionCookieDomainFor((await headers()).get("host"));
+}
+
+/** 把 Domain 属性拼进一段手写的 Set-Cookie 属性串（domain 为 null 时不加） */
+function withCookieDomain(attrs: string, domain: string | null): string {
+  return domain ? `${attrs}; Domain=${domain}` : attrs;
+}
 
 function secret(): string {
   const s = process.env.AUTH_SECRET;
@@ -80,8 +105,9 @@ export async function setSession(user: SessionUser, ip = "", ua = ""): Promise<v
     path: "/",
     // 父域 cookie（2026-10-28 多地域排行）：跨地域 WS 直连 rank-hk.saolei.wang
     // 等子域时浏览器才会携带凭据（host-only cookie 不随子域 WS 发送），
-    // authority 握手的 session HMAC 校验才能通过。同一运营者子域，可接受
-    domain: ".saolei.wang",
+    // authority 握手的 session HMAC 校验才能通过。同一运营者子域，可接受。
+    // 英文站为独立登录（2026-12-09）：host-only，不写 Domain（见 sessionCookieDomainFor）
+    domain: sessionCookieDomainFor((await headers()).get("host")) ?? undefined,
     maxAge: SESSION_TTL,
     secure: process.env.NODE_ENV === "production",
   });
@@ -138,6 +164,11 @@ export async function reissueSessionParentDomain(): Promise<void> {
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (!token) return;
+  // 只在中文站补种父域 cookie（2026-12-09 独立登录）：本函数的目的是把存量 host-only 会话
+  // 迁移成 Domain=.saolei.wang（排行 WS 跨子域携带）。英文站本就该是 host-only——在那里
+  // 写父域 Domain 不仅无意义，浏览器还会按跨站 cookie 拒收，白搭一次 Set-Cookie。
+  const domain = sessionCookieDomainFor((await headers()).get("host"));
+  if (!domain) return;
   // 从 JWT payload 读 exp 定 maxAge，与原 token 生命周期精确一致（不滑期）
   let maxAge = 0;
   try {
@@ -151,7 +182,7 @@ export async function reissueSessionParentDomain(): Promise<void> {
     httpOnly: true,
     sameSite: "lax",
     path: "/",
-    domain: ".saolei.wang",
+    domain,
     maxAge,
     secure: process.env.NODE_ENV === "production",
   });
@@ -253,16 +284,18 @@ export async function getSession(): Promise<SessionUser | null> {
 }
 
 /** 退出登录要下发的 Set-Cookie 删除指令（logout route 手写 append 到响应头）。
- *  2026-10-28 起会话 cookie 带 Domain=.saolei.wang（父域 cookie，多地域排行 WS 跨子域
- *  携凭据），而浏览器删 cookie 要求 name+domain+path 全匹配——不带 Domain 的删除指令
+ *  2026-10-28 起中文站会话 cookie 带 Domain=.saolei.wang（父域 cookie，多地域排行 WS 跨
+ *  子域携凭据），而浏览器删 cookie 要求 name+domain+path 全匹配——不带 Domain 的删除指令
  *  只删 host-only 那枚，父域 cookie 原样保留（2026-10-30 张老师实测「退出登录退不出去」
  *  根因）。cookies().delete()/set() 的内部 Map 以 cookie 名为唯一键，一条响应里
  *  同名两条 Set-Cookie 只能留一条，无法双删——故改为返回两条序列化字符串由调用方手写。
  *  存量迁移期 host-only 与父域两枚同名 cookie 可能并存，两条指令全覆盖；
- *  Domain=saolei.wang（无点）按 RFC6265 与 .saolei.wang 等价，同一指令即删。 */
+ *  Domain=saolei.wang（无点）按 RFC6265 与 .saolei.wang 等价，同一指令即删。
+ *  英文站（独立登录，2026-12-09）只有 host-only 一枚：第二条父域删除指令会被浏览器按
+ *  「不属于本站」直接忽略，无害；故不按站分支，保持「双删」这一已验证口径不引入新出错面。 */
 export function clearSessionCookieDirectives(): string[] {
   const base = `${SESSION_COOKIE}=; Path=/; Max-Age=0; Expires=Thu, 01 Jan 1970 00:00:00 GMT`;
-  return [base, `${base}; Domain=.saolei.wang`];
+  return [base, withCookieDomain(base, SESSION_COOKIE_PARENT_DOMAIN)];
 }
 
 // ---------- 会话滑期（2026-11-24 张老师定，排行/比赛对局保活） ----------
@@ -288,8 +321,10 @@ export async function sessionSecondsLeft(): Promise<number> {
 }
 
 /**
- * 若 session 剩余不足 1 天，重签 7 天新 token 并 append 到响应（两条：host-only + 父域）。
- * 剩余充足时零副作用（不发 Set-Cookie、不查库），故可挂在高频接口上。
+ * 若 session 剩余不足 1 天，重签 7 天新 token 并 append 到响应。
+ * 中文站发两条（host-only + 父域 Domain=.saolei.wang，口径同 setSession 的父域 cookie）；
+ * 英文站为独立登录（2026-12-09）只发 host-only 一条——发父域那条浏览器也会按跨站拒收。
+ * 剩余充足时零副作用（不发 Set-Cookie），故可挂在高频接口上。
  * 返回是否实际续期（供调用方日志/测试用）。
  */
 export async function renewSessionIfLow(
@@ -300,7 +335,9 @@ export async function renewSessionIfLow(
   const fresh = sign(session, SESSION_TTL);
   const attrs = `Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_TTL}${process.env.NODE_ENV === "production" ? "; Secure" : ""}`;
   res.headers.append("set-cookie", `${SESSION_COOKIE}=${fresh}; ${attrs}`);
-  res.headers.append("set-cookie", `${SESSION_COOKIE}=${fresh}; ${attrs}; Domain=.saolei.wang`);
+  if (sessionCookieDomainFor((await headers()).get("host"))) {
+    res.headers.append("set-cookie", `${SESSION_COOKIE}=${fresh}; ${attrs}; Domain=${SESSION_COOKIE_PARENT_DOMAIN}`);
+  }
   return true;
 }
 

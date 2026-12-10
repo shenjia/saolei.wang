@@ -35,6 +35,7 @@
 
 import Link from "next/link";
 import { useCallback, useSyncExternalStore } from "react";
+import { useT } from "./LocaleProvider";
 
 const POLL_MS = 10_000;
 
@@ -153,9 +154,11 @@ export function usePracticeLive(enabled = true, active?: () => boolean): boolean
 /** 「X人正在练习」气泡文案的分色片段（导航「练习」与首页「开始练习」共用）：
  *  数字亮灰 .bt_num，其余文字继承气泡默认深灰。 */
 export function PracticeCountText({ count }: { count: number }) {
+  const t = useT();
   return (
     <>
-      <b className="bt_num">{count}</b> 人正在练习
+      <b className="bt_num">{count}</b>
+      {t(" 人正在练习")}
     </>
   );
 }
@@ -163,13 +166,14 @@ export function PracticeCountText({ count }: { count: number }) {
 /** 桌面导航「练习」入口（layout.tsx 是 RSC，轮询封装进本 client 组件）。
  *  只在登录态挂载——游客导航渲染普通 <Link>，零客户端 JS。 */
 export function PracticeNavLink() {
+  const t = useT();
   const count = usePracticeCount();
   const live = count !== null && count > 0;
   /* has_nav_bubble：有人练习时才给 <a> 加定位锚（CSS ① 块）——与气泡同闸，无气泡不需锚 */
   const cls = live ? "nav_practice_live has_nav_bubble" : undefined;
   return (
     <Link prefetch={false} href="/online" className={cls}>
-      练习
+      {t("练习")}
       {live && (
         <span className="nav_bubble" aria-hidden="true">
           <PracticeCountText count={count} />

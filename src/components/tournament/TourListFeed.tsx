@@ -11,6 +11,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useT } from "../LocaleProvider";
 import { useRouter } from "next/navigation";
 import { PageSlider, nextBatchSize } from "@/components/PageSlider";
 import { TourBlock } from "./TourBlock";
@@ -42,6 +43,7 @@ export function TourListFeed({
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [pending, startTransition] = useTransition();
+  const t = useT();
 
   const hasMore = rows.length < total;
 
@@ -73,7 +75,7 @@ export function TourListFeed({
   if (total === 0) {
     return (
       <div className="box comp_item">
-        <div className="comp_chart_empty">暂时没有比赛，敬请期待</div>
+        <div className="comp_chart_empty">{t("暂时没有比赛，敬请期待")}</div>
       </div>
     );
   }

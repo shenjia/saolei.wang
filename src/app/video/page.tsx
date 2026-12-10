@@ -29,6 +29,8 @@ import {
   type VideoListDir,
 } from "@/lib/config";
 import { VideoListSection } from "@/components/VideoListSection";
+import { getLocale } from "@/lib/i18n/server";
+import { playerDisplayName } from "@/lib/i18n/core";
 
 export const dynamic = "force-dynamic";
 
@@ -62,6 +64,8 @@ export default async function VideoListPage({
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
   const sp = await searchParams;
+  // 当前语言：玩家筛选回显名随语言（英文名/中文名），见下方 authorName 查询
+  const locale = await getLocale();
   const level = parseLevel(sp.level);
   const order: VideoListOrder = parseVideoListOrder(sp.order);
   // 排序方向（2026-10-23 升降序切换）：非法/缺省回退该列默认方向；
@@ -78,11 +82,14 @@ export default async function VideoListPage({
 
   const [{ videos, total, pageSize }, authorName] = await Promise.all([
     getVideoList({ level, order, dir, author, time, bv, nf, page: 1 }),
-    // 玩家筛选回显姓名（搜索框显示当前筛选 + 定向视图标题用）
+    // 玩家筛选回显姓名（搜索框显示当前筛选 + 定向视图标题用）。
+    // 显示名随语言（2026-12-10 张老师报「搜索结果列表需要补充翻译」）：en 优先英文名、
+    // 空回落中文（playerDisplayName，与站内玩家名口径一致）——否则英文站搜索框回显与
+    // 「XXX的XX录像（3BV=xx）」标题都还是中文名。
     author
       ? prisma.user
-          .findUnique({ where: { id: BigInt(author) }, select: { chineseName: true } })
-          .then((u) => u?.chineseName)
+          .findUnique({ where: { id: BigInt(author) }, select: { chineseName: true, englishName: true } })
+          .then((u) => (u ? playerDisplayName(locale, u) : undefined))
       : Promise.resolve(undefined),
   ]);
 

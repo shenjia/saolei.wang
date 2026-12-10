@@ -28,6 +28,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { toast, toastLoading } from "./Toast";
+import { useT, useLocale } from "./LocaleProvider";
 import { NfToggle } from "./NfToggle";
 
 export type RankingView = "all" | "bv" | "stnb" | "grow" | "active" | "area" | "world";
@@ -41,6 +42,17 @@ const TABS: { key: RankingView; label: string; href: string }[] = [
   { key: "area", label: "地区", href: "/ranking?view=area" },
   { key: "world", label: "世界", href: "/ranking?view=world" },
 ];
+
+/** en 紧凑 tab 名（2026-12-09 张老师定）：雷界→CN、进步→Rising、活跃→Active、世界→World */
+const TAB_LABELS_EN: Record<RankingView, string> = {
+  all: "CN",
+  bv: "BV",
+  stnb: "STNB",
+  grow: "Rising",
+  active: "Active",
+  area: "Region",
+  world: "World",
+};
 
 interface SuggestUser {
   id: number;
@@ -76,6 +88,12 @@ export function RankingNav({
   nf?: boolean;
 }) {
   const router = useRouter();
+  // en 筛选器/搜索框文案（2026-12-09 张老师定：CN/Rising/Active/World，隐藏地区）
+  // ⚠️ useT() 直接返回翻译函数（TFunction），不是 { t } 对象——原先的解构写法在 t 未被
+  // 调用时不会报错，一旦调用即 TS2339（2026-12-09 接入下拉文案时抓到）
+  const t = useT();
+  const locale = useLocale();
+  const en = locale === "en";
   const [q, setQ] = useState("");
   const [users, setUsers] = useState<SuggestUser[] | null>(null);
   const [active, setActive] = useState(0); // 键盘上下键游标
@@ -132,7 +150,10 @@ export function RankingNav({
             : u.rank !== undefined;
   }
 
-  /** 下拉次级文字（各榜统一只显示名次，未在榜显示提示并置灰） */
+  /** 下拉次级文字（各榜统一只显示名次，未在榜显示提示并置灰）。
+   *  名次文案随语言（2026-12-09 张老师报「排行也应该换成 No.xx」）：中文「第 8 位」
+   *  （千分位沿用 zh-CN），英文「No.8」——沿用词典既有键 `第{n}位`（→ No.{n}），
+   *  与站内其它名次文案同源；en 不加千分位（No.3168 比 No.3,168 干净）。 */
   function suggestMeta(u: SuggestUser): { text: string; inBoard: boolean } {
     if (inBoard(u)) {
       const rank = bvMode
@@ -144,22 +165,36 @@ export function RankingNav({
             : activeMode
               ? u.actRank!
               : u.rank!;
-      return { text: `第 ${rank.toLocaleString("zh-CN")} 位`, inBoard: true };
+      return {
+        text: en ? t("第{n}位", { n: rank.toLocaleString("en-US").replace(/,/g, "") }) : `第 ${rank.toLocaleString("zh-CN")} 位`,
+        inBoard: true,
+      };
     }
     return {
       text: bvMode
-        ? "未加入 BV 排行"
+        ? t("未加入 BV 排行")
         : stnbMode
-          ? "未加入 STNB 排行"
+          ? t("未加入 STNB 排行")
           : growMode
-            ? "未加入进步排行"
+            ? t("未加入进步排行")
             : activeMode
-              ? "未加入活跃排行"
+              ? t("未加入活跃排行")
               : areaMode
-                ? "未加入地区排行"
-                : "未加入排行",
+                ? t("未加入地区排行")
+                : t("未加入排行"),
       inBoard: false,
     };
+  }
+
+  /** 候选显示名（2026-12-09 张老师报「英文版搜索玩家时应该显示英文名」）：
+   *  与站内 playerDisplayName 同口径——英文站优先英文名、为空回落中文名；中文站中文名。
+   *  下拉项、选中后回填输入框、pickedRef 抑制键三处必须用**同一个**名字，
+   *  否则回填的中文名与用户输入对不上会触发新一轮推荐、下拉重新弹出。 */
+  function suggestName(u: SuggestUser): string {
+    const cn = u.chineseName.trim();
+    if (!en) return cn;
+    const enName = u.englishName?.trim() ?? "";
+    return enName || cn;
   }
 
   // 登录态：聚焦/清空输入时下拉推荐自己；回车选中即定位（走既有 pick 流程）
@@ -209,7 +244,7 @@ export function RankingNav({
   const kw = q.trim();
   const numeric = /^\d+$/.test(kw);
   // 无匹配空态提示（2026-09-24 张老师要求）：ID 精确不中 / 姓名无匹配
-  const emptyMsg = numeric ? `没有找到ID为${kw}的玩家` : "没有找到符合条件的玩家";
+  const emptyMsg = numeric ? t("没有找到ID为{kw}的玩家", { kw }) : t("没有找到符合条件的玩家");
 
   // 地区内页定位（2026-10-14）：本页无 RankingFeed 监听 ranking:locate，
   // 直接轻量探测（未在榜弹气泡）后整页导航 whereami（302 回 /area 带 page+hl）
@@ -221,7 +256,7 @@ export function RankingNav({
       if (res.ok && (res.headers.get("content-type") ?? "").includes("json")) {
         const { page } = (await res.json()) as { page: number };
         if (page <= 0) {
-          toast("该玩家未加入该地区排行（暂无成绩）");
+          toast(t("该玩家未加入该地区排行（暂无成绩）"));
           return;
         }
       }
@@ -351,16 +386,16 @@ export function RankingNav({
         if (page <= 0) {
           toast(
             bvMode
-              ? "该玩家暂无已通过审核的录像，未加入 BV 排行"
+              ? t("该玩家暂无已通过审核的录像，未加入 BV 排行")
               : stnbMode
-                ? "该玩家暂无有效 STNB 成绩，未加入 STNB 排行"
+                ? t("该玩家暂无有效 STNB 成绩，未加入 STNB 排行")
                 : growMode
-                  ? "该玩家近 30 天名次无提升，未加入进步排行"
+                  ? t("该玩家近 30 天名次无提升，未加入进步排行")
                   : activeMode
-                    ? "该玩家近 7 天无活跃记录，未加入活跃排行"
+                    ? t("该玩家近 7 天无活跃记录，未加入活跃排行")
                     : areaMode
-                      ? "该玩家未加入该地区排行（暂无成绩）"
-                      : "该玩家未加入排行榜（暂无成绩）"
+                      ? t("该玩家未加入该地区排行（暂无成绩）")
+                      : t("该玩家未加入排行榜（暂无成绩）")
           );
           return;
         }
@@ -392,9 +427,11 @@ export function RankingNav({
       e.preventDefault();
       const pick = users[active];
       if (pick) {
-        pickedRef.current = pick.chineseName.trim(); // 抑制随后那轮同名推荐
+        // 回填/抑制键用显示名（en＝英文名）：与输入框内容逐字一致才拦得住那一轮同名推荐
+        const name = suggestName(pick);
+        pickedRef.current = name; // 抑制随后那轮同名推荐
         setUsers(null);
-        setQ(pick.chineseName);
+        setQ(name);
         locate(pick.id);
       }
     } else if (e.key === "Escape") {
@@ -406,22 +443,24 @@ export function RankingNav({
     <div className="ranking_nav">
       <div className="ranking_left">
         <div className="ranking_tabs">
-          {TABS.map((t) =>
-            t.key === current ? (
-              <span key={t.key} className="current">
-                {t.label}
+          {/* en 隐藏「地区」tab（2026-12-09 张老师定）；雷界→CN / 进步→Rising / 活跃→Active / 世界→World */}
+          {TABS.filter((tb) => !(en && tb.key === "area")).map((tb) => {
+            const label = en ? TAB_LABELS_EN[tb.key] : tb.label;
+            return tb.key === current ? (
+              <span key={tb.key} className="current">
+                {label}
               </span>
             ) : (
-              <Link key={t.key} href={tabHref(t.key, t.href)}>
-                {t.label}
+              <Link key={tb.key} href={tabHref(tb.key, tb.href)}>
+                {label}
               </Link>
-            )
-          )}
+            );
+          })}
         </div>
         <NfToggle
           active={nf && nfSupported}
           disabled={!nfSupported}
-          tip={nfSupported ? (nf ? "只统计 NF 录像" : "开启后只统计 NF 录像") : "该榜不支持 NF 筛选"}
+          tip={nfSupported ? (nf ? t("只统计 NF 录像") : t("开启后只统计 NF 录像")) : t("该榜不支持 NF 筛选")}
           onToggle={toggleNf}
         />
       </div>
@@ -436,8 +475,8 @@ export function RankingNav({
               type="text"
               value={q}
               maxLength={12}
-              placeholder="姓名或ID"
-              title="输入姓名或用户 ID，定位到排行榜中的位置"
+              placeholder={en ? "Name / ID" : "姓名或ID"}
+              title={en ? "Search by name or user ID to locate a position in the ranking" : "输入姓名或用户 ID，定位到排行榜中的位置"}
               onChange={(e) => {
                 setQ(e.target.value);
                 // 清空输入 → 回到「推荐自己」态（登录时）
@@ -468,13 +507,15 @@ export function RankingNav({
                         type="button"
                         onMouseEnter={() => setActive(i)}
                         onClick={() => {
-                          pickedRef.current = u.chineseName.trim(); // 抑制随后那轮同名推荐
+                          // 回填/抑制键用显示名（en＝英文名），理由同 onKeyDown 的选中分支
+                          const name = suggestName(u);
+                          pickedRef.current = name; // 抑制随后那轮同名推荐
                           setUsers(null);
-                          setQ(u.chineseName);
+                          setQ(name);
                           locate(u.id);
                         }}
                       >
-                        <em>{u.chineseName}</em>
+                        <em>{suggestName(u)}</em>
                         {/* 各榜统一：次级文字显示名次（不在榜则显示「未加入…排行」并置灰） */}
                         <span>{meta.text || null}</span>
                       </button>

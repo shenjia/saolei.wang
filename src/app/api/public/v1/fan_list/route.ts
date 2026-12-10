@@ -7,6 +7,7 @@ import { NextResponse } from "next/server";
 import { userApiAuth } from "../_user";
 import { getFollowerList, type FollowListRow } from "@/lib/follow";
 import { FOLLOW_LIST_PAGESIZE } from "@/lib/config";
+import { siteUrlFromRequest } from "@/lib/site-config";
 
 function rowOut(base: string, r: FollowListRow) {
   return {
@@ -32,7 +33,7 @@ export async function GET(req: Request) {
   if ("err" in auth) return auth.err;
   const page = Math.max(1, parseInt(new URL(req.url).searchParams.get("page") ?? "1", 10) || 1);
   const { rows, total } = await getFollowerList(auth.ident.uid, page, FOLLOW_LIST_PAGESIZE);
-  const base = process.env.SITE_URL ?? new URL(req.url).origin;
+  const base = siteUrlFromRequest(new URL(req.url).origin);
   return NextResponse.json({
     rows: rows.map((r) => rowOut(base, r)),
     total,

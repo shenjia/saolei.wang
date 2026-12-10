@@ -8,6 +8,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useT } from "../LocaleProvider";
 import { toast, toastLoading } from "@/components/Toast";
 
 interface SuggestUser {
@@ -31,6 +32,7 @@ export function TourEventsSearch({
   /** 选中玩家 / 清除筛选（由动态壳写 URL 并触发 RSC 换数） */
   onPick: (user: { id: number; chineseName: string } | null) => void;
 }) {
+  const t = useT();
   const [q, setQ] = useState(name ?? "");
   const [items, setItems] = useState<Item[] | null>(null);
   const [active, setActive] = useState(0);
@@ -154,7 +156,7 @@ export function TourEventsSearch({
           type="text"
           value={q}
           maxLength={12}
-          placeholder="姓名或ID"
+          placeholder={t("姓名或ID")}
           title="输入玩家姓名或用户 ID，只看该玩家在本比赛中的动态"
           onChange={(e) => {
             dirtyRef.current = true;

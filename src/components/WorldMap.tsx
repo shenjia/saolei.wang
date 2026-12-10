@@ -16,6 +16,8 @@
 import { useRef, useState, type MouseEvent as ReactMouseEvent } from "react";
 import type { WorldCountryDatum } from "@/lib/worldtop";
 import { GEO_COUNTRIES, GEO_MINI, GEO_NINE, MAP_H, MAP_W } from "@/lib/world-map-geo";
+import { worldCountryEnNames } from "@/lib/world-map-names";
+import { useT, useLocale } from "./LocaleProvider";
 
 // 综合排行指数配色（与地区榜同款）：开方归一后 #4B4A41（灰）→ #FDC61D（站点金）
 const C0 = [0x4b, 0x4a, 0x41];
@@ -48,8 +50,20 @@ export function WorldMap({
 }) {
   const stageRef = useRef<HTMLDivElement>(null);
   const tipRef = useRef<HTMLDivElement>(null);
+  // 英文站 i18n（2026-12-10 张老师要求「地图应为 World Map」）：界面文案走词典；
+  // 国名取 ICU 生成的英文名（lib/world-map-names.ts，零手抄），缺名回落中文
+  const t = useT();
+  const locale = useLocale();
+  const enNames = locale === "en" ? worldCountryEnNames() : null;
   // 气泡只由地图自身的悬停驱动（表格行悬停只高亮国家，不在鼠标旧位置弹气泡）
   const [tipIso, setTipIso] = useState<string | null>(null);
+  const cname = (iso: string, zh: string) => enNames?.[iso] ?? zh;
+  /** 带单位的数值后的单位元素：译文中单位为空串（英文站无「位 / 人」这类量词）时整个 em
+   *  不渲染——空 em 仍带 `.tp_row em` 的 4px 左边距，会让右对齐的数值列缩进、与上下行不齐。 */
+  const unit = (key: string) => {
+    const u = t(key);
+    return u ? <em className="unit">{u}</em> : null;
+  };
 
   const maxPower = data.reduce((m, d) => Math.max(m, d.power), 0) || 1;
   const byIso = new Map(data.map((d) => [d.iso, d]));
@@ -80,11 +94,13 @@ export function WorldMap({
   return (
     <div className="area_map">
       <div className="am_head">
-        <div className="am_title">地图</div>
+        {/* 世界榜的地图标题（张老师 2026-12-10 定：World Map）。用作用域键而非通用词「地图」——
+            地区榜 AreaMap 的地图是「中国地图」，将来翻译时译法不同，不能共用 */}
+        <div className="am_title">{t("地图（世界榜地图标题）")}</div>
         <div className="am_legend">
-          <span>弱</span>
+          <span>{t("弱")}</span>
           <span className="lg_bar" style={{ background: LEGEND }}></span>
-          <span>强</span>
+          <span>{t("强")}</span>
         </div>
       </div>
       <div
@@ -96,7 +112,7 @@ export function WorldMap({
           setTipIso(null);
         }}
       >
-        <svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} className="am_svg" role="img" aria-label="世界排行分布地图">
+        <svg viewBox={`0 0 ${MAP_W} ${MAP_H}`} className="am_svg" role="img" aria-label={t("世界排行分布地图")}>
           {/* 空白底：鼠标移到无数据区域时收起气泡 */}
           <rect className="am_bg" x="0" y="0" width={MAP_W} height={MAP_H} onMouseEnter={enter(null)} />
           <g>
@@ -109,7 +125,7 @@ export function WorldMap({
                   d={c.d}
                   fill={d ? ramp(Math.sqrt(d.power / maxPower)) : undefined}
                   onMouseEnter={enter(d ? c.k : null)}
-                  aria-label={d ? `${d.name}：第 ${d.rank} 位 · ${d.players} 人` : "暂无数据"}
+                  aria-label={d ? t("{name}：第 {rank} 位 · {players} 人", { name: cname(d.iso, d.name), rank: d.rank, players: d.players }) : t("暂无数据")}
                 />
               );
             })}
@@ -135,7 +151,7 @@ export function WorldMap({
                 />
                 <line x1={m.x} y1={m.y} x2={m.lx} y2={m.ly} />
                 <text className="mlbl" x={m.lx + (m.side > 0 ? 3 : -3)} y={m.ly + 3} textAnchor={m.side > 0 ? "start" : "end"}>
-                  {m.n}
+                  {cname(m.k, m.n)}
                 </text>
               </g>
             );
@@ -145,44 +161,68 @@ export function WorldMap({
           {hot && (
             <>
               <div className="tp_head">
-                <b>{hot.name}</b>
+                <b>{cname(hot.iso, hot.name)}</b>
+                {/* 名次数字金色（.tp_head span em，2026-10-15 起；2026-12-10 张老师再报
+                    「No.xxx overall 中的 xxx 应是金色」）。必须拆成「前缀 / <em>数字</em> / 后缀」
+                    拼 JSX——整句走词典会输出纯字符串，<em> 没了金色就丢（上一轮 i18n 时犯过）。 */}
                 <span>
-                  综合排行第&nbsp;<em>{hot.rank}</em>&nbsp;位
+                  {locale === "en" ? (
+                    <>
+                      No.&nbsp;<em>{hot.rank}</em>&nbsp;overall
+                    </>
+                  ) : (
+                    <>
+                      综合排行第&nbsp;<em>{hot.rank}</em>&nbsp;位
+                    </>
+                  )}
                 </span>
               </div>
               <div className="tp_row">
-                <i>领军人物</i>
+                <i>{t("领军人物")}</i>
                 <b>{hot.bestName}</b>
               </div>
               {/* 最高排名＝领军人物的世界名次：不加粗与下排同字体，数字金色，
                   「位」走 em.unit 与「人」同宽（11px）使数字右缘对齐（2026-11-30 张老师要求） */}
               <div className="tp_row">
-                <i>最高排名</i>
+                <i>{t("最高排名")}</i>
+                {/* 数字金色；「位 / No.」走 em.unit 与下排单位同宽，使数字右缘对齐
+                    （2026-11-30 张老师要求，英文站沿用） */}
                 <span>
-                  第 <span className="gold">{hot.bestRank}</span>
-                  <em className="unit">位</em>
+                  {locale === "en" ? (
+                    <>
+                      <span className="gold">{hot.bestRank}</span>
+                      {unit("位（世界地图最高排名单位）")}
+                    </>
+                  ) : (
+                    <>
+                      第 <span className="gold">{hot.bestRank}</span>
+                      <em className="unit">位</em>
+                    </>
+                  )}
                 </span>
               </div>
               {/* TOP100人数＝该国进入世界前 100 的人数（2026-11-30 张老师要求） */}
               <div className="tp_row">
-                <i>TOP100人数</i>
+                <i>{t("TOP100人数")}</i>
                 <b>
-                  {hot.top100} <em className="unit">人</em>
+                  {hot.top100} {unit("人（世界地图人数单位）")}
                 </b>
               </div>
               <div className="tp_row">
-                <i>排行人数</i>
+                <i>{t("排行人数（世界地图气泡）")}</i>
                 <b>
-                  {hot.players} <em className="unit">人</em>
+                  {hot.players} {unit("人（世界地图人数单位）")}
                 </b>
               </div>
               {/* 综合排行指数（2026-11-30 张老师要求恢复显示，以万为单位，金色渲染） */}
               {pw && (
                 <div className="tp_row">
-                  <i>综合指数</i>
+                  <i>{t("综合指数")}</i>
+                  {/* 指数以「万」为单位（2026-11-30 张老师定）。中文「1.2 万」；英文站 ICU 习惯
+                      写成 12,000 的千分位形态，这里把「万」单位换成等值的千分位数值 */}
                   <b className="gold">
-                    {pw.num}
-                    {pw.wan && (
+                    {pw.wan && locale === "en" ? (Number(pw.num) * 10000).toLocaleString("en-US") : pw.num}
+                    {pw.wan && locale !== "en" && (
                       <>
                         {" "}
                         <em className="unit">万</em>
@@ -196,7 +236,7 @@ export function WorldMap({
         </div>
       </div>
       <div className="am_hint">
-        <span className="am_hint_h">鼠标悬停查看国家详情</span>
+        <span className="am_hint_h">{t("鼠标悬停查看国家详情")}</span>
       </div>
     </div>
   );

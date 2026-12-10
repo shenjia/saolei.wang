@@ -19,12 +19,17 @@ import { searchUsers, getBvBoardIndex, getStnbBoardIndex, getRankOfUsers } from 
 import { getGrowRankOfUsers } from "@/lib/ranksnap";
 import { getActiveRankOfUsers, ACTIVE_BYS, type ActiveBy } from "@/lib/activerank";
 import { BV_RANKING_BYS, RANKING_BYS, parseBvRankingBy, type RankingBy } from "@/lib/config";
+import { getLocale } from "@/lib/i18n/server";
 
 export async function GET(req: Request) {
   const p = new URL(req.url).searchParams;
   const q = (p.get("q") ?? "").slice(0, 12);
   const limit = Math.min(12, Math.max(1, parseInt(p.get("limit") ?? "8", 10) || 8));
-  const users = await searchUsers(q, limit);
+  // 英文站英文名做包含匹配（2026-12-10 张老师定「用包含」）：英文站用户按拼音名搜人，
+  // 只匹配开头会漏（打 shen jia 搜不到 Zhang Shen Jia）。语言取请求 Host（getLocale，
+  // 含 dev ?lang= 调试分支）。本接口结果不缓存，按语言分叉安全；中文站不传＝原语义。
+  const locale = await getLocale();
+  const users = await searchUsers(q, limit, locale === "en");
 
   // BV / STNB 榜：附带名次（下拉「第 3,168 位」用）；stnb=1 区分两榜
   const bvRaw = p.get("bvBy") ?? "";

@@ -14,11 +14,13 @@
 
 import Link from "next/link";
 import type { VideoListItem } from "@/lib/queries";
-import { LEVEL_NAMES, type Level, type VideoListOrder, type VideoListDir } from "@/lib/config";
+import { LEVEL_NAMES, LEVEL_SHORT, type Level, type VideoListOrder, type VideoListDir } from "@/lib/config";
+import { useT } from "./LocaleProvider";
 import { buildUrl } from "./Pager";
 import { VideoSearch } from "./VideoSearch";
 import { NfToggle } from "./NfToggle";
 import { VideoListFeed } from "./VideoListFeed";
+import { useLocale } from "./LocaleProvider";
 
 /** 级别筛选 tabs（与原 Tabs 组件同款 ul.tabs > li 结构，样式走 legacy CSS） */
 const LEVEL_TABS: [string, string][] = [
@@ -65,6 +67,12 @@ export function VideoListSection({
   /** NF 筛选开关（2026-10-20）：服务端解析的初始态（URL nf=1），默认关 */
   nf?: boolean;
 }) {
+  const t = useT();
+  const locale = useLocale();
+  // 级别筛选 tab 文字（2026-12-09 张老师定：级别名统一用 Beg/Int/Exp）：英文站用短名
+  // LEVEL_SHORT（All/Beg/Int/Exp），中文站仍显示 LEVEL_TABS 的 label；标题整句不走这里
+  const tabLabel = (value: string, label: string): string =>
+    locale === "en" ? (LEVEL_SHORT[value as Level | "all"] ?? label) : label;
   return (
     <div className="box video_box">
       {/* key=author/time/3bv/nf：搜索软导航改变这四项时强制重挂载换服务端数据；
@@ -85,8 +93,12 @@ export function VideoListSection({
                 级别状态由 tabs 表达） */}
             <h1 className="page_title">
               {authorName && bv
-                ? `${authorName}的${LEVEL_NAMES[ctx.level as Level | "all"] ?? ""}录像（3BV=${bv}）`
-                : "录像"}
+                ? t("{name}的{level}录像（3BV={bv}）", {
+                    name: authorName,
+                    level: t(LEVEL_NAMES[ctx.level as Level | "all"] ?? ""),
+                    bv,
+                  })
+                : t("录像")}
             </h1>
             <div className="video_nav">
               {/* 普通左键 → ctx.setLevel 就地切换（不导航不跳顶）；
@@ -95,7 +107,7 @@ export function VideoListSection({
                 {LEVEL_TABS.map(([value, label]) =>
                   value === ctx.level ? (
                     <li key={value} className="current">
-                      <em className="active">{label}</em>
+                      <em className="active">{tabLabel(value, label)}</em>
                     </li>
                   ) : (
                     <li key={value}>
@@ -116,7 +128,7 @@ export function VideoListSection({
                           ctx.setLevel(value);
                         }}
                       >
-                        {label}
+                        {tabLabel(value, label)}
                       </Link>
                     </li>
                   )

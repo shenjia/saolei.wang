@@ -3,11 +3,14 @@
 import Link from "next/link";
 import { videoScores, type VideoListItem } from "@/lib/queries";
 import { LEVEL_NAMES, VIDEO_STATUS_NAMES, type VideoLevel } from "@/lib/config";
+import { useLocale, useT } from "./LocaleProvider";
 import { RelTime } from "./RelTime";
 import { AvatarCell, Score3bvs, ScoreTime, TitleBadge } from "./Cells";
 import { Board } from "./Board";
 
 export function VideoDetailCell({ video }: { video: VideoListItem }) {
+  const locale = useLocale();
+  const t = useT();
   const scores = videoScores(video.board3bv, video.realTime, video.level as VideoLevel);
   return (
     <div className="video_cell box">
@@ -17,7 +20,7 @@ export function VideoDetailCell({ video }: { video: VideoListItem }) {
             <td>
               <p>
                 <span className="level">{LEVEL_NAMES[video.level as VideoLevel] ?? video.level}</span>
-                <ScoreTime score={scores.time} noflag={video.noflag} />
+                <ScoreTime score={scores.time} noflag={video.noflag} unit={locale !== "en"} />
               </p>
               <p>
                 <span className="board_3bv">
@@ -44,7 +47,7 @@ export function VideoDetailCell({ video }: { video: VideoListItem }) {
               <br />
               <p>
                 <span className="software">
-                  软件<em>{video.software} {video.version}</em>
+                  {t("软件")}<em>{video.software} {video.version}</em>
                 </span>
                 <span className="clicks">
                   点击<em>{video.clicks}</em>

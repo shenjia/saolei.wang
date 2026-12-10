@@ -8,15 +8,19 @@
 
 import Link from "next/link";
 import { markSwapHintDone } from "./VsPick";
+import { useT } from "./LocaleProvider";
 
 export function VsSwapX({ side, href }: { side: "l" | "r"; href: string }) {
+  // 2026-12-09 19:2x 补接线：title 已改 t("换人") 但漏了 hook —— /vs 对决页 SSR 报
+  // ReferenceError: t is not defined 整页 500
+  const t = useT();
   return (
     <Link
       className="vs_swap"
       href={href}
       prefetch={false}
       aria-label="换人"
-      title="换人"
+      title={t("换人")}
       onClick={(e) => {
         e.preventDefault();
         markSwapHintDone();

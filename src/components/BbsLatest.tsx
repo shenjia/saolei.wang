@@ -11,14 +11,16 @@ import Link from "next/link";
 import { BbsLatestRow } from "./BbsLatestRow";
 import { BBS_BOARD_NAMES, getLatestPosts } from "@/lib/bbs";
 import { HOME_BBS_NUMBER } from "@/lib/config";
+import { getI18n } from "@/lib/i18n/server";
 
 export async function BbsLatestFeed() {
+  const { t } = await getI18n();
   const posts = await getLatestPosts(HOME_BBS_NUMBER);
   if (!posts.length) return null;
   return (
     <div id="bbs_latest" className="box">
       <Link href="/bbs" target="_blank" prefetch={false}>
-        <h2>论坛新帖</h2>
+        <h2>{t("论坛新帖")}</h2>
       </Link>
       <table cellPadding={0} cellSpacing={0} className="bbs_new">
         <tbody>

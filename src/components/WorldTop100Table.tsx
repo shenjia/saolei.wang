@@ -12,6 +12,7 @@
 
 "use client";
 
+import { useT } from "./LocaleProvider";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { WorldRow } from "@/lib/worldtop";
@@ -36,6 +37,7 @@ function Score({
   pid: string;
   cls: string;
 }) {
+  const t = useT();
   const uri = vid ? `/api/world/video?pid=${pid}&f=${encodeURIComponent(vid)}` : "";
   const num = <b className={cls}>{v}</b>;
   return (
@@ -43,7 +45,7 @@ function Score({
       {vid ? (
         <a
           href={uri}
-          title="点击播放录像"
+          title={t("点击播放录像")}
           onClick={(e) => {
             e.preventDefault();
             playFlop(uri);
@@ -69,6 +71,7 @@ export function WorldTop100Table({
   hoverIso?: string | null;
   onHoverIso?: (iso: string | null) => void;
 }) {
+  const t = useT();
   const tableRef = useRef<HTMLTableElement>(null);
   const maxPage = Math.max(1, Math.ceil(rows.length / PAGE));
   // 窗口语义与 RankingFeed 对齐（本地数据版，全程零请求）：
@@ -195,7 +198,9 @@ export function WorldTop100Table({
             target="_blank"
             rel="noopener noreferrer"
           >
-            查看完整排行
+            {/* 外链到 minesweepergame.com 的完整榜单（本页只列前 100）——译名点明是外站，
+                免得被当成站内另一个页面（2026-12-10 张老师要求「合理翻译」） */}
+            {t("查看完整排行")}
           </a>
         </div>
     </div>

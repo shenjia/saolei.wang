@@ -5,6 +5,7 @@
 // email 页原「返回」独立头一并统一。active 缺省=首页（/account 自身）。
 
 import Link from "next/link";
+import { getI18n } from "@/lib/i18n/server";
 
 const NAV_ITEMS: [string, string][] = [
   ["", "首页"],
@@ -14,12 +15,13 @@ const NAV_ITEMS: [string, string][] = [
   ["email", "邮箱"],
 ];
 
-export function AccountHeader({ active = "" }: { active?: string }) {
+export async function AccountHeader({ active = "" }: { active?: string }) {
+                                                                     const { t } = await getI18n();
   return (
     <div className="news_head account_head">
       {/* h1 点击回账户设置首页（页内标题语义与跳转兼顾） */}
       <h1>
-        <Link href="/account">账户设置</Link>
+        <Link href="/account">{t("账户设置")}</Link>
       </h1>
       <div className="news_tabs ranking_tabs account_tabs">
         {NAV_ITEMS.map(([key, label]) =>

@@ -15,6 +15,8 @@ import type { GrowRow } from "@/lib/ranksnap";
 import { PageSlider, nextBatchSize, PageCache } from "./PageSlider";
 import { captureViewportAnchor, restoreViewportAnchor } from "./useNoJump";
 import { RANKING_COLS, RankingRowLine, type TitledRow } from "./RankingRows";
+import { LEVEL_SHORT, type Level } from "@/lib/config";
+import { useLocale, useT } from "./LocaleProvider";
 import { SystemText } from "./SystemText";
 import { toast, toastLoadingDone } from "./Toast";
 
@@ -35,6 +37,8 @@ export function GrowFeed({
   /** 定位落地行（whereami 302 携带 hl=<uid>，SSR 即高亮） */
   initialHl?: number;
 }) {
+  const t = useT();
+  const locale = useLocale();
   const [rows, setRows] = useState(initial);
   const [nextPage, setNextPage] = useState(2);
   const [batchStep, setBatchStep] = useState(0); // 递增批量序号（驱动按钮文案，换页重置）
@@ -278,17 +282,18 @@ export function GrowFeed({
       <table ref={tableRef} cellPadding={0} cellSpacing={0} className="ranking_table grow_table">
         <thead>
           <tr>
-            <th>排名</th>
-            <th>姓名</th>
+            <th>{t("排名")}</th>
+            <th>{t("姓名")}</th>
             <th>
               <SystemText />
             </th>
-            {/* 2026-11-10 张老师要求：活跃列仅地区内页显示，进步榜剔除 act */}
+            {/* 2026-11-10 张老师要求：活跃列仅地区内页显示，进步榜剔除 act。
+                级别名（2026-12-09 张老师定：统一用 Beg/Int/Exp）：英文站短名，中文站原中文 */}
             {RANKING_COLS.filter((c) => c.by !== "act").map((c) => (
-              <th key={c.by}>{c.label}</th>
+              <th key={c.by}>{c.label === "3BV/s" ? c.label : locale === "en" ? LEVEL_SHORT[c.by.slice(0, 3) as Level] : c.label}</th>
             ))}
             {/* 榜序按进步幅度（非成绩列排序），提升表头黄标；2026-11-13 张老师定：列名「升降」改「提升」 */}
-            <th className="current">提升</th>
+            <th className="current">{t("提升")}</th>
           </tr>
         </thead>
         <tbody>
@@ -299,7 +304,7 @@ export function GrowFeed({
           {rows.length === 0 && (
             <tr>
               <td colSpan={12} style={{ textAlign: "center" }}>
-                当前窗口内暂无名次上升的玩家（快照基准至少需要积累两天数据）。
+                {t("当前窗口内暂无名次上升的玩家（快照基准至少需要积累两天数据）。")}
               </td>
             </tr>
           )}

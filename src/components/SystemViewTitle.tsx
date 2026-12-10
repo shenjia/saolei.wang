@@ -5,6 +5,7 @@
 // 复用 TitleSystemProvider，切换偏好即时变色。
 
 import { useTitleSystem } from "./TitleSystemProvider";
+import { useT } from "./LocaleProvider";
 import type { TitleSystem } from "@/lib/title-system";
 
 export function SystemViewTitle({
@@ -20,12 +21,13 @@ export function SystemViewTitle({
   era: string;
 }) {
   const { system: current } = useTitleSystem();
+  const t = useT(); // 板块标题随语言（2026-12-09 i18n）
   const active = current === system;
   const Tag = as;
   // 未选态显式亮灰：legacy h1 默认即金色（#fdc61a），不显式覆盖会误以为选中
   return (
     <Tag style={{ color: active ? "#fdc61a" : "#b1b1a4" }}>
-      {text} <span className="era">{era}</span>
+      {t(text)} <span className="era">{t(era)}</span>
     </Tag>
   );
 }

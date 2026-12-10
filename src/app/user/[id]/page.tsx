@@ -67,6 +67,9 @@ import { UserSigs } from "@/components/UserSigs";
 // 关注系统（2026-11-18）：头像 hover 关注按钮 + 主页统计行
 import { AvatarFollowBtn } from "@/components/AvatarFollowBtn";
 import { followCounts, isFollowing } from "@/lib/follow";
+import { RankNum } from "@/components/RankNum";
+import { getI18n } from "@/lib/i18n/server";
+import { LEVEL_SHORT } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
 
@@ -87,7 +90,13 @@ export async function generateMetadata({
   });
   if (!u) return {};
   const pinyin = u.englishName.trim();
-  return { title: `${u.chineseName}${pinyin ? `(${pinyin})` : ""}` };
+  // 标签页标题与页面姓名行同口径（2026-12-10 张老师定）：英文站英文名在前、括号里中文名；
+  // 中文站（或英文名为空）保持「中文名(英文名)」
+  const { locale } = await getI18n();
+  return {
+    title:
+      locale === "en" && pinyin ? `${pinyin}(${u.chineseName})` : `${u.chineseName}${pinyin ? `(${pinyin})` : ""}`,
+  };
 }
 
 const PROFILE_FIELDS: [string, string][] = [
@@ -145,6 +154,7 @@ export default async function UserViewPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
+    const { t, locale } = await getI18n();
   const { id } = await params;
   const sp = await searchParams;
   const userId = parseInt(id, 10);
@@ -343,8 +353,8 @@ export default async function UserViewPage({
       href="/page/rating"
       target="_blank"
       prefetch={false}
-      data-tip="点击查看评级标准"
-      aria-label="点击查看评级标准"
+      data-tip={t("点击查看评级标准")}
+      aria-label={t("点击查看评级标准")}
     >
       <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
         <circle cx="10" cy="10" r="8.4" />
@@ -399,8 +409,22 @@ export default async function UserViewPage({
               <AvatarFollowBtn uid={userId} sex={user.sex} loggedIn={!!session} following={viewerFollowing} />
             </span>
           )}
-          <h1>{user.chineseName}</h1>
-          <h2>({user.englishName})</h2>
+          {/* 姓名行（2026-12-10 张老师定）：h1＝金色主名（legacy h1 #fdc61a）、h2＝亮灰括号副名
+              （legacy h2 #b1b1a4）。**中文站**：中文名在前、括号里英文名（原样）；
+              **英文站**：英文名金色在前、中文名亮灰放括号里——只对调两个槽位的内容，
+              不动 DOM 结构/类名（颜色与字号全由 h1/h2 既有规则提供，零新增 CSS）。
+              英文名为空 → 回落中文站形态，且不渲染空括号（原先会出一个「()」）。 */}
+          {locale === "en" && user.englishName.trim() ? (
+            <>
+              <h1>{user.englishName}</h1>
+              <h2>({user.chineseName})</h2>
+            </>
+          ) : (
+            <>
+              <h1>{user.chineseName}</h1>
+              {user.englishName.trim() && <h2>({user.englishName})</h2>}
+            </>
+          )}
           <span className={`gender big ${user.sex ? "male" : "female"}`}></span>
           {/* 2026-10-13 张老师定稿：原「发消息」灰色大按钮改为性别图标右侧的对话气泡小按钮，
               点击弹带遮罩的发信浮窗（输入框同录像评论），成功后屏中弹「发送成功」气泡 */}
@@ -414,13 +438,16 @@ export default async function UserViewPage({
                   const bvsRec = scores[`${level}_3bvs`];
                   return (
                     <tr key={level}>
-                      <th>{LEVEL_NAMES[level]}</th>
+                      {/* 纪录表头英文站 Beg/Int/Exp/Total（与首页玩家卡片同口径，张老师 17:43 定；
+                          2026-12-10 张老师报「Beg Time 换成 Beg」→ 去掉 Time 只留级别短名） */}
+                      <th>{locale === "en" ? LEVEL_SHORT[level] : LEVEL_NAMES[level]}</th>
                       <td>
                         <ScoreTime
                           score={timeRec?.score ?? null}
                           videoId={timeRec?.videoId ?? null}
                           date={timeRec?.date ?? null}
                           className={level}
+                          unit={locale !== "en"}
                         />
                       </td>
                       <td>
@@ -461,33 +488,33 @@ export default async function UserViewPage({
                 海外识别兜底 user.area（无成绩外国人 getUserRanks 返 null，同卡片逻辑） */}
             {user.status !== 0 ? (
               <div className="ranks">
-                <span className="rank_line ranks_banned">此用户已被封禁</span>
+                <span className="rank_line ranks_banned">{t("此用户已被封禁")}</span>
               </div>
             ) : (ranks?.area ?? user.area) === AREA_OVERSEAS ? (
               <div className="ranks">
                 {ranks?.areaPos != null ? (
                   <span className="rank_line">
-                    海外第 <em>{ranks.areaPos}</em> 名
+                    <RankNum text={t(t("海外第{n}名"), { n: ranks.areaPos })} n={ranks.areaPos} />
                   </span>
                 ) : (
-                  <span className="rank_line ranks_overseas">海外玩家</span>
+                  <span className="rank_line ranks_overseas">{t("海外玩家")}</span>
                 )}
               </div>
             ) : (
               <div className="ranks">
                 {ranks?.areaPos != null ? (
                   <span className="rank_line">
-                    {areaDisplay(ranks.area)}第 <em>{ranks.areaPos}</em> 名
+                    <RankNum text={t(t("{area}第{n}名"), { area: t(areaDisplay(ranks.area)), n: ranks.areaPos })} n={ranks.areaPos} />
                   </span>
                 ) : (
-                  <span className="rank_line ranks_null">未加入地区排行</span>
+                  <span className="rank_line ranks_null">{t("未加入地区排行")}</span>
                 )}
                 {ranks ? (
                   <span className="rank_line">
-                    全国第 <em>{ranks.national}</em> 名
+                    <RankNum text={t(t("全国第{n}名"), { n: ranks.national })} n={ranks.national} />
                   </span>
                 ) : (
-                  <span className="rank_line ranks_null">未加入全国排行</span>
+                  <span className="rank_line ranks_null">{t("未加入全国排行")}</span>
                 )}
               </div>
             )}
@@ -504,7 +531,7 @@ export default async function UserViewPage({
               <div className="radar box radar_main">
                 {/* VS 入口（2026-11-10 张老师要求）：实力板块右上角，桌面/移动双副本同款 */}
                 <VsButton to={userId} viewerId={session?.uid ?? 0} sex={user.sex} />
-                <h2>实力{ratingHelpLink}</h2>
+                <h2>{t("实力（雷达标题）")}{ratingHelpLink}</h2>
                 <RadarChart data={radar} />
               </div>
             )}
@@ -514,7 +541,7 @@ export default async function UserViewPage({
               规则对 #user_view 通用），≤880 单列化时在玩家面板下方亮起、侧栏原件隐藏；
               六维全 0 也恒显示（22:30 张老师定） */}
           <div className="radar box radar_main">
-            <h2>活跃</h2>
+            <h2>{t("活跃（雷达标题）")}</h2>
             <RadarChart data={activeRadar} accent="#a6e22e" />
           </div>
         </div>
@@ -530,7 +557,7 @@ export default async function UserViewPage({
                 走首页「录像」同款 .gray 灰色次级样式（页面唯一黄 h1 是用户名）。
                 此前 09-24 二轮的「h2 20px 灰不变大」已被本要求取代 */}
             <NewsFeed
-              title={<h1 className="gray">动态</h1>}
+              title={<h1 className="gray">{t("动态")}</h1>}
               initial={feed}
               userId={userId}
               pageSize={USER_NEWS_NUMBER}
@@ -569,13 +596,13 @@ export default async function UserViewPage({
           detail.stat.begVideos + detail.stat.intVideos + detail.stat.expVideos > 0 && (
             <div className="radar box">
               <VsButton to={userId} viewerId={session?.uid ?? 0} sex={user.sex} />
-              <h2>实力{ratingHelpLink}</h2>
+              <h2>{t("实力（雷达标题）")}{ratingHelpLink}</h2>
               <RadarChart data={radar} />
             </div>
           )}
         {/* 「活跃」雷达侧栏原件（2026-11-10）：全 0 也恒显示（22:30 张老师定）；≤880 由 .radar_main 副本接管 */}
         <div className="radar box">
-            <h2>活跃</h2>
+            <h2>{t("活跃（雷达标题）")}</h2>
             <RadarChart data={activeRadar} accent="#a6e22e" />
           </div>
         {/* 2026-10-13 张老师方案：侧栏「3BV 收集」版块（设计稿 v3 已确认），
@@ -590,7 +617,7 @@ export default async function UserViewPage({
           )}
         {showProfile && (
           <div className="profile box">
-          <h2>个人资料</h2>
+          <h2>{t("个人资料")}</h2>
           <span className="id">
             ID.<em>{user.id}</em>
           </span>
@@ -600,14 +627,14 @@ export default async function UserViewPage({
               {/* 昵称没填但填了生日：年龄/星座两行顶到最前（2026-11-03 张老师：星座独立成行） */}
               {!info?.nickname && age !== null && (
                 <tr>
-                  <th>年龄</th>
+                  <th>{t("年龄")}</th>
                   <td>{age}</td>
                 </tr>
               )}
               {!info?.nickname && constellation && (
                 <tr>
-                  <th>星座</th>
-                  <td>{constellation}</td>
+                  <th>{t("星座")}</th>
+                  <td>{t(constellation)}</td>
                 </tr>
               )}
               {PROFILE_FIELDS.map(([key, label]) => {
@@ -616,20 +643,20 @@ export default async function UserViewPage({
                 return (
                   <Fragment key={key}>
                     <tr>
-                      <th>{label}</th>
+                      <th>{t(label)}</th>
                       <td>{value}</td>
                     </tr>
                     {/* 年龄 / 星座（2026-11-03 张老师二改）：昵称行下各占独立一行 */}
                     {key === "nickname" && age !== null && (
                       <tr>
-                        <th>年龄</th>
+                        <th>{t("年龄")}</th>
                         <td>{age}</td>
                       </tr>
                     )}
                     {key === "nickname" && constellation && (
                       <tr>
-                        <th>星座</th>
-                        <td>{constellation}</td>
+                        <th>{t("星座")}</th>
+                        <td>{t(constellation)}</td>
                       </tr>
                     )}
                   </Fragment>
@@ -639,7 +666,7 @@ export default async function UserViewPage({
                   小字号 12px 尽量不换行；超过 3 条「…」按钮就地展开 */}
               {sigs.length > 0 && (
                 <tr>
-                  <th>标识</th>
+                  <th>{t("标识")}</th>
                   <td>
                     <UserSigs items={sigs} />
                   </td>
@@ -651,14 +678,14 @@ export default async function UserViewPage({
         )}
         {detail.stat && (
           <div className="box stats_box">
-            <h2>数据统计</h2>
+            <h2>{t("数据统计")}</h2>
             {/* 2026-10-13 张老师要求：与首页/录像页「数据统计」统一——数字亮灰加粗右对齐，
                 今日新增独立成列（绿色括号，左对齐），无新增不显示。
                 2026-11-02 张老师反馈：补 cellPadding/cellSpacing=0（全站其他表都有，
                 独漏本表——浏览器默认 border-spacing 2px 让 hover 行背景被列间细线隔断） */}
             <table className="table full" cellPadding={0} cellSpacing={0}>
               <tbody>
-                <StatRow label="累计人气" today={clicks.today}>
+                <StatRow label={t("累计人气")} today={clicks.today}>
                   <em>{clicks.total}</em>
                 </StatRow>
 
@@ -666,7 +693,7 @@ export default async function UserViewPage({
                     点击进对应列表，按关注时间倒序。仅对方公开列表时给链接（隐私开关
                     follow_list_hidden / follower_list_hidden）；本人看自己恒可点
                     （自己看自己的隐藏列表无意义） */}
-                <StatRow label="粉丝数量" today={fc.followersToday}>
+                <StatRow label={t("粉丝数量")} today={fc.followersToday}>
                   {isSelf || !detail.user.followerListHidden ? (
                     <Link href={`/user/${userId}/followers`} target="_blank" prefetch={false}>
                       <em>{fc.followers}</em>
@@ -675,7 +702,7 @@ export default async function UserViewPage({
                     <em>{fc.followers}</em>
                   )}
                 </StatRow>
-                <StatRow label="关注数量" today={fc.followingToday}>
+                <StatRow label={t("关注数量")} today={fc.followingToday}>
                   {isSelf || !detail.user.followListHidden ? (
                     <Link href={`/user/${userId}/following`} target="_blank" prefetch={false}>
                       <em>{fc.following}</em>
@@ -684,22 +711,22 @@ export default async function UserViewPage({
                     <em>{fc.following}</em>
                   )}
                 </StatRow>
-                <StatRow label="初级录像" today={todayVideos.beg}>
+                <StatRow label={t("初级录像")} today={todayVideos.beg}>
                   <Link href={`/video?author=${userId}&level=beg`} target="_blank" prefetch={false}>
                     <em>{detail.stat.begVideos}</em>
                   </Link>
                 </StatRow>
-                <StatRow label="中级录像" today={todayVideos.int}>
+                <StatRow label={t("中级录像")} today={todayVideos.int}>
                   <Link href={`/video?author=${userId}&level=int`} target="_blank" prefetch={false}>
                     <em>{detail.stat.intVideos}</em>
                   </Link>
                 </StatRow>
-                <StatRow label="高级录像" today={todayVideos.exp}>
+                <StatRow label={t("高级录像")} today={todayVideos.exp}>
                   <Link href={`/video?author=${userId}&level=exp`} target="_blank" prefetch={false}>
                     <em>{detail.stat.expVideos}</em>
                   </Link>
                 </StatRow>
-                <StatRow label="录像总数" today={todayVideos.total}>
+                <StatRow label={t("录像总数")} today={todayVideos.total}>
                   <Link href={`/video?author=${userId}`} target="_blank" prefetch={false}>
                     <em>{detail.stat.begVideos + detail.stat.intVideos + detail.stat.expVideos}</em>
                   </Link>
@@ -707,15 +734,15 @@ export default async function UserViewPage({
                 {/* 2026-11-02 张老师要求：录像总数下新增「练习盘数」，括号内今日练习；
                     2026-11-06 改按完成口径（尝试可以刷，完成需要付出努力）；
                     数据源 practice_daily 落盘（/online 每局上报，含排行局），不加链接 */}
-                <StatRow label="练习盘数" today={practiceWins.today}>
+                <StatRow label={t("练习盘数")} today={practiceWins.today}>
                   <em>{practiceWins.total}</em>
                 </StatRow>
                 {/* 2026-10-13 张老师要求：新增发表文章（论坛主题）/ 发表评论两行，
                     口径与首页「数据统计」的论坛主题/录像评论一致（2026-10-22 首页行名更新） */}
-                <StatRow label="发表文章" today={activity.postsToday}>
+                <StatRow label={t("发表文章")} today={activity.postsToday}>
                   <em>{activity.posts}</em>
                 </StatRow>
-                <StatRow label="发表评论" today={activity.commentsToday}>
+                <StatRow label={t("发表评论")} today={activity.commentsToday}>
                   <em>{activity.comments}</em>
                 </StatRow>
                 {/* 2026-11-08 张老师要求：发表评论下新增「活跃指数」——近 7 日活跃值合计
@@ -726,10 +753,10 @@ export default async function UserViewPage({
                     2026-11-10 登录点并入：每日访问雷网记 1 点（user_daily_visit 打卡）。
                     2026-11-11 张老师定：加今日增量（绿括号与其他行统一），数据源与首页/
                     练习页统一走 getRankedToday（打包内 todayAct，loginFromTable 口径） */}
-                <StatRow label="活跃指数" today={todayAct}>
+                <StatRow label={t("活跃指数")} today={todayAct}>
                   <em
                     className="green"
-                    title={`近7日：练习 ${actIndex.practice} ＋ 录像 ${actIndex.videos} ＋ 评论 ${actIndex.comments}×1 ＋ 登录 ${actIndex.login}×1 ＋ 观看 ${actIndex.watch}×1`}
+                    title={t("近7日：练习 {p} ＋ 录像 {v} ＋ 评论 {c}×1 ＋ 登录 {l}×1 ＋ 观看 {w}×1", { p: actIndex.practice, v: actIndex.videos, c: actIndex.comments, l: actIndex.login, w: actIndex.watch })}
                   >
                     {actIndex.total}
                   </em>
@@ -737,7 +764,7 @@ export default async function UserViewPage({
                 {/* 2026-11-02 张老师要求：发表评论下新增「赞助金额」（金色）；
                     没赞助过不显示；ID 1 显示 max(−结余, 0)（查询见上方 donateCents） */}
                 {donateCents > 0 && (
-                  <StatRow label="赞助金额">
+                  <StatRow label={t("赞助金额")}>
                     {/* 点击跳赞助页 /page/donate（2026-11-02 张老师要求）；
                         同盒录像数行同款新标签 + prefetch=false（_blank 必关预取铁律） */}
                     <Link href="/page/donate" target="_blank" prefetch={false}>
@@ -748,10 +775,10 @@ export default async function UserViewPage({
                 )}
                 {/* 2026-10-28 张老师要求：末尾补 注册时间 / 最近登录（yyyy-mm-dd）；
                     lastLoginTime=0（从未登录过）显示 — */}
-                <StatRow label="注册时间">
+                <StatRow label={t("注册时间")}>
                   <em>{formatDate(user.createTime, "Y-m-d")}</em>
                 </StatRow>
-                <StatRow label="最近登录">
+                <StatRow label={t("最近登录")}>
                   <em>{user.lastLoginTime > 0 ? formatDate(user.lastLoginTime, "Y-m-d") : "—"}</em>
                 </StatRow>
               </tbody>

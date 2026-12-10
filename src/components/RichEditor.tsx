@@ -6,6 +6,7 @@
 "use client";
 
 import { useEffect, useRef, useState, useCallback } from "react";
+import { useT } from "./LocaleProvider";
 import { WX_FACES, FACE_BY_KEY, FACE_KEY_BY_SLOT } from "@/lib/faces";
 import { decodeLegacyEntities } from "@/lib/format";
 
@@ -249,6 +250,7 @@ export function RichEditor({
   onChange,
   notify,
 }: RichEditorProps) {
+  const t = useT();
   const edRef = useRef<HTMLDivElement>(null);
   const popRef = useRef<PopState>({ kind: null });
   const faceVerRef = useRef<"v1" | "v2">("v2");
@@ -909,7 +911,7 @@ export function RichEditor({
               <img
                 src="/images/mine/nomine.gif"
                 alt=""
-                title="炸开的雷"
+                title={t("炸开的雷")}
                 style={{ gridColumn: 4 }}
                 onClick={() => insertNodeAtCaret(makeMineImg("X"))}
               />

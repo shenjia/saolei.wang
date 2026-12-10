@@ -9,6 +9,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useT } from "../LocaleProvider";
 import { useRouter } from "next/navigation";
 import { toast } from "@/components/Toast";
 import { confirmDialog } from "@/components/Confirm";
@@ -27,6 +28,7 @@ export function TourSignupButton({
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
+  const t = useT();
   const [busy, setBusy] = useState(false);
 
   async function join() {
@@ -39,13 +41,13 @@ export function TourSignupButton({
       });
       const data = (await res.json()) as { ok: boolean; error?: string };
       if (data.ok) {
-        toast(`已报名「${name}」`, "success");
+        toast(t("已报名「{name}」", { name }), "success");
         startTransition(() => router.refresh());
       } else {
-        toast(data.error ?? "报名失败，请重试", "error");
+        toast(data.error ?? t("报名失败，请重试"), "error");
       }
     } catch {
-      toast("网络错误，请重试", "error");
+      toast(t("网络错误，请重试"), "error");
     } finally {
       setBusy(false);
     }
@@ -61,13 +63,13 @@ export function TourSignupButton({
       });
       const data = (await res.json()) as { ok: boolean; error?: string };
       if (data.ok) {
-        toast(`已退出「${name}」报名`, "success");
+        toast(t("已退出「{name}」报名", { name }), "success");
         startTransition(() => router.refresh()); // 重渲染为未报名态（显示「报名中」）
       } else {
-        toast(data.error ?? "退赛失败，请重试", "error");
+        toast(data.error ?? t("退赛失败，请重试"), "error");
       }
     } catch {
-      toast("网络错误，请重试", "error");
+      toast(t("网络错误，请重试"), "error");
     } finally {
       setBusy(false);
     }
@@ -82,7 +84,7 @@ export function TourSignupButton({
         onClick={async () => {
           if (
             await confirmDialog({
-              title: "退赛",
+              title: t("退赛"),
               message: `确定退出「${name}」的报名吗？`,
             })
           ) {
@@ -90,8 +92,8 @@ export function TourSignupButton({
           }
         }}
       >
-        <span className="lbl_a">已报名</span>
-        <span className="lbl_b">退赛</span>
+        <span className="lbl_a">{t("已报名")}</span>
+        <span className="lbl_b">{t("退赛")}</span>
       </button>
     );
   }
@@ -110,8 +112,8 @@ export function TourSignupButton({
         join();
       }}
     >
-      <span className="lbl_a">报名中</span>
-      <span className="lbl_b">报名参赛</span>
+      <span className="lbl_a">{t("报名中")}</span>
+      <span className="lbl_b">{t("报名参赛")}</span>
     </button>
   );
 }

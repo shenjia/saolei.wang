@@ -6,11 +6,13 @@
 // 点击后就地展开全部，展开后按钮变「收起」，点击恢复只显示 3 条。
 // 标识整体用小字号 12px（2026-10-22 张老师要求：字体小一些，尽量避免换行）。
 
+import { useT } from "./LocaleProvider";
 import { useState } from "react";
 
 const PREVIEW = 3;
 
 export function UserSigs({ items }: { items: string[] }) {
+  const t = useT();
   const [expanded, setExpanded] = useState(false);
   const show = expanded || items.length <= PREVIEW ? items : items.slice(0, PREVIEW);
   const rest = items.length - show.length;
@@ -24,7 +26,7 @@ export function UserSigs({ items }: { items: string[] }) {
           <button
             type="button"
             className="dots_more"
-            title="加载更多"
+            title={t("加载更多")}
             onClick={() => setExpanded(true)}
           >
             <i />
@@ -38,7 +40,7 @@ export function UserSigs({ items }: { items: string[] }) {
           <button
             type="button"
             className="dots_more"
-            title="收起"
+            title={t("收起")}
             onClick={() => setExpanded(false)}
           >
             收起

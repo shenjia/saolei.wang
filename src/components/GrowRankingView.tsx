@@ -9,6 +9,7 @@
 import { getGrowRanking, getGrowRankOfUsers } from "@/lib/ranksnap";
 import { getRankingPageOfUser } from "@/lib/queries";
 import { getSession } from "@/lib/auth";
+import { getI18n } from "@/lib/i18n/server";
 import { prisma } from "@/lib/db";
 import { title as assessTitle } from "@/lib/assess";
 import { dualTitles, getThunderKingThreshold } from "@/lib/title-system";
@@ -36,6 +37,24 @@ const GROW_RULES = [
   </>,
   <>
     <b>更新频率</b>：名次快照于每天 0:05 定时刷新（异常时当日首次访问补算），榜单实时查询。
+  </>,
+];
+
+const GROW_RULES_EN = [
+  <>
+    <b>Scope</b>: compares today&apos;s Total-time rank against the earliest snapshot available in the last 30 days (aligned with the legacy site&apos;s 30-day window; if fewer than 30 days of snapshots exist, the earliest day is the baseline).
+  </>,
+  <>
+    <b>Sorting</b>: by improvement (baseline rank − today&apos;s rank), descending; ties go to the better (smaller) today rank.
+  </>,
+  <>
+    <b>Rank column</b>: position in this Rising board (after sorting by improvement); the Change column additionally shows how many ranks were gained vs the baseline day.
+  </>,
+  <>
+    <b>Qualification</b>: only players whose rank improved vs the baseline day are listed (bigger gains first); unchanged, declined, and first-time-in-window players (no baseline) do not appear.
+  </>,
+  <>
+    <b>Update frequency</b>: rank snapshots refresh daily at 0:05 (recomputed on first visit that day if missed); the board is queried in real time.
   </>,
 ];
 
@@ -93,12 +112,14 @@ export async function GrowRankingView({
 
   // 搜索/whereami 定位落地行：SSR 即高亮（无 JS 也可见），客户端接管后持续
   const hl = Math.max(0, parseInt(sp.hl ?? "0", 10) || 0) || undefined;
+  const { locale: growLocale } = await getI18n();
+  const growEn = growLocale === "en";
 
   return (
     <div id="page" className="main ranking_old">
       <div className="box ranking_box">
         <div className="page_head">
-          <h1 className="page_title">进步排行</h1>
+          <h1 className="page_title">{growEn ? "Rising Ranking" : "进步排行"}</h1>
           <RankingNav current="grow" me={me} />
         </div>
         {/* key 含 page/hl：whereami 302 落地（page+hl）时强制重挂载，
@@ -107,9 +128,9 @@ export async function GrowRankingView({
       </div>
       {/* 规则板块：独立 box，与主卡片平级（2026-10-15 张老师要求） */}
       <RankingRules
-        title="进步排行规则"
-        items={GROW_RULES}
-        footer={session?.uid && !joined ? <JoinRankingHelp /> : undefined}
+        title={growEn ? "Rising Ranking Rules" : "进步排行规则"}
+        items={growEn ? GROW_RULES_EN : GROW_RULES}
+        footer={session?.uid && !joined ? <JoinRankingHelp en={growEn} /> : undefined}
       />
     </div>
   );

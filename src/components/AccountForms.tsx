@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { AREA_LIST } from "@/lib/config";
 import { AvatarUploader } from "./AvatarUploader";
 import { toast } from "./Toast";
+import { useT } from "./LocaleProvider";
 
 // 字段长度限制（移植 UserConfig::INFO_*_LIMIT；2026-09-25 移除自我介绍字段，只保留爱好）
 const LIMITS = { qq: 15, nickname: 10, mouse: 30, pad: 30, interest: 50 } as const;
@@ -34,6 +35,7 @@ export interface AvatarSlot {
 }
 
 export function ProfileForm({ defaults, avatarSlot }: { defaults: ProfileDefaults; avatarSlot: AvatarSlot }) {
+                                                                                                              const t = useT();
   const router = useRouter();
   const [form, setForm] = useState(defaults);
   const [submitting, setSubmitting] = useState(false);
@@ -78,14 +80,14 @@ export function ProfileForm({ defaults, avatarSlot }: { defaults: ProfileDefault
         <tbody>
           <AvatarUploader {...avatarSlot} />
           <tr>
-            <th>地区</th>
+            <th>{t("地区")}</th>
             <td className="middle">
               <div>
                 {/* 2026-10-25 张老师要求：修改资料可更换地区。当前值不在 AREA_LIST
                     （历史遗留多地区「xx&xx」）时补一条「保持现状」选项兜底，不丢数据 */}
                 <select value={form.area} onChange={set("area")}>
                   {form.area && !(AREA_LIST as readonly string[]).includes(form.area) && (
-                    <option value={form.area}>{form.area}（保持现状）</option>
+                    <option value={form.area}>{form.area}{t("（保持现状）")}</option>
                   )}
                   {AREA_LIST.map((a) => (
                     <option key={a} value={a}>
@@ -97,7 +99,7 @@ export function ProfileForm({ defaults, avatarSlot }: { defaults: ProfileDefault
             </td>
           </tr>
           <tr>
-            <th>爱好</th>
+            <th>{t("爱好")}</th>
             <td>
               <div>
                 <textarea style={{ width: 300 }} rows={3} maxLength={LIMITS.interest} value={form.interest} onChange={set("interest")} />
@@ -113,7 +115,7 @@ export function ProfileForm({ defaults, avatarSlot }: { defaults: ProfileDefault
             </td>
           </tr>
           <tr>
-            <th>昵称</th>
+            <th>{t("昵称")}</th>
             <td>
               <div>
                 <input type="text" size={LIMITS.nickname} maxLength={LIMITS.nickname} value={form.nickname} onChange={set("nickname")} />
@@ -121,7 +123,7 @@ export function ProfileForm({ defaults, avatarSlot }: { defaults: ProfileDefault
             </td>
           </tr>
           <tr>
-            <th>鼠标</th>
+            <th>{t("鼠标")}</th>
             <td>
               <div>
                 <input type="text" size={LIMITS.mouse} maxLength={LIMITS.mouse} value={form.mouse} onChange={set("mouse")} />
@@ -129,7 +131,7 @@ export function ProfileForm({ defaults, avatarSlot }: { defaults: ProfileDefault
             </td>
           </tr>
           <tr>
-            <th>鼠标垫</th>
+            <th>{t("鼠标垫")}</th>
             <td>
               <div>
                 <input type="text" size={LIMITS.pad} maxLength={LIMITS.pad} value={form.pad} onChange={set("pad")} />
@@ -137,7 +139,7 @@ export function ProfileForm({ defaults, avatarSlot }: { defaults: ProfileDefault
             </td>
           </tr>
           <tr>
-            <th>生日</th>
+            <th>{t("生日")}</th>
             <td className="middle">
               <div>
                 <select value={form.birthYear} onChange={set("birthYear")}>
@@ -160,8 +162,7 @@ export function ProfileForm({ defaults, avatarSlot }: { defaults: ProfileDefault
                 </select>
                 {/* 2026-11-03 张老师：生日只对外显示星座，深灰说明打消隐私顾虑 */}
                 <span style={{ color: "#75715e", fontSize: 13, marginLeft: 12 }}>
-                  对外只显示星座，不显示具体日期
-                </span>
+                  {t("对外只显示星座，不显示具体日期")}</span>
               </div>
             </td>
           </tr>
@@ -169,8 +170,7 @@ export function ProfileForm({ defaults, avatarSlot }: { defaults: ProfileDefault
             <th></th>
             <td>
               <button type="submit" className="button active" disabled={submitting}>
-                保存
-              </button>
+                {t("保存")}</button>
             </td>
           </tr>
         </tbody>
@@ -180,6 +180,7 @@ export function ProfileForm({ defaults, avatarSlot }: { defaults: ProfileDefault
 }
 
 export function PasswordForm() {
+                                const t = useT();
   const router = useRouter();
   const [form, setForm] = useState({ password: "", newPassword: "", newRepeat: "" });
   const [submitting, setSubmitting] = useState(false);
@@ -238,8 +239,7 @@ export function PasswordForm() {
             <th></th>
             <td>
               <button type="submit" className="button active" disabled={submitting}>
-                保存
-              </button>
+                {t("保存")}</button>
             </td>
           </tr>
         </tbody>
@@ -273,6 +273,7 @@ function EmailBindCheck() {
 }
 
 export function EmailBindForm({ currentEmail, verified }: { currentEmail: string; verified: boolean }) {
+                                                                                                        const t = useT();
   // 已发过验证邮件（页面刷新回来）或刚提交成功 → 直接进「已发送」态
   const [sentEmail, setSentEmail] = useState<string | null>(currentEmail !== "" && !verified ? currentEmail : null);
   const [email, setEmail] = useState("");
@@ -308,8 +309,7 @@ export function EmailBindForm({ currentEmail, verified }: { currentEmail: string
           <EmailBindCheck />
         </div>
         <p style={{ margin: "18px 0 0", lineHeight: "24px" }}>
-          邮箱 <b>{currentEmail}</b> 已验证，忘记密码时可通过邮箱自助找回
-        </p>
+          {t("邮箱")}<b>{currentEmail}</b> {t("已验证，忘记密码时可通过邮箱自助找回")}</p>
       </div>
     );
   }
@@ -321,12 +321,11 @@ export function EmailBindForm({ currentEmail, verified }: { currentEmail: string
           <EmailBindCheck />
         </div>
         <p style={{ margin: "18px 0 0", lineHeight: "24px" }}>
-          一封邮件已发送到 <b>{sentEmail}</b>
+          {t("一封邮件已发送到")}<b>{sentEmail}</b>
           <br />
-          请登录邮箱进行验证（24 小时内有效）
-        </p>
+          {t("请登录邮箱进行验证（24 小时内有效）")}</p>
         <button type="button" className="button active" style={{ marginTop: 20 }} disabled={busy} onClick={() => send(sentEmail)}>
-          {busy ? "发送中…" : "重发验证邮件"}
+          {busy ? t("发送中…") : t("重发验证邮件")}
         </button>
         <div style={{ marginTop: 14 }}>
           <a
@@ -338,8 +337,7 @@ export function EmailBindForm({ currentEmail, verified }: { currentEmail: string
             }}
             style={{ color: "#75715e", fontSize: 13 }}
           >
-            填错了？更换邮箱
-          </a>
+            {t("填错了？更换邮箱")}</a>
         </div>
         {error && (
           <p className="error" style={{ marginTop: 12 }}>
@@ -361,7 +359,7 @@ export function EmailBindForm({ currentEmail, verified }: { currentEmail: string
       <table className="form" cellPadding={0} cellSpacing={0}>
         <tbody>
           <tr className={focus ? "focus" : ""}>
-            <th>邮箱</th>
+            <th>{t("邮箱")}</th>
             <td>
               <div>
                 <input
@@ -369,21 +367,21 @@ export function EmailBindForm({ currentEmail, verified }: { currentEmail: string
                   className="email_input"
                   size={30}
                   maxLength={64}
-                  placeholder="填写您常用的邮箱"
+                  placeholder={t("填写您常用的邮箱")}
                   value={email}
                   onFocus={() => setFocus(true)}
                   onBlur={() => setFocus(false)}
                   onChange={(e) => setEmail(e.target.value)}
                 />
               </div>
-              <span className="hintMessage">请输入常用邮箱，点击验证邮件中的链接完成绑定</span>
+              <span className="hintMessage">{t("请输入常用邮箱，点击验证邮件中的链接完成绑定")}</span>
             </td>
           </tr>
           <tr>
             <th></th>
             <td>
               <button type="submit" className="button active" disabled={busy || !email}>
-                {busy ? "发送中…" : "发送验证邮件"}
+                {busy ? t("发送中…") : t("发送验证邮件")}
               </button>
               {error && (
                 <div className="error" style={{ marginTop: 8 }}>
@@ -394,7 +392,7 @@ export function EmailBindForm({ currentEmail, verified }: { currentEmail: string
           </tr>
         </tbody>
       </table>
-      <p className="email_intro">绑定邮箱后，忘记密码可直接通过邮箱自助找回。绑定需点击邮件中的验证链接确认归属。</p>
+      <p className="email_intro">{t("绑定邮箱后，忘记密码可直接通过邮箱自助找回。绑定需点击邮件中的验证链接确认归属。")}</p>
     </form>
   );
 }

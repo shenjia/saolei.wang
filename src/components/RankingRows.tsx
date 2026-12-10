@@ -1,3 +1,5 @@
+"use client";
+
 // 全级别排行表的共享渲染件（2026-09-24 张老师要求「加载更多」改造时从 RankingTable 抽出）：
 // 列定义 / 成绩格 / 升降箭头 / 表头 / 行渲染——客户端（/ranking 加载更多）与
 // 服务端（/area 分页 + RankingTable 薄封装）共用，保证两处渲染完全一致。
@@ -8,10 +10,11 @@
 import Link from "next/link";
 import type { RankingRow } from "@/lib/queries";
 import { scoreTime } from "@/lib/format";
-import { INVALID_3BVS_TIP, RANKING_BYS, type RankingBy } from "@/lib/config";
+import { INVALID_3BVS_TIP, LEVEL_SHORT, RANKING_BYS, type Level, type RankingBy } from "@/lib/config";
 import { RankingName, TitleBadge } from "./Cells";
 import { SystemText } from "./SystemText";
 import { buildUrl } from "./Pager";
+import { useLocale, useT } from "./LocaleProvider";
 
 export const RANKING_COLS: { by: RankingBy; label: string; cls: string }[] = [
   { by: "beg_time", label: "初级", cls: "c_beg" },
@@ -35,6 +38,11 @@ export const RANKING_COLS: { by: RankingBy; label: string; cls: string }[] = [
 // 全国/NF 榜（deltaCol 在位）用原 12 列宽。
 export const RANKING_COL_WIDTHS = [73, 108, 105, 54, 62, 54, 60, 58, 60, 58, 60, 32];
 export const AREA_COL_WIDTHS = [...RANKING_COL_WIDTHS, 42];
+/** en 版列宽（2026-12-09 张老师定）：军衔列只留徽章（16px 实测）→ 105→40，
+ *  腾出的空间让给人名列 108→150（英文名长，尽量完整显示）；
+ *  zh 版不受影响（调用处按 locale 分流）。 */
+export const RANKING_COL_WIDTHS_EN = [73, 150, 40, 54, 62, 54, 60, 58, 60, 58, 60, 32];
+export const AREA_COL_WIDTHS_EN = [...RANKING_COL_WIDTHS_EN, 42];
 
 // 军衔列预评：服务端（RankingTable）/ API 侧先算好随行传入，客户端零成本渲染
 export type TitledRow = RankingRow & { title: string; classic?: { name: string; color: string } | null };
@@ -48,6 +56,7 @@ function ScoreCell({
   col: (typeof RANKING_COLS)[number];
   current: boolean;
 }) {
+  const t = useT();
   const v = row.scores[col.by];
   const isTime = col.by.endsWith("_time");
   // 活跃列（2026-11-10 地区内页）：7 日活跃值，纯数字无录像链接；0=7 日无活跃；
@@ -81,13 +90,33 @@ function ScoreCell({
       {videoId ? (
         /* prefetch={false}：_blank 新标签页用不上预取缓存（Next 16 源码实证 mountLinkInstance
             不看 target，照发预取请求白吃 nginx 限速配额）——排行页 Link 密度全站最高，是切榜 429 主因 */
-        <Link href={`/video/${videoId}`} target="_blank" prefetch={false} title={neg ? undefined : "点击查看录像"}>
+        <Link href={`/video/${videoId}`} target="_blank" prefetch={false} title={neg ? undefined : t("点击查看录像")}>
           {inner}
         </Link>
       ) : (
         inner
       )}
     </td>
+  );
+}
+
+/** 名次格（2026-12-09 张老师定：英文站「No.xxx」中的数字金色；各排行榜统一）。
+ *  zh＝「第 N 位」、en＝「No.N」——「第/位/No.」亮灰（td.rank 色），**数字包 <em> 走既有
+ *  `.ranking_table td.rank em { color:#fdc61d }` 金色规则**，与首页世界榜 / VS 卡片名次同口径。
+ *  此前 time/进步榜走 t("第{n}位") 整句翻译输出纯文本（数字不金），BV/STNB 榜裸写中文未翻译——
+ *  统一由本组件渲染，两种语言都带 <em>。纯展示组件，服务端/客户端通用。 */
+export function RankCell({ n }: { n: number }) {
+  const locale = useLocale();
+  return (
+    <>
+      {locale === "en" ? (
+        <>No.&nbsp;<em>{n}</em></>
+      ) : (
+        <>
+          第&nbsp;<em>{n}</em>&nbsp;位
+        </>
+      )}
+    </>
   );
 }
 
@@ -124,11 +153,12 @@ export function RankingRowLine({
   /** 活跃列显隐（2026-11-10 地区内页专属）：默认隐藏 */
   showAct?: boolean;
 }) {
+  const t = useT();
   const cols = showAct ? RANKING_COLS : RANKING_COLS.filter((c) => c.by !== "act");
   return (
     <tr id={`id_${row.id}`} className={hl ? "hl" : undefined}>
       <td className="rank">
-        第&nbsp;<em>{row.rank}</em>&nbsp;位
+        <RankCell n={row.rank} />
       </td>
       <td className="name">
         {/* 2026-10-23 张老师要求：排行表人名新标签页打开，不破坏榜单浏览位置 */}
@@ -144,19 +174,20 @@ export function RankingRowLine({
         <td className="delta">
           {showDelta &&
             (delta === null || delta === undefined ? (
-              <span className="new" title="新上榜，暂未超越进榜名次">
+              <span className="new" title={t("新上榜，暂未超越进榜名次")}>
                 {/* 2026-11-04 张老师要求：显示「新」时前面也带上行箭头（新=未来可提升的起点） */}
-                <DeltaArrow dir="up" />新
+                <DeltaArrow dir="up" />
+                {t("新")}
               </span>
             ) : delta === 0 ? (
-              <span className="flat" title="与30天前持平">→</span>
+              <span className="flat" title={t("与30天前持平")}>→</span>
             ) : delta > 0 ? (
-              <span className="up" title={`比30天前进步${delta}位`}>
+              <span className="up" title={t("比30天前进步{n}位", { n: delta })}>
                 <DeltaArrow dir="up" />
                 {delta}
               </span>
             ) : (
-              <span className="down" title={`比30天前下降${-delta}位`}>
+              <span className="down" title={t("比30天前下降{n}位", { n: -delta })}>
                 <DeltaArrow dir="down" />
                 {-delta}
               </span>
@@ -187,12 +218,25 @@ export function RankingHead({
   /** 活跃列显隐（2026-11-10 地区内页专属）：默认隐藏 */
   showAct?: boolean;
 }) {
+  const t = useT();
+  const locale = useLocale();
   const cols = showAct ? RANKING_COLS : RANKING_COLS.filter((c) => c.by !== "act");
+  // 表头级别名（2026-12-09 张老师定：所有级别名统一用 Beg、Int、Exp）：时间列 = 级别名，
+  // 英文站用短名 LEVEL_SHORT（Beg/Int/Exp/Total），中文站仍显示 c.label（初级/中级/高级/总计）；
+  // 3BV/s 与「活跃」非级别名，原样。label 字段保持中文——它同时是「是否时间列」的判定依据
+  const headerLabel = (c: (typeof RANKING_COLS)[number]): string =>
+    c.by === "act"
+      ? t(c.label) // 「活跃」走词典通用值 Active（雷达标题专用值已拆到「活跃（雷达标题）」键，2026-12-09）
+      : c.label === "3BV/s"
+        ? c.label
+        : locale === "en" ? LEVEL_SHORT[c.by.slice(0, 3) as Level] : c.label;
+  const levelTitle = (c: (typeof RANKING_COLS)[number]): string =>
+    c.by === "act" ? t("活跃值") : c.label === "3BV/s" ? "3BV/s" : locale === "en" ? LEVEL_SHORT[c.by.slice(0, 3) as Level] : c.label + t("时间");
   return (
     <thead>
       <tr>
-        <th>排名</th>
-        <th className="name">姓名</th>
+        <th>{t("排名")}</th>
+        <th className="name">{t("姓名")}</th>
         <th>
           <SystemText />
         </th>
@@ -205,14 +249,14 @@ export function RankingHead({
                 page: undefined,
               })}
               className={c.by === by ? `current${c.by === "act" ? " act_cur" : ""}` : ""}
-              title={`按${c.by === "act" ? "活跃值" : c.label === "3BV/s" ? "3BV/s" : c.label + "时间"}排列`}
+              title={locale === "en" ? `Sort by ${headerLabel(c)}` : `按${levelTitle(c)}排列`}
             >
-              {c.label}
+              {headerLabel(c)}
             </Link>
           </th>
         ))}
         {(showDelta || deltaCol) && (
-          <th className={showDelta ? undefined : "delta_pad"}>升降</th>
+          <th className={showDelta ? undefined : "delta_pad"}>{t("升降")}</th>
         )}
       </tr>
     </thead>
@@ -221,12 +265,12 @@ export function RankingHead({
 
 /** 空数据占位行（须包在 tbody 内） */
 export function RankingEmpty({ showDelta, deltaCol, showAct = false }: { showDelta: boolean; deltaCol?: boolean; showAct?: boolean }) {
+  const t = useT();
   return (
     <tr>
       {/* 基准 11 列（排名/姓名/军衔/8 成绩列）+ 升降 +活跃（2026-11-10 地区内页专属） */}
       <td colSpan={(showDelta || deltaCol ? 1 : 0) + (showAct ? 1 : 0) + 11} style={{ textAlign: "center" }}>
-        暂无数据
-      </td>
+        {t("暂无数据")}</td>
     </tr>
   );
 }

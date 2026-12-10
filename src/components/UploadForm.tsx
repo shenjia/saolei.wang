@@ -10,6 +10,7 @@ import { evfToRawvf } from "@/lib/evf";
 import { rmvToRawvf } from "@/lib/rmv";
 import { formatRawvf, checkProgramVersion } from "@/lib/rawvf";
 import { scoreTime } from "@/lib/format";
+import { useT } from "./LocaleProvider";
 
 const MAX_SIZE = 500 * 1024; // 与服务端一致（旧版 plupload max_file_size: 500kb）
 
@@ -286,6 +287,7 @@ function queueCelebrations(
   }
 
 export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
+                                                                                const t = useT();
   const inputRef = useRef<HTMLInputElement>(null);
   const seqRef = useRef(0);
   const [items, setItems] = useState<Item[]>([]);
@@ -493,7 +495,7 @@ export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
       <div
         role="button"
         tabIndex={0}
-        aria-label="选择或拖拽录像文件"
+        aria-label={t("选择或拖拽录像文件")}
         onClick={() => inputRef.current?.click()}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
@@ -550,11 +552,10 @@ export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
           />
         </span>
         <span style={{ display: "block", color: dragOver ? "#a6e22e" : "#75715e", fontSize: 14, lineHeight: "24px", transition: "color .2s" }}>
-          {dragOver ? "松开鼠标即可添加" : "点击选择录像文件，或将文件拖拽到页面任意位置"}
+          {dragOver ? t("松开鼠标即可添加") : t("点击选择录像文件，或将文件拖拽到页面任意位置")}
         </span>
         <span style={{ display: "block", color: "#49483e", fontSize: 12, lineHeight: "20px" }}>
-          支持 mvf / avf / evf / rmv，可批量选择，单个文件不超过 500KB
-        </span>
+          {t("支持 mvf / avf / evf / rmv，可批量选择，单个文件不超过 500KB")}</span>
       </div>
       <input
         ref={inputRef}
@@ -649,8 +650,7 @@ export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
                 zIndex: 10,
               }}
             >
-              本周额度已用完，破纪录（时间/3BV/s/STNB）、参赛录像仍可上传
-              <span
+              {t("本周额度已用完，破纪录（时间/3BV/s/STNB）、参赛录像仍可上传")}<span
                 style={{
                   position: "absolute",
                   top: "100%",
@@ -662,8 +662,7 @@ export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
               />
             </span>
           )}
-          您现在还能上传 <b style={{ color: "#a6e22e" }}>{remaining}</b> 个录像
-        </span>
+          {t("您现在还能上传")}<b style={{ color: "#a6e22e" }}>{remaining}</b> {t("个录像")}</span>
         <button
           type="button"
           className={`button big ${!busy && uploadable.length > 0 ? "active" : "disabled"}`}
@@ -687,7 +686,7 @@ export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
             <path d="M6 10l6-6 6 6" />
             <path d="M4 20h16" />
           </svg>
-          {seq ? `上传中（${seq[0]}/${seq[1]}）…` : "开始上传"}
+          {seq ? `上传中（${seq[0]}/${seq[1]}）…` : t("开始上传")}
         </button>
         {items.length > 0 && (
           <button
@@ -697,8 +696,7 @@ export function UploadForm({ initialRemaining }: { initialRemaining: number }) {
             disabled={busy}
             onClick={() => applyItems([])}
           >
-            清空列表
-          </button>
+            {t("清空列表")}</button>
         )}
       </p>
     </div>

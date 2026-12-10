@@ -6,9 +6,10 @@
 //   列表类页面带筛选参数形态（?view=world 等）时只放规范形态（无参或主参数），
 //   避免与 Canonical 语义打架。
 import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/site-config";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const base = process.env.SITE_URL ?? "https://saolei.wang";
+  const base = SITE_URL;
   const now = new Date();
   const page = (path: string, priority = 0.5, changeFrequency: "daily" | "weekly" | "monthly" = "weekly") => ({
     url: `${base}${path}`,

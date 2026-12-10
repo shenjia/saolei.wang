@@ -20,6 +20,7 @@ import { NfToggle } from "./NfToggle";
 import { PageSlider, nextBatchSize, PageCache } from "./PageSlider";
 import { captureViewportAnchor, restoreViewportAnchor } from "./useNoJump";
 import { useTitleSystem } from "./TitleSystemProvider";
+import { useT as useTR } from "./LocaleProvider";
 import { STAGE_TABS_M, STAGE_TABS_C, STAGE_KEYS, type FeedStage } from "@/lib/stage";
 
 export function VideoFeed({
@@ -219,10 +220,12 @@ export function VideoFeed({
   const stageTabs = system === "c" ? STAGE_TABS_C : STAGE_TABS_M;
   const tabDefs =
     (viewerId ?? 0) > 0 ? [...stageTabs, { key: "fol", label: "关注" }] : stageTabs;
+  // tab 文案随语言（2026-12-09 i18n）。⚠️ 本组件循环变量名为 t，翻译函数用别名 tr
+  const tr = useTR();
   const tabs = tabDefs.map((t) =>
     t.key === level ? (
       <span key={t.key || "all"} className="current">
-        {t.label}
+        {tr(t.label)}
       </span>
     ) : (
       <a
@@ -233,7 +236,7 @@ export function VideoFeed({
           switchFeed(t.key, nf);
         }}
       >
-        {t.label}
+        {tr(t.label)}
       </a>
     )
   );

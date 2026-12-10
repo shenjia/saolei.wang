@@ -12,6 +12,7 @@ import { NextResponse } from "next/server";
 import { userApiAuth } from "../_user";
 import { getFollowingList, getFollowerList, type FollowListRow } from "@/lib/follow";
 import { FOLLOW_LIST_PAGESIZE } from "@/lib/config";
+import { siteUrlFromRequest } from "@/lib/site-config";
 
 /** 行输出：avatar 标记位转完整 URL（与站内 usercard / me 接口同款解析） */
 function rowOut(base: string, r: FollowListRow) {
@@ -45,7 +46,7 @@ async function list(
     side === "following"
       ? await getFollowingList(auth.ident.uid, page, FOLLOW_LIST_PAGESIZE)
       : await getFollowerList(auth.ident.uid, page, FOLLOW_LIST_PAGESIZE);
-  const base = process.env.SITE_URL ?? new URL(req.url).origin;
+  const base = siteUrlFromRequest(new URL(req.url).origin);
   return NextResponse.json({
     rows: rows.map((r) => rowOut(base, r)),
     total,

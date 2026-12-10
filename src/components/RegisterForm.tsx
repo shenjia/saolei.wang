@@ -5,6 +5,7 @@
 // - 图形验证码（2026-10-19 防小号）：/api/auth/captcha 取图，填错自动换一张并清空输入
 "use client";
 
+import { useT } from "./LocaleProvider";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { AREA_LIST } from "@/lib/config";
@@ -47,6 +48,7 @@ const TEXT_FIELDS: { key: FieldKey; label: string; type: "text" | "password"; hi
 ];
 
 export default function RegisterForm() {
+  const t = useT();
   const [values, setValues] = useState<Record<FieldKey, string>>({
     email: "",
     password: "",
@@ -199,7 +201,7 @@ export default function RegisterForm() {
                   className="reg_captcha_img"
                   src={captcha?.svg ? `data:image/svg+xml;utf8,${encodeURIComponent(captcha.svg)}` : ""}
                   alt="验证码"
-                  title="看不清？点击换一张"
+                  title={t("看不清？点击换一张")}
                   onClick={() => void loadCaptcha()}
                 />
                 <input

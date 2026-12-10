@@ -10,6 +10,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "./Toast";
+import { useT } from "./LocaleProvider";
 
 export const STAR_SPEECH_LIMIT = 30;
 
@@ -23,6 +24,7 @@ export function StarSpeechDialog({
   /** 原感言（当选当日「再修改一次」场景预填；空=全新撰写） */
   initialText?: string;
 }) {
+  const t = useT();
   const [text, setText] = useState(initialText ?? "");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -68,9 +70,9 @@ export function StarSpeechDialog({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="msg_dialog" role="dialog" aria-modal="true" aria-label="撰写当选感言">
+      <div className="msg_dialog" role="dialog" aria-modal="true" aria-label={t("撰写当选感言")}>
         <h1>
-          撰写<em>每日一星感言</em>
+          {t("撰写")}<em>{t("每日一星感言")}</em>
         </h1>
         <div className="msg_rule" />
         <textarea
@@ -94,14 +96,13 @@ export function StarSpeechDialog({
             disabled={busy || !text.trim()}
             onClick={submit}
           >
-            {busy ? "提交中…" : "提 交"}
+            {busy ? t("提交中…") : t("提 交")}
           </button>
           <button type="button" className="msg_cancel" onClick={onClose}>
-            取 消
-          </button>
+            {t("取 消")}</button>
         </p>
         {/* 预写制说明（2026-11-11 张老师定）：按钮下方深灰小字一行 */}
-        <p className="star_speech_note">当选每日一星时，将自动使用本感言，当日可再修改一次。</p>
+        <p className="star_speech_note">{t("当选每日一星时，将自动使用本感言，当日可再修改一次。")}</p>
       </div>
     </div>
   );

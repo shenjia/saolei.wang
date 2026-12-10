@@ -14,6 +14,7 @@
 
 import Link from "next/link";
 import { useState, useTransition, useRef } from "react";
+import { useT as useTR } from "../LocaleProvider";
 import { useRouter, usePathname } from "next/navigation";
 import { PageSlider, nextBatchSize } from "@/components/PageSlider";
 import { RelTime } from "@/components/RelTime";
@@ -77,6 +78,7 @@ export function TourEventsFeed({
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [pending, startTransition] = useTransition();
+  const t = useTR();
 
   const hasMore = rows.length < total;
 
@@ -152,9 +154,9 @@ export function TourEventsFeed({
   }
 
   const filterTabs: [TourEventsFilter, string][] = [
-    ["all", "全部"],
-    ["finished", "完赛"],
-    ["follow", "关注"],
+    ["all", t("全部")],
+    ["finished", t("完赛")],
+    ["follow", t("关注")],
   ];
 
   return (
@@ -162,7 +164,7 @@ export function TourEventsFeed({
       {/* 标题行与录像板块同构：h2 + tabs（comp_sec_head 底线对齐），
           tabs 走软导航换服务端数据；修饰键/中键保留真实 href 兜底 */}
       <div className="comp_sec_head">
-        <h2>动态</h2>
+        <h2>{t("动态")}</h2>
         <div className="news_tabs ranking_tabs">
           {filterTabs.map(([value, label]) =>
             value === filter ? (
@@ -215,7 +217,7 @@ export function TourEventsFeed({
                 <span className="comp_ev_text">
                   {/* 官方事件（报名开始/正式开始/正式结束）金色渲染（张老师 2026-11-18 晚定） */}
                   {e.type === 1 || e.type === 3 || e.type === 5 ? (
-                    <b className="comp_ev_official">{compEventText(e.type)}</b>
+                    <b className="comp_ev_official">{t(compEventText(e.type))}</b>
                   ) : e.type === 6 ? (
                     /* 窗口赛完赛事件（2026-11-22 张老师定）：「已完赛」金色（同官方事件）；
                        2026-11-23 张老师定：窗口到点但没有任何参赛录像的玩家＝弃赛，
@@ -226,23 +228,23 @@ export function TourEventsFeed({
                        无有效成绩（totalMs=null）标签与数字一并不出（同原口径） */
                     <>
                       {e.abandoned ? (
-                        <b className="comp_ev_abandoned">已弃赛</b>
+                        <b className="comp_ev_abandoned">{t("已弃赛")}</b>
                       ) : /* 2026-11-24 张老师定：某级别未够盘数（用了保底成绩）→
                               「未完赛」亮灰（介于金「已完赛」与暗灰「已弃赛」之间）；
                               弃赛优先，calc 为 null 的老动态维持金色「已完赛」 */
                       e.calc?.some((c) => c.fill > 0) ? (
-                        <b className="comp_ev_incomplete">未完赛</b>
+                        <b className="comp_ev_incomplete">{t("未完赛")}</b>
                       ) : (
-                        <b className="comp_ev_finished">{compEventText(e.type)}</b>
+                        <b className="comp_ev_finished">{t(compEventText(e.type))}</b>
                       )}
-                      {e.totalMs !== null && <span className="comp_ev_finish_label">最终成绩</span>}
+                      {e.totalMs !== null && <span className="comp_ev_finish_label">{t("最终成绩")}</span>}
                     </>
                   ) : e.type === 4 ? (
                     /* 成绩动态动作文本暗灰（2026-11-22 张老师定）：
                        与亮灰加粗的成绩数值区分层级，只弱化动作、数值仍突出 */
-                    <span className="comp_ev_score_action">{compEventText(e.type)}</span>
+                    <span className="comp_ev_score_action">{t(compEventText(e.type))}</span>
                   ) : (
-                    compEventText(e.type)
+                    t(compEventText(e.type))
                   )}
                   {/* 成绩数字+提升幅度拆到行右独立列（2026-11-22 气泡改造），此处不再渲染 */}
                 </span>
@@ -302,17 +304,17 @@ export function TourEventsFeed({
         <div className="comp_section_empty">
           {author
             ? filter === "finished"
-              ? "暂无该玩家的完赛动态"
+              ? t("暂无该玩家的完赛动态")
               : filter === "follow"
-                ? "暂无该玩家的关注动态"
-                : "暂无该玩家的动态"
+                ? t("暂无该玩家的关注动态")
+                : t("暂无该玩家的动态")
             : filter === "follow" && !loggedIn
-              ? "请先登录后再查看关注动态"
+              ? t("请先登录后再查看关注动态")
               : filter === "finished"
-                ? "暂无完赛动态"
+                ? t("暂无完赛动态")
                 : filter === "follow"
-                  ? "暂无关注动态"
-                  : "暂无动态"}
+                  ? t("暂无关注动态")
+                  : t("暂无动态")}
           {author ? (
             <>
               {"　"}

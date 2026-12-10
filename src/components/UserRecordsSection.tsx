@@ -15,9 +15,10 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { ChartCard, LEVEL_COLORS, type MetricSectionData } from "./RecordsCurves";
-import { UNREACHABLE_3BV, type VideoLevel } from "@/lib/config";
+import { LEVEL_SHORT, UNREACHABLE_3BV, type VideoLevel } from "@/lib/config";
 import { gradeColor } from "@/lib/videoscore";
 import { scoreTime } from "@/lib/format";
+import { useT, useLocale } from "./LocaleProvider";
 import type { UserRecordBvCell, UserRecordBvWalls } from "@/lib/records";
 
 type LevelKey = MetricSectionData["levels"][number]["level"];
@@ -117,6 +118,9 @@ function RecordBvWall({
   }
   const wallRef = useRef<HTMLDivElement | null>(null);
   const [tip, setTip] = useState<WallTip | null>(null);
+  // 悬停气泡 / aria 文案走 i18n（2026-12-09 en 版扫尾）
+  const t = useT();
+  const locale = useLocale();
 
   if (values.length === 0) return null;
   // 十位分段（一行 10 格，个位对齐；末段不足 10 个仍占前几列，格子宽度不变）
@@ -152,7 +156,7 @@ function RecordBvWall({
     <div
       className="rw_wall"
       ref={wallRef}
-      aria-label={`${METRIC_LABELS[metric]}BV 纪录墙`}
+      aria-label={`${t(METRIC_LABELS[metric])} ${t("BV纪录墙")}`}
       onMouseLeave={() => setTip(null)}
     >
       {[...bands.entries()].map(([lo, bvs]) => (
@@ -204,17 +208,17 @@ function RecordBvWall({
           {tip.v !== null ? (
             <>
               <span>
-                {METRIC_LABELS[metric]}：
+                {t("{level}{metric}：", { level: "", metric: t(METRIC_LABELS[metric]) })}
                 <em>{metric === "time" ? scoreTime(tip.v) : fmtMetric(metric, tip.v)}</em>
-                {metric === "time" && " 秒"}　评级：
+                {metric === "time" && (locale === "en" ? "s" : " 秒")}{locale === "en" ? " " : "　"}{t("评级：")}
                 <b className="rw_grade" style={{ color: gradeColor(tip.grade) }}>
                   {tip.grade}
                 </b>
               </span>
-              {tip.vid > 0 && <span className="rw_hint">点击查看录像</span>}
+              {tip.vid > 0 && <span className="rw_hint">{t("点击查看录像")}</span>}
             </>
           ) : (
-            <span>暂无成绩</span>
+            <span>{t("暂无成绩")}</span>
           )}
         </i>
       )}
@@ -233,6 +237,10 @@ export function UserRecordsSection({
   /** 级别 3BV 区间（level_3bv_range，与收集墙同源；缺行时墙退回已达成并集） */
   ranges?: Partial<Record<VideoLevel, { min: number; max: number }>>;
 }) {
+  const t = useT();
+  const locale = useLocale();
+  // en 级别 tab 用简称 Beg/Int/Exp/Total（2026-12-09 张老师定）；zh 用服务端传来的全称
+  const levelLabel = (lv: LevelKey, fallback: string) => (locale === "en" ? LEVEL_SHORT[lv === "total" ? "sum" : lv] : fallback);
   const [level, setLevel] = useState<LevelKey>("total");
   const [metric, setMetric] = useState<MetricKey>("time");
   const sec = sections.find((s) => s.metric === metric) ?? sections[0];
@@ -241,7 +249,7 @@ export function UserRecordsSection({
   return (
     <div className="box" id="user_records">
       <div className="news_head">
-        <h1 className="gray">纪录</h1>
+        <h1 className="gray">{t("纪录")}</h1>
         {/* 级别筛选：紧贴标题（与动态板块 tabs 同构 div.news_tabs.ranking_tabs） */}
         <div className="news_tabs ranking_tabs" aria-label="级别筛选">
           {LEVEL_ORDER.map((lv) => {
@@ -249,7 +257,7 @@ export function UserRecordsSection({
             if (!l) return null;
             return lv === level ? (
               <span key={lv} className="current">
-                {l.levelName}
+                {levelLabel(lv, t(l.levelName))}
               </span>
             ) : (
               <a
@@ -260,7 +268,7 @@ export function UserRecordsSection({
                   setLevel(lv);
                 }}
               >
-                {l.levelName}
+                {levelLabel(lv, t(l.levelName))}
               </a>
             );
           })}
@@ -270,7 +278,7 @@ export function UserRecordsSection({
           {METRIC_TABS.map(([m, label]) =>
             m === metric ? (
               <span key={m} className="current">
-                {label}
+                {t(label)}
               </span>
             ) : (
               <a
@@ -281,7 +289,7 @@ export function UserRecordsSection({
                   setMetric(m);
                 }}
               >
-                {label}
+                {t(label)}
               </a>
             )
           )}
@@ -290,8 +298,8 @@ export function UserRecordsSection({
       <div className="rec_group">
         <ChartCard
           key={`${metric}-${level}`}
-          chart={{ metric, metricName: sec.metricName, points: cur?.points ?? [] }}
-          levelName={cur?.levelName ?? ""}
+          chart={{ metric, metricName: t(sec.metricName), points: cur?.points ?? [] }}
+          levelName={cur ? levelLabel(cur.level, t(cur.levelName)) : ""}
           color={LEVEL_COLORS[level]}
         />
         {/* BV 纪录墙（2026-11-16 张老师需求）：仅初中高级出现（总计无 BV 轴） */}

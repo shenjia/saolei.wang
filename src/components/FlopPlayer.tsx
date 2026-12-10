@@ -9,6 +9,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useT } from "./LocaleProvider";
 
 declare global {
   interface Window {
@@ -972,6 +973,7 @@ const MASK_EXIT_SCRIPT = `
     };
   }, []);
 
+  const t = useT();
   return (
     <iframe
       ref={(el) => {
@@ -980,7 +982,7 @@ const MASK_EXIT_SCRIPT = `
       }}
       className="flop-player-iframe flop-player-display-none"
       src="/play/index.html"
-      title="录像播放器"
+      title={t("录像播放器")}
     />
   );
 }

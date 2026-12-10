@@ -11,11 +11,13 @@ import { getSession } from "@/lib/auth";
 import { UploadForm } from "@/components/UploadForm";
 import { RankingRules } from "@/components/RankingRules";
 import { countWeeklyUploads, weeklyUploadLimit, sumDonateCents } from "@/core/src/lib/anticheat";
+import { getI18n } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "上传录像" };
 
 export default async function VideoUploadPage() {
+                                                 const { t } = await getI18n();
   const session = await getSession();
   if (!session) redirect("/account/login");
 
@@ -29,60 +31,51 @@ export default async function VideoUploadPage() {
   return (
     <div id="page" className="main">
       <div className="video_upload box center">
-        <h1>上传录像</h1>
+        <h1>{t("上传录像")}</h1>
         {/* 支持格式说明（2026-11-02 张老师：从规则板块拿回标题下作正文，原样式；
             2026-11-07 补 Viennasweeper 4.0.0b2 rmv——版本闸见 rawvf.checkProgramVersion；
             11:35 张老师改版式：一行三项（元扫雷殿后），ul 换回段落（li 字号偏小），
             格式名 avf/evf/rmv 用站点黄 #fdc61d；
             12:20 张老师定：软件名亮灰 #b1b1a4（站点次级标题同灰），整行字号 13，
             仅格式名保持基准 14px） */}
-        <p>本站目前支持以下录像格式上传：</p>
+        <p>{t("本站目前支持以下录像格式上传：")}</p>
         <p style={{ fontSize: 13 }}>
           <a href="/download/Metasweeper_3.3.4.exe" download>
-            <em style={{ color: "#b1b1a4" }}>元扫雷 3.3.4+</em>
+            <em style={{ color: "#b1b1a4" }}>{t("元扫雷 3.3.4+")}</em>
           </a>{" "}
-          生成的{" "}
-          <em style={{ color: "#fdc61d", fontSize: 14 }}>evf</em> 录像
-          {" "}
+          {t("生成的")}{" "}
+          <em style={{ color: "#fdc61d", fontSize: 14 }}>evf</em> {t("录像")}{" "}
           <span style={{ color: "#636359" }}>/</span>{" "}
           <a href="/download/Arbiter_0.52.3.zip" download>
             <em style={{ color: "#b1b1a4" }}>Minesweeper Arbiter 0.52.3+</em>
           </a>{" "}
-          生成的{" "}
-          <em style={{ color: "#fdc61d", fontSize: 14 }}>avf</em> 录像
-          {" "}
+          {t("生成的")}{" "}
+          <em style={{ color: "#fdc61d", fontSize: 14 }}>avf</em> {t("录像")}{" "}
           <span style={{ color: "#636359" }}>/</span>{" "}
           <a href="/download/Viennasweeper_4.0.0.zip" download>
             <em style={{ color: "#b1b1a4" }}>Viennasweeper 4.0.0+</em>
           </a>{" "}
-          生成的{" "}
-          <em style={{ color: "#fdc61d", fontSize: 14 }}>rmv</em> 录像
-        </p>
+          {t("生成的")}{" "}
+          <em style={{ color: "#fdc61d", fontSize: 14 }}>rmv</em> {t("录像")}</p>
         <UploadForm initialRemaining={remaining} />
       </div>
       {/* 上传规则板块（2026-11-02 张老师：说明文字沉底，形态同排行页底部排行规则）；
           实时剩余行 14:22 改移「开始上传」按钮左（UploadForm 内），板块不再带 footer */}
       <RankingRules
-        title="上传规则"
+        title={t("上传规则")}
         items={[
           <>
-            <b>先审后排</b>：上传成功后的录像，需要通过管理员的审核，成绩才能计入排行。
-          </>,
+            <b>{t("先审后排")}</b>{t("：上传成功后的录像，需要通过管理员的审核，成绩才能计入排行。")}</>,
           <>
-            <b>3BV限制</b>：排行可接受的初级最低 3BV 为 <i>2</i>，中级最低 <i>30</i>，高级最低 <i>100</i>
-            。低于以上3BV的录像仍可上传，但成绩不能加入排行。
-          </>,
+            <b>{t("3BV限制")}</b>{t("：排行可接受的初级最低 3BV 为")}<i>2</i>{t("，中级最低")}<i>30</i>{t("，高级最低")}<i>100</i>
+            {t("。低于以上3BV的录像仍可上传，但成绩不能加入排行。")}</>,
           <>
-            <b>录像来源</b>：在线练习产生的录像无法上传（排行模式录像将由服务器生成，不支持外部上传）。
-          </>,
+            <b>{t("录像来源")}</b>{t("：在线练习产生的录像无法上传（排行模式录像将由服务器生成，不支持外部上传）。")}</>,
           <>
-            <b>每周限额</b>：每账户每周最多上传<i>100</i>个录像（破纪录、参赛录像不受限制），对本站
-            {/* 绿色链接（2026-11-02 张老师二改：不再亮灰 hover） */}
+            <b>{t("每周限额")}</b>{t("：每账户每周最多上传")}<i>100</i>{t("个录像（破纪录、参赛录像不受限制），对本站")}{/* 绿色链接（2026-11-02 张老师二改：不再亮灰 hover） */}
             <Link href="/page/donate" style={{ color: "#a6e22e" }}>
-              提供赞助
-            </Link>
-            可大大提升上传限额。
-          </>,
+              {t("提供赞助")}</Link>
+            {t("可大大提升上传限额。")}</>,
         ]}
       />
     </div>

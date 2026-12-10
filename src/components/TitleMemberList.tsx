@@ -12,11 +12,12 @@ import { useState, useRef } from "react";
 import Link from "next/link";
 import type { TitleMemberRow } from "@/lib/queries";
 import { scoreTime, formatDate } from "@/lib/format";
-import { INVALID_3BVS_TIP } from "@/lib/config";
+import { INVALID_3BVS_TIP, LEVEL_SHORT, type Level } from "@/lib/config";
 import { RankingName, TitleBadge } from "./Cells";
 import { SystemText } from "./SystemText";
 import { noFocusJump } from "./useKeepScroll";
 import { TotalCount } from "./TotalCount";
+import { useLocale } from "./LocaleProvider";
 
 const COLS: { by: string; label: string; cls: string }[] = [
   { by: "beg_time", label: "初级", cls: "c_beg" },
@@ -86,6 +87,11 @@ export function TitleMemberList({
   const [loading, setLoading] = useState(false);
   const [locating, setLocating] = useState(false);
   const [located, setLocated] = useState(false);
+  const locale = useLocale();
+  // 表头级别名（2026-12-09 张老师定：级别名统一用 Beg/Int/Exp）：时间列 = 级别名，英文站
+  // 显示短名 LEVEL_SHORT，中文站仍显示 label；3BV/s 非级别名原样
+  const headerLabel = (c: (typeof COLS)[number]): string =>
+    c.label === "3BV/s" || locale !== "en" ? c.label : LEVEL_SHORT[c.by.slice(0, 3) as Level];
 
   async function fetchPage(cur: number): Promise<{ rows: TitleMemberRow[]; hasMore: boolean }> {
     const res = await fetch(
@@ -151,7 +157,7 @@ export function TitleMemberList({
             <th>
               <SystemText />
             </th>
-            {isReserve ? <th>注册时间</th> : COLS.map((c) => <th key={c.by}>{c.label}</th>)}
+            {isReserve ? <th>注册时间</th> : COLS.map((c) => <th key={c.by}>{headerLabel(c)}</th>)}
           </tr>
         </thead>
         <tbody>

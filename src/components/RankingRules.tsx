@@ -16,10 +16,10 @@ export function Num({ children }: { children: ReactNode }) {
 
 /** 「如何加入排行？」按钮（2026-10-15 张老师要求：从翻页控件右侧移入各排行规则板块
     底部；登录未入榜时由页面层判条件传入 RankingRules.footer） */
-export function JoinRankingHelp() {
+export function JoinRankingHelp({ en = false }: { en?: boolean }) {
   return (
-    <Link href="/page/help" className="button small join_btn" title="了解如何上传录像、加入排行榜">
-      如何加入排行？
+    <Link href="/page/help" className="button small join_btn" title={en ? "How to upload videos and join the rankings" : "了解如何上传录像、加入排行榜"}>
+      {en ? "How to join the ranking?" : "如何加入排行？"}
     </Link>
   );
 }

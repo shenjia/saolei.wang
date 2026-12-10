@@ -22,7 +22,8 @@ import { flushSync } from "react-dom";
 import { useRouter } from "next/navigation";
 import type { RankingRow } from "@/lib/queries";
 import type { RankingBy } from "@/lib/config";
-import { RankingHead, RankingRowLine, RankingEmpty, type TitledRow } from "./RankingRows";
+import { RankingHead, RankingRowLine, RankingEmpty, RANKING_COL_WIDTHS, RANKING_COL_WIDTHS_EN, AREA_COL_WIDTHS, AREA_COL_WIDTHS_EN, type TitledRow } from "./RankingRows";
+import { useLocale } from "./LocaleProvider";
 import { PageSlider, nextBatchSize, PageCache } from "./PageSlider";
 import { captureViewportAnchor, restoreViewportAnchor } from "./useNoJump";
 import { toast, toastLoadingDone } from "./Toast";
@@ -59,6 +60,17 @@ const NEARBY_PAGES = 30; // 未加载时最多并发拉取的页数（每页 20 
 
 export function RankingFeed(props: RankingFeedProps) {
   const { by, base, params, total, pageSize, reserveDelta, colWidths, showAct } = props;
+  // en 版列宽分流（2026-12-09 张老师定）：Titles 列只留徽章、Player 列加宽。
+  // 调用方传 zh 宽度常量，en 在此整体换用 *_EN 版（列数一致，直接替换）。
+  const { locale } = { locale: useLocale() };
+  const effWidths =
+    locale === "en" && colWidths
+      ? colWidths === RANKING_COL_WIDTHS
+        ? RANKING_COL_WIDTHS_EN
+        : colWidths === AREA_COL_WIDTHS
+          ? AREA_COL_WIDTHS_EN
+          : colWidths
+      : colWidths;
   const [rows, setRows] = useState(props.initial);
   const [deltas, setDeltas] = useState<Map<number, number | null> | undefined>(props.initialDeltas);
   const nextPage = useRef(Math.floor((props.initial.at(-1)?.rank ?? 0) / pageSize) + 1);
@@ -94,7 +106,7 @@ export function RankingFeed(props: RankingFeedProps) {
   const deltaCol = reserveDelta === true;
   // fixed 布局：列宽只由 colgroup 决定（与行内容无关），NF 开关/翻页零跳列。
   // 地区内页（showAct，13 列）colgroup 在升降列缺席时也生效——活跃列同样需要钉宽
-  const colGroup = colWidths && (deltaCol || showAct) ? colWidths : undefined;
+  const colGroup = effWidths && (deltaCol || showAct) ? effWidths : undefined;
 
   function scrollToRow(id: number) {
     const el = document.getElementById(`id_${id}`);

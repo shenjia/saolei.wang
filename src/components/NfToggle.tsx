@@ -10,6 +10,8 @@
 
 "use client";
 
+import { useT } from "./LocaleProvider";
+
 export function NfToggle({
   active,
   onToggle,
@@ -27,6 +29,8 @@ export function NfToggle({
   /** 禁用态（排行中地区/世界/进步等不支持 NF 的榜单） */
   disabled?: boolean;
 }) {
+  // 气泡文案 i18n（2026-12-09 en 扫尾）；tip 默认「只显示 NF 录像」走词典
+  const t = useT();
   return (
     <button
       type="button"
@@ -36,7 +40,7 @@ export function NfToggle({
       onClick={() => onToggle(!active)}
     >
       {label}
-      <span className="tip">{tip}</span>
+      <span className="tip">{t(tip)}</span>
     </button>
   );
 }

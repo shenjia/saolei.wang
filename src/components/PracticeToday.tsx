@@ -15,6 +15,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { getLocalPracticeToday, practiceLocalKey } from "@/lib/practice-local";
 import { RankedTodayLine } from "@/components/RankedTodayLine";
+import { useT } from "./LocaleProvider";
 
 const GREEN = "#a6e22e"; // 站内标准绿（.logo a h1 hover / Sparkline 默认色）
 
@@ -61,6 +62,7 @@ function smoothPath(pts: [number, number][]): string {
  *  ⚠️ 触屏 tap 的指针序列以 pointerleave 结尾（触摸指针抬起即移除）——leave 只清鼠标态，
  *  触屏靠「tap 曲线外其他区域」的全局 pointerdown 收尾（下方 useEffect）。 */
 function ActLine({ values, height }: { values: number[]; height: number }) {
+  const t = useT();
   const [idx, setIdx] = useState<number | null>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const n = values.length;
@@ -119,8 +121,8 @@ function ActLine({ values, height }: { values: number[]; height: number }) {
       </svg>
       {idx !== null && (
         <div className="pt_tip" style={{ left: `clamp(50px, ${(idx * step).toFixed(2)}%, calc(100% - 50px))` }}>
-          <span className="pt_tip_date">{dt.getMonth() + 1}月{dt.getDate()}日</span>
-          <span className="pt_tip_act">活跃值<b>+{values[idx]}</b></span>
+          <span className="pt_tip_date">{dt.getMonth() + 1}{t("月")}{dt.getDate()}{t("日")}</span>
+          <span className="pt_tip_act">{t("活跃值")}<b>+{values[idx]}</b></span>
         </div>
       )}
     </div>
@@ -175,6 +177,7 @@ export function PracticeToday({
   /** 登录态：true=信任服务端；false=读 localStorage（今日局数） */
   logged: boolean;
 }) {
+  const t = useT();
   // 未登录：水合后从 localStorage 取「今日完成/尝试」（走势图已撤，不再读本地趋势）。
   // getSnapshot 必须返回缓存引用（每次新建对象会触发无限重渲）——ref 内按内容判等换新。
   const snapRef = useRef<{ p: number; w: number } | null>(null);
@@ -214,21 +217,21 @@ export function PracticeToday({
         </p>
       )}
       <p className="pt_line">
-        <span className="lead">今日已完成</span>
+        <span className="lead">{t("今日已完成")}</span>
         <b className="mine">{myWon}</b>
         <span className="sep">/</span>
         <b className="total">{myPlayed}</b>
-        <span className="lead">局</span>
+        <span className="lead">{t("局")}</span>
         {r !== null && (
           <span className="rate">
-            胜率 <b className="ratev">{r}%</b>
+            {t("胜率")}<b className="ratev">{r}%</b>
           </span>
         )}
       </p>
       <p className="pt_sub">
-        共<b className="users">{users}</b>位雷友完成<b className="net">{netWon}</b>
+        {t("共")}<b className="users">{users}</b>{t("位雷友完成")}<b className="net">{netWon}</b>
         <span className="sep"> / </span>
-        <b className="netb">{net}</b>局{rNet !== null && <span className="rate">胜率 <b className="ratev">{rNet}%</b></span>}
+        <b className="netb">{net}</b>{t("局")}{rNet !== null && <span className="rate">{t("胜率")}<b className="ratev">{rNet}%</b></span>}
       </p>
       {/* 我的活跃值单线（2026-11-11 改版；未登录不渲染） */}
       {trend && (

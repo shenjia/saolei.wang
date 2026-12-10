@@ -19,6 +19,7 @@ import { dualTitles, getThunderKingThreshold } from "@/lib/title-system";
 import { RankingNav } from "@/components/RankingNav";
 import { ActiveFeed, type TitledActiveRow } from "@/components/ActiveFeed";
 import { RankingRules } from "@/components/RankingRules";
+import { getI18n } from "@/lib/i18n/server";
 
 // 活跃榜页底规则板块（配色与各排行页同口径：金只留小标题，正文数字 <i> 亮灰）
 // 2026-11-10 张老师定：「分项列」条删除；「活跃指数」条改为合并一句话口径
@@ -40,12 +41,29 @@ const ACTIVE_RULES = [
   </>,
 ];
 
+const ACTIVE_RULES_EN = [
+  <>
+    <b>Activity index</b>: playing ranked online games or uploading videos — Beg <i>1</i> pt per game, Int <i>2</i> pts (<i>1</i> if over half completed), Exp <i>10</i> pts (over-half completions discounted by completion rate, rounded); unranked online play earns nothing for Beg and Custom, Int <i>1</i> pt, Exp <i>5</i> pts per game. Watching videos or spectating plays earns <i>1</i> pt per minute (spectating capped at <i>300</i> pts/day); posting a video/article comment <i>1</i> pt; logging in <i>1</i> pt per day.
+  </>,
+  <>
+    <b>Sorting</b>: by activity index descending by default; click the <i>Beg/Int/Exp/Views/Comments/Logins/Activity</i> headers to re-sort (hover a header for its scope).
+  </>,
+  <>
+    <b>Validity</b>: uploads, plays, watching, comments and visits must come from normal accounts; blocked videos and comments are not counted.
+  </>,
+  <>
+    <b>Update frequency</b>: snapshots recompute every minute; watch/visit/upload/comment/review changes enter within about <i>1</i> minute; bans take effect immediately.
+  </>,
+];
+
 export async function ActiveRankingView({
   sp,
 }: {
   sp: Record<string, string | undefined>;
 }) {
   const by: ActiveBy = ACTIVE_BYS.includes(sp.by as ActiveBy) ? (sp.by as ActiveBy) : "act";
+  const { locale: actLocale } = await getI18n();
+  const actEn = actLocale === "en";
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
   const { rows, total, pageSize } = await getActiveRanking(page, undefined, by);
   // 军衔双体系评估（与进步榜同构；无高级成绩 expTime=0 → title() 返回无军衔档）
@@ -94,7 +112,7 @@ export async function ActiveRankingView({
     <div id="page" className="main ranking_old">
       <div className="box ranking_box">
         <div className="page_head">
-          <h1 className="page_title">活跃排行</h1>
+          <h1 className="page_title">{actEn ? "Active Ranking" : "活跃排行"}</h1>
           <RankingNav current="active" by={by === "act" ? undefined : by} me={me} />
         </div>
         {/* 切排序/whereami 落地即换 key 重挂（Feed 软导航 initial 不重置铁律） */}
@@ -107,7 +125,10 @@ export async function ActiveRankingView({
           initialHl={hl}
         />
       </div>
-      <RankingRules title="活跃排行规则" items={ACTIVE_RULES} />
+      <RankingRules
+        title={actEn ? "Active Ranking Rules" : "活跃排行规则"}
+        items={actEn ? ACTIVE_RULES_EN : ACTIVE_RULES}
+      />
     </div>
   );
 }

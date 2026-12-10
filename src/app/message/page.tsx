@@ -24,6 +24,7 @@ import { MessageFeed } from "@/components/MessageFeed";
 import { Tabs } from "@/components/Pager";
 import { ClearButton, MarkAllReadButton, SendMessageForm } from "@/components/MessageForms";
 import { StarSpeechAutoDialog } from "@/components/StarSpeechAutoDialog";
+import { getI18n } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "消息" };
@@ -33,6 +34,7 @@ export default async function MessagePage({
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
+    const { t } = await getI18n();
   const session = await getSession();
   if (!session) redirect("/account/login");
 
@@ -61,17 +63,17 @@ export default async function MessagePage({
       {speech && !speechWritten && <StarSpeechAutoDialog />}
       <div className="box">
         <div className="page_head">
-          <h1 className="page_title">消息</h1>
+          <h1 className="page_title">{t("消息")}</h1>
           <Tabs
             base="/message"
             params={{}}
             name="type"
             current={type}
             options={[
-              ["all", "全部"],
-              ["system", "系统"],
-              ["private", "私信"],
-              ["sent", "已发送"],
+              ["all", t("全部")],
+              ["system", t("系统")],
+              ["private", t("私信")],
+              ["sent", t("已发送")],
             ]}
           />
           {/* 已发送视角无「收件」概念：全部已读/清空按钮不适用（发出的记录不可删） */}
@@ -95,7 +97,7 @@ export default async function MessagePage({
       {/* 旧链 /message/send.asp?id=N 仍 301 到 ?to=N（proxy.ts），表单保留 */}
       {to && (
         <div className="box">
-          <h2>发消息</h2>
+          <h2>{t("发消息")}</h2>
           <SendMessageForm to={to} toName={toName} authorId={session.uid} />
         </div>
       )}

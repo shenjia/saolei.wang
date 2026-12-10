@@ -7,8 +7,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import LoginPanel from "./LoginPanel";
+import { useT } from "./LocaleProvider";
 
 export function LoginModal() {
+  const t = useT();
   const [open, setOpen] = useState(false);
   const router = useRouter();
 
@@ -48,7 +50,7 @@ export function LoginModal() {
         <a
           className="login_close"
           href="#"
-          aria-label="关闭"
+          aria-label={t("关闭")}
           onClick={(e) => (e.preventDefault(), setOpen(false))}
         >
           ×

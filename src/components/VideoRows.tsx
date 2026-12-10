@@ -1,3 +1,5 @@
+"use client";
+
 // 录像紧凑行的共享渲染件（2026-09-24 从 VideoTable 抽出）：
 // /video 列表（服务端整页）与首页「最新录像」版块（客户端「加载更多」）共用，
 // 保证两处列定义/配色/字号完全一致。
@@ -13,6 +15,7 @@ import {
   INVALID_STNB_TIP,
   INVALID_TIME_TIP,
   LEVEL_NAMES,
+  LEVEL_SHORT,
   MIN_3BV_FOR_3BVS,
   VIDEO_LIST_DEFAULT_DIR,
   type VideoLevel,
@@ -24,6 +27,7 @@ import { TOUR_METRIC_SHORT, type TourMetricKey } from "@/lib/tour-metric";
 import { RelTime } from "./RelTime";
 import { AvatarCell, TitleBadge } from "./Cells";
 import { buildUrl } from "./Pager";
+import { useLocale, useT } from "./LocaleProvider";
 
 // 2008 版级别配色（.Beg/.Int/.Exp + a.XXX 亮一档链接变体）
 const LEVEL_CLS: Record<VideoLevel, string> = { beg: "lv_beg", int: "lv_int", exp: "lv_exp" };
@@ -44,7 +48,7 @@ const SOFTWARE_ICONS: Record<
   Clone: { icon: "/images/software/clone.png", name: "Minesweeper Clone" },
   Vienna: { icon: "/images/software/vienna.png", name: "Viennasweeper", pixel: true },
   "Saolei.wang": { icon: "/images/software/saolei.png", name: "Saolei.wang" },
-  "元扫雷": { icon: "/images/software/yuansaolei.png", name: "元扫雷" },
+  "元扫雷": { icon: "/images/software/yuansaolei.png", name: "Metasweeper" }, // en 气泡名（2026-12-09）
 };
 
 function softwareIcon(software: string): {
@@ -85,10 +89,11 @@ export function SoftwareIcon({
   version: string;
   detail?: boolean;
 }) {
+  const t = useT();
   const sw = softwareIcon(software);
   if (!sw) {
     return detail ? null : (
-      <span className="sw_icon sw--text" data-tip="未知软件" aria-label="未知软件">
+      <span className="sw_icon sw--text" data-tip={t("未知软件")} aria-label={t("未知软件")}>
         ?
       </span>
     );
@@ -159,6 +164,7 @@ export function VideoHead({
   hideIoe?: boolean;
   tourMetric?: TourMetricKey;
 }) {
+  const t = useT();
   // 各列排序链接（order/dir 进 URL：显式态才带——默认排序 URL 省略 order）
   function col(order: VideoListOrder, label: string, title: string) {
     if (!sort) return label;
@@ -201,15 +207,19 @@ export function VideoHead({
   return (
     <thead>
       <tr>
-        <th>上传者</th>
-        {/* 软件（2026-10-29 张老师需求）：级别列之前，图标+hover 全名气泡（VideoRowLine 同步） */}
-        <th className="c sw">软件</th>
-        <th>级别</th>
-        <th>{col("time", "成绩", "按成绩排列（快在前）")}</th>
+        <th>{t("上传者")}</th>
+        {/* 软件（2026-10-29 张老师需求）：级别列之前，图标+hover 全名气泡（VideoRowLine 同步）。
+            列名走**语境键**（2026-12-10 张老师报「首页和玩家主页的录像区列名 Software 改成 Soft，
+            录像详情页的 Software 不变」）：列表表头是窄列，与同表头的 C / V（评论/点击）同属缩写口径；
+            详情页信息行仍用通用键「软件」＝Software。本组件 VideoHead 被首页/玩家主页/录像页/
+            比赛页的列表共用，列表表头统一显示 Soft（zh 由 t() 剥后缀仍显示「软件」）。 */}
+        <th className="c sw">{t("软件（列表表头）")}</th>
+        <th>{t("级别")}</th>
+        <th>{col("time", t("成绩（列头）"), t("按成绩排列（快在前）"))}</th>
         {/* 定向视图（3BV 精确筛选）下 3BV 整列同值，禁排序纯文本（2026-10-20）。
             th 上的 bv/bvs/ioe/stnb 区分类名（2026-10-28）：移动端 #video/#user_videos
             需要单独放行 3BV/s 列（globals.css 媒体查询按类名定向隐藏） */}
-        <th className="c bv">{noSort3bv ? "3BV" : col("3bv", "3BV", "按 3BV 排列（大在前）")}</th>
+        <th className="c bv">{noSort3bv ? "3BV" : col("3bv", "3BV", t("按 3BV 排列（大在前）"))}</th>
         {/* 2026-11-22 比赛计分项列：tourMetric 非 time/3bv/s/stnb 时，3BV/s 与 STNB
             两列一起去掉、换为一列「比赛计分项」（惜步杯显示 Crossings；thrp/ioe 同理）。
             比赛录像区恒 hideIoe（无 IOE 列），swap 列落位在 3BV 原两列的位置。
@@ -220,29 +230,29 @@ export function VideoHead({
             {col(tourMetric, TOUR_METRIC_SHORT[tourMetric], tourMetricSortTitle(tourMetric))}
           </th>
         ) : (
-          <th className="c bvs">{col("3bvs", "3BV/s", "按 3BV/s 排列（快在前）")}</th>
+          <th className="c bvs">{col("3bvs", "3BV/s", t("按 3BV/s 排列（快在前）"))}</th>
         )}
         {/* 2026-10-20 张老师需求：新增 IOE（效率）/STNB（判雷）指标列，可点击排序；
             2026-10-28 hideIoe（张老师需求）：首页/用户主页不输出 IOE 列 */}
-        {!hideIoe && <th className="c ioe">{col("ioe", "IOE", "按效率 IOE 排列（大在前）")}</th>}
+        {!hideIoe && <th className="c ioe">{col("ioe", "IOE", t("按效率 IOE 排列（大在前）"))}</th>}
         {!(tourMetric && !hideMetricSwap(tourMetric)) && (
-          <th className="c stnb">{col("stnb", "STNB", "按判雷 STNB 排列（大在前）")}</th>
+          <th className="c stnb">{col("stnb", "STNB", t("按判雷 STNB 排列（大在前）"))}</th>
         )}
         <th>
           {/* 评论/点击同列两个独立排序入口（张老师要求均可触发排序） */}
           {sort ? (
             <>
-              {col("comments", "评论", "按评论数排列（多在前）")}
+              {col("comments", t("评论"), t("按评论数排列（多在前）"))}
               {" / "}
-              {col("clicks", "点击", "按点击数排列（多在前）")}
+              {col("clicks", t("点击"), t("按点击数排列（多在前）"))}
             </>
           ) : (
-            "评论 / 点击"
+            t("评论 / 点击")
           )}
         </th>
         {/* 2026-09-26 张老师要求：上传时间移到最右列；2026-10-15 可点击；2026-10-23 纳入
             升降序切换（显式态可高亮+箭头，默认倒序最新在前 → 再点转正序最早在前） */}
-        <th>{col("id", "上传时间", "按上传时间排列（默认倒序，点击切换升降序）")}</th>
+        <th>{col("id", t("上传时间"), t("按上传时间排列（默认倒序，点击切换升降序）"))}</th>
       </tr>
     </thead>
   );
@@ -289,6 +299,8 @@ export function VideoRowLine({
   hideIoe?: boolean;
   tourMetric?: TourMetricKey;
 }) {
+  const t = useT();
+  const locale = useLocale();
   const scores = videoScores(v.board3bv, v.realTime, v.level as VideoLevel);
   const lvCls = LEVEL_CLS[v.level as VideoLevel] ?? "";
   // 运气盘（noRecord，2026-11-02 张老师定）：所有成绩划掉——时间/3BV/s/STNB 三个
@@ -310,9 +322,13 @@ export function VideoRowLine({
       <td className="c sw">
         <SoftwareIcon software={v.software} version={v.version} />
       </td>
-      <td className={`level ${lvCls}`}>{LEVEL_NAMES[v.level as VideoLevel] ?? v.level}</td>
+      {/* 级别列（2026-12-09 张老师定：级别名统一用 Beg/Int/Exp）：英文站显示短名，
+          中文站不变；level 落在 LEVEL_SHORT 之外（自定义盘等）回落原值 */}
+      <td className={`level ${lvCls}`}>
+        {locale === "en" ? (LEVEL_SHORT[v.level as VideoLevel] ?? v.level) : t(LEVEL_NAMES[v.level as VideoLevel] ?? v.level)}
+      </td>
       <td className={`score ${lvCls}${highlight === "time" ? " current" : ""}`}>
-        <Link href={`/video/${v.id}`} target="_blank" prefetch={false} title="点击查看录像">
+        <Link href={`/video/${v.id}`} target="_blank" prefetch={false} title={t("点击查看录像")}>
           {v.noRecord ? (
             <del data-tip={INVALID_TIME_TIP} aria-label={INVALID_TIME_TIP}>{scoreTime(scores.time)}</del>
           ) : (
@@ -320,7 +336,7 @@ export function VideoRowLine({
           )}
         </Link>
         {v.noflag && (
-          <span className="nf" title="仅用左键点击完成游戏，全程不用右键标雷">
+          <span className="nf" title={t("仅用左键点击完成游戏，全程不用右键标雷")}>
             NF
           </span>
         )}
@@ -337,21 +353,20 @@ export function VideoRowLine({
             data-tip={v.tournamentName}
             aria-label={`参赛录像：${v.tournamentName}`}
           >
-            赛
-          </Link>
+            {t("赛")}</Link>
         )}
         {/* 2026-10-23 张老师需求：已审核（status=20）录像成绩后加绿色 ✓ 下标
             （待审 10 放行进前台后区分已审/未审）。2026-11-22 晚张老师定：
             ✓ 恒在下标链最后（NF/赛之后），不放在「赛」前面 */}
         {v.status === 20 && (
-          <span className="reviewed" title="已通过审核">
+          <span className="reviewed" title={t("已通过审核")}>
             ✓
           </span>
         )}
         {/* 2026-10-23 张老师需求：屏蔽盘（status=0，仅本人主页可见）红 ✕
             （与 ✓ 同位置语义：此录像已被屏蔽，详情页可自助删除）——审核状态组恒最后 */}
         {v.status === 0 && (
-          <span className="banned" title="该录像已被屏蔽">
+          <span className="banned" title={t("该录像已被屏蔽")}>
             ✕
           </span>
         )}
@@ -365,8 +380,8 @@ export function VideoRowLine({
         {v.firstBv || v.pbBv ? (
           <span
             className={`bv_marked ${v.pbBv ? "pb" : "first"}`}
-            data-tip={v.firstBv ? "首次收集本BV" : "本BV最新个人纪录"}
-            aria-label={v.firstBv ? "首次收集本BV" : "本BV最新个人纪录"}
+            data-tip={v.firstBv ? t("首次收集本BV") : t("本BV最新个人纪录")}
+            aria-label={v.firstBv ? t("首次收集本BV") : t("本BV最新个人纪录")}
           >
             {v.board3bv}
             <i className="mk" aria-hidden="true">.</i>
@@ -401,11 +416,11 @@ export function VideoRowLine({
           {!hideIoe && (
             <td className={`c_3bvs ioe c${highlight === "ioe" ? " current" : ""}`}>
               {v.ioe != null ? (
-                <span data-tip="IOE 效率：每点击换回的 3BV" aria-label="IOE 效率">
+                <span data-tip={t("IOE 效率：每点击换回的 3BV")} aria-label={t("IOE 效率")}>
                   {v.ioe.toFixed(3)}
                 </span>
               ) : (
-                <span title="该录像暂无分析数据">-</span>
+                <span title={t("该录像暂无分析数据")}>-</span>
               )}
             </td>
           )}
@@ -416,7 +431,7 @@ export function VideoRowLine({
                 2026-11-02 运气盘（noRecord）无论 3BV 多大都整个划线 */}
             {v.stnb != null ? (
               v.board3bv >= MIN_3BV_FOR_3BVS[v.level as VideoLevel] && !v.noRecord ? (
-                <span data-tip="STNB 判雷：综合评分（越高越强）" aria-label="STNB 判雷">
+                <span data-tip={t("STNB 判雷：综合评分（越高越强）")} aria-label={t("STNB 判雷")}>
                   {v.stnb.toFixed(1)}
                 </span>
               ) : (
@@ -425,7 +440,7 @@ export function VideoRowLine({
                 </del>
               )
             ) : (
-              <span title="该录像暂无分析数据">-</span>
+              <span title={t("该录像暂无分析数据")}>-</span>
             )}
           </td>
         </>

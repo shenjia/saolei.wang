@@ -5,6 +5,7 @@
 // 守 robots 的（GPTBot/CCBot/Bytespider 等）会自查退出，省源站渲染）。
 // 2026-11-04 增补：Applebot / meta-webindexer / Amzn-SearchBot（nginx UA 黑名单同日通配拦截）。
 import type { MetadataRoute } from "next";
+import { SITE_URL } from "@/lib/site-config";
 
 // 无引流价值的采集/AI 爬虫（2026-10-28 生产日志实测清单：合计 ~120 万请求/月）
 const AI_BOTS = [
@@ -21,7 +22,7 @@ const AI_BOTS = [
 ];
 
 export default function robots(): MetadataRoute.Robots {
-  const base = process.env.SITE_URL ?? "https://saolei.wang";
+  const base = SITE_URL;
   return {
     rules: [
       {

@@ -12,6 +12,7 @@
 import { useEffect, useState } from "react";
 import { toast } from "./Toast";
 import { useDraft } from "./useDraft";
+import { useT } from "./LocaleProvider";
 
 /** 与 lib/message.ts 的 MESSAGE_CONTENT_LIMIT 保持一致
  *  （lib/message 依赖 prisma，不能进客户端 bundle，故此处独立声明） */
@@ -58,6 +59,7 @@ export function SendMessageButton({
   /** 发送成功回调（消息列表用：本行就地转「已回复」） */
   onSent?: () => void;
 }) {
+  const t = useT();
   // 2026-10-25 十二轮张老师定：按钮全场景常驻——未登录/看自己时灰置不可点，
   // hover 提示原因（msg_btn--disabled + data-tip 复用全站气泡模式）
   // 2026-11-10 张老师要求：可用态 hover 同样弹即时气泡——两态统一走 data-tip
@@ -116,14 +118,13 @@ export function SendMessageButton({
           title={`回复 ${name}`}
           onClick={() => setOpen(true)}
         >
-          回复
-        </button>
+          {t("回复")}</button>
       ) : (
         <button
           type="button"
           className={"msg_btn" + (disabled ? " msg_btn--disabled" : "")}
-          data-tip={disabled ? (authorId <= 0 ? "登录后可发消息" : "不能给自己发消息") : `给${pronoun}发消息`}
-          aria-label={disabled ? "发消息（不可用）" : `给 ${name} 发消息`}
+          data-tip={disabled ? (authorId <= 0 ? t("登录后可发消息") : t("不能给自己发消息")) : t("给{pronoun}发消息", { pronoun: t(pronoun) })}
+          aria-label={disabled ? t("发消息（不可用）") : t("给{pronoun}发消息", { pronoun: t(pronoun) })}
           aria-disabled={disabled}
           onClick={() => {
             if (!disabled) setOpen(true);
@@ -139,9 +140,9 @@ export function SendMessageButton({
             if (e.target === e.currentTarget) setOpen(false); // 点遮罩关闭
           }}
         >
-          <div className="msg_dialog" role="dialog" aria-modal="true" aria-label="发消息">
+          <div className="msg_dialog" role="dialog" aria-modal="true" aria-label={t("发消息")}>
             <h1>
-              发消息给 <em>{name}</em>
+              {t("发消息给")}<em>{name}</em>
             </h1>
             <div className="msg_rule" />
             <textarea
@@ -161,11 +162,10 @@ export function SendMessageButton({
                 disabled={busy || !draft.value.trim()}
                 onClick={send}
               >
-                {busy ? "发送中…" : "发 送"}
+                {busy ? t("发送中…") : t("发 送")}
               </button>
               <button type="button" className="msg_cancel" onClick={() => setOpen(false)}>
-                取 消
-              </button>
+                {t("取 消")}</button>
             </p>
           </div>
         </div>

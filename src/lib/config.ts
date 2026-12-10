@@ -23,6 +23,20 @@ export const LEVEL_NAMES: Record<Level | "all", string> = {
   sum: "总计",
 };
 
+/** 级别短名（2026-12-09 张老师定：所有级别名统一用 Beg、Int、Exp）——**仅英文站的表头 /
+ *  筛选 tab / 级别标签**等「孤立标签」场景用；中文站表头不变（仍显示 LEVEL_NAMES 的
+ *  初级 / 中级 / 高级 / 总计）。整句里的级别名两种语言都仍走 LEVEL_NAMES（英文全称
+ *  Beginner / Intermediate / Expert，如「高级纪录 < 35秒」→ "Expert record < 35s"）。
+ *  与世界榜既有表头 Beg/Int/Exp/Sum 一致；不经翻译层。
+ *  取用方式：表头处 `locale === "en" ? LEVEL_SHORT[lv] : t(LEVEL_NAMES[lv])`。 */
+export const LEVEL_SHORT: Record<Level | "all", string> = {
+  all: "All",
+  beg: "Beg",
+  int: "Int",
+  exp: "Exp",
+  sum: "Total",
+};
+
 export const ORDER_NAMES: Record<Order, string> = {
   time: "时间纪录",
   "3bvs": "3BVS纪录", // 2026-09-24 张老师定：写法用 3BVS（不带斜杠），2013 版原文是 3BV/s

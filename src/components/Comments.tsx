@@ -28,10 +28,12 @@ import { confirmDialog } from "./Confirm";
 import { TotalCount } from "./TotalCount";
 import { nextBatchSize } from "./PageSlider";
 import { useDraft } from "./useDraft";
+import { useT as useTR } from "./LocaleProvider";
 
 /** 待审徽章（2026-10-27 起 status=5 前台对所有人可见；仅作者本人视角渲染此徽章，tip 提示处于人工复核） */
 function PendingBadge() {
-  return <span className="review_pending" data-tip="内容已公开展示，AI 存疑转人工复核中">审核中</span>;
+                         const tr = useTR();
+  return <span className="review_pending" data-tip={tr("内容已公开展示，AI 存疑转人工复核中")}>{tr("审核中")}</span>;
 }
 
 /** 单条评论（移植 comment/_cell 的应有结构）
@@ -51,6 +53,7 @@ export function CommentCell({
   deleting?: boolean;
   onDelete?: (c: CommentItem) => void;
 }) {
+    const tr = useTR();
   return (
     <div className="comment_cell box" id={`comment-${comment.id}`}>
       <p className="meta">
@@ -69,7 +72,7 @@ export function CommentCell({
           </>
         )}
         {/* 2026-10-13 张老师要求：时间前加「评论于」；一个月以内显示相对时间，超过一个月显示具体日期 */}
-        <span className="create_time">评论于 <RelTime time={comment.createTime} max={TIME_MONTH} /></span>{" "}
+        <span className="create_time">{tr("评论于")}<RelTime time={comment.createTime} max={TIME_MONTH} /></span>{" "}
         {isOwn && comment.status === 5 && <PendingBadge />}
         {/* 2026-10-26：删除按钮浮右（跟评论区 meta 同行，录像作者/发布者本人可见） */}
         {canDelete && (
@@ -79,7 +82,7 @@ export function CommentCell({
             disabled={deleting}
             onClick={() => onDelete?.(comment)}
           >
-            {deleting ? "删除中…" : "删除"}
+            {deleting ? tr("删除中…") : tr("删除")}
           </button>
         )}
       </p>
@@ -115,6 +118,7 @@ export function CommentList({
   /** 当前登录用户（「审核中」徽章仅作者本人可见，2026-10-27） */
   viewerUid?: number;
 }) {
+    const tr = useTR();
   return (
     <div className="comments">
       {items.map((c) => (
@@ -138,13 +142,13 @@ export function CommentList({
               onMouseDown={noFocusJump}
               onClick={onLoadMore}
             >
-              {loading ? "加载中…" : `加载更多 +${nextBatchSize(batchStep, COMMENT_PAGESIZE)}`}
+              {loading ? tr("加载中…") : `${tr("加载更多")} +${nextBatchSize(batchStep, COMMENT_PAGESIZE)}`}
             </button>
           ) : (
-            <span className="all_loaded">已加载全部</span>
+            <span className="all_loaded">{tr("已加载全部")}</span>
           )}
           {/* 2026-09-26 张老师要求：显示剩余条数而非总数 */}
-          <TotalCount total={total} loaded={items.length} unit="条评论" />
+          <TotalCount total={total} loaded={items.length} unit={tr("条评论")} />
         </div>
       )}
     </div>
@@ -165,6 +169,7 @@ export function CommentForm({
   authorId: number;
   onPosted?: (item: CommentItem) => void;
 }) {
+    const tr = useTR();
   // 草稿秒级备份：受控直绑 draft.value——水合后存稿自动回填输入框（2026-10-22 张老师要求）
   const draft = useDraft(`c:${authorId}:${videoId}`);
   const [error, setError] = useState("");
@@ -207,15 +212,14 @@ export function CommentForm({
         style={{ width: "100%", boxSizing: "border-box", display: "block", resize: "vertical" }}
         rows={3}
         maxLength={COMMENT_CONTENT_LIMIT}
-        placeholder="我来说两句…（纯文本）"
+        placeholder={tr("我来说两句…（纯文本）")}
         value={draft.value}
         onChange={(e) => draft.set(e.target.value)}
       />
       {error && <div className="error">{error}</div>}
       <p className="submit_row">
         <button type="submit" className="lp_submit_btn" disabled={submitting}>
-          发表评论
-        </button>
+          {tr("发表评论")}</button>
       </p>
     </form>
   );
@@ -250,6 +254,7 @@ export function CommentSection({
   /** ?comment= 深链定位的评论 id（0=无；消息通知「我评论了你的录像…」落地用） */
   anchorComment?: number;
 }) {
+    const tr = useTR();
   const [items, setItems] = useState(initial);
   const [cursor, setCursor] = useState(initial.length ? initial[initial.length - 1].id : 0);
   const [hasMore, setHasMore] = useState(initialHasMore);
@@ -399,13 +404,12 @@ export function CommentSection({
       {/* 「发表评论」盒子常驻（2026-10-13 张老师要求，参考论坛详情页底部的「回复主题」盒子）：
           登录用户见输入框，未登录见「登录 后才能发表评论。」（点击弹全局登录浮窗） */}
       <div className="post box">
-        <h2>发表评论</h2>
+        <h2>{tr("发表评论")}</h2>
         {authorId > 0 ? (
           <CommentForm videoId={videoId} authorId={authorId} onPosted={onPosted} />
         ) : (
           <p className="text login_hint">
-            <LoginLink>登录</LoginLink> 后才能发表评论。
-          </p>
+            <LoginLink>{tr("登录")}</LoginLink> {tr("后才能发表评论。")}</p>
         )}
       </div>
     </>

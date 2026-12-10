@@ -11,6 +11,7 @@
 
 import { useState } from "react";
 import { toast } from "./Toast";
+import { useT } from "./LocaleProvider";
 
 function ThumbIcon({ down, filled }: { down?: boolean; filled?: boolean }) {
   // 手势图标（down 翻转成「踩」）；filled 切换实心/空心
@@ -47,6 +48,7 @@ export function StarSpeechVote({
   showDown: boolean;
   loggedIn: boolean;
 }) {
+  const t = useT();
   const [counts, setCounts] = useState({ up, down });
   const [voted, setVoted] = useState<"up" | "down" | null>(myVote);
   const [busy, setBusy] = useState(false);
@@ -112,7 +114,7 @@ export function StarSpeechVote({
           vote("up");
         }}
         aria-disabled={done || busy}
-        title={!loggedIn ? "登录后投票" : iVotedUp ? "我投的赞" : done ? "今天已投过票" : "赞"}
+        title={!loggedIn ? t("登录后投票") : iVotedUp ? t("我投的赞") : done ? t("今天已投过票") : t("赞")}
       >
         <ThumbIcon filled={iVotedUp || upSolid} /> {counts.up}
       </a>
@@ -124,7 +126,7 @@ export function StarSpeechVote({
           vote("down");
         }}
         aria-disabled={done || busy}
-        title={!loggedIn ? "登录后投票" : iVotedDown ? "我投的踩" : done ? "今天已投过票" : "踩"}
+        title={!loggedIn ? t("登录后投票") : iVotedDown ? t("我投的踩") : done ? t("今天已投过票") : t("踩")}
       >
         <ThumbIcon down filled={iVotedDown} />
         {showDown ? ` ${counts.down}` : ""}

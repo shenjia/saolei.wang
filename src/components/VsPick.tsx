@@ -27,6 +27,8 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { toast } from "./Toast";
 import { AvatarCell, TitleBadge } from "./Cells";
+import { VsNameRow } from "./VsNameRow";
+import { RankNum } from "./RankNum";
 import { AvatarImg } from "./AvatarImg";
 import { DefaultAvatar } from "./DefaultAvatar";
 import { RadarChart } from "./RadarChart";
@@ -35,6 +37,7 @@ import { AvatarFollowBtn } from "./AvatarFollowBtn";
 import { AREA_OVERSEAS, areaDisplay } from "@/lib/config";
 import type { RadarPoint } from "@/lib/radar";
 import type { VsHistRow } from "@/lib/vs";
+import { useT } from "./LocaleProvider";
 
 /** 玩家卡片数据（/vs/page.tsx 服务端组装初始「自己」；/api/vs/player 返回选定对手） */
 export interface VsPickPlayer {
@@ -137,6 +140,7 @@ function VsSearch({
   onPick: (u: SuggestUser) => void;
   suggestSelf: SuggestUser | null;
 }) {
+    const t = useT();
   const [q, setQ] = useState("");
   const [users, setUsers] = useState<SuggestUser[] | null>(null);
   const [active, setActive] = useState(0); // 键盘上下键游标
@@ -217,7 +221,7 @@ function VsSearch({
           type="text"
           value={q}
           maxLength={12}
-          placeholder="搜索玩家（姓名/ID）"
+          placeholder={t("搜索玩家（姓名/ID）")}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={onKeyDown}
           onFocus={() => {
@@ -261,6 +265,7 @@ function VsSearch({
  *  viewerFollowing（2026-11-19 张老师）：头像 hover 关注按钮初始态——卡上玩家
  *  非登录者本人时渲染（看自己不出），与对决页/侧栏卡片同一套 AvatarFollowBtn。 */
 function VsCard({ p, accent, onSwap, hint = false, meId }: { p: VsPickPlayer; accent?: string; onSwap: () => void; hint?: boolean; /** 登录者 id：卡上玩家=本人则不渲染关注按钮 */ meId: number }) {
+                                                                                                                                                                                  const t = useT();
   const own = p.id === meId;
   return (
     <div className="box vs_panel">
@@ -268,7 +273,7 @@ function VsCard({ p, accent, onSwap, hint = false, meId }: { p: VsPickPlayer; ac
         <button
           type="button"
           className={"vs_swap" + (hint ? " vs_swap_hint" : "")}
-          aria-label="换人"
+          aria-label={t("换人")}
           onClick={() => {
             markSwapHintDone();
             onSwap();
@@ -312,35 +317,33 @@ function VsCard({ p, accent, onSwap, hint = false, meId }: { p: VsPickPlayer; ac
             </span>
           </div>
           <div className="ucd_right">
-            <p className="ucd_name">
+            {/* VsNameRow：军衔名显示不下就整段隐藏、只留徽章（2026-12-09 张老师定） */}
+            <VsNameRow>
               <AvatarCell id={p.id} name={p.name} englishName={p.en} sex={p.sex} gender="small" link />
               <TitleBadge title={p.militaryTitle} classic={p.classicTitle} link />
-            </p>
+            </VsNameRow>
             {/* 地区 / 全国排名：与玩家卡片 .ranks 同构（海外玩家口径一致） */}
             <div className="ranks">
               {p.area === AREA_OVERSEAS ? (
                 p.areaRank !== null ? (
                   <span className="rank_line">
-                    海外第 <em>{p.areaRank}</em> 名
-                  </span>
+                    <RankNum text={t("海外第{n}名", { n: p.areaRank })} n={p.areaRank} /></span>
                 ) : (
-                  <span className="rank_line ranks_overseas">海外玩家</span>
+                  <span className="rank_line ranks_overseas">{t("海外玩家")}</span>
                 )
               ) : (
                 <>
                   {p.areaRank !== null ? (
                     <span className="rank_line">
-                      {areaDisplay(p.area)}第 <em>{p.areaRank}</em> 名
-                    </span>
+                      <RankNum text={t("{area}第{n}名", { area: t(areaDisplay(p.area)), n: p.areaRank })} n={p.areaRank} /></span>
                   ) : (
-                    <span className="rank_line ucd_null">未加入地区排行</span>
+                    <span className="rank_line ucd_null">{t("未加入地区排行")}</span>
                   )}
                   {p.natRank !== null ? (
                     <span className="rank_line">
-                      全国第 <em>{p.natRank}</em> 名
-                    </span>
+                      <RankNum text={t("全国第{n}名", { n: p.natRank })} n={p.natRank} /></span>
                   ) : (
-                    <span className="rank_line ucd_null">未加入全国排行</span>
+                    <span className="rank_line ucd_null">{t("未加入全国排行")}</span>
                   )}
                 </>
               )}
@@ -385,14 +388,15 @@ function VsEmptySlot({
 /** 喇叭音效开关：结构与 PK 页 VsScoreBoard 的 .vs_snd_gsw 完全同源（含 hover
  *  上方 data-tip 气泡），共用 localStorage「vs_snd」——进对决页前先定好音效。 */
 function SndSwitch({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+                                                                             const t = useT();
   return (
     <button
       type="button"
       className={"vs_snd_gsw" + (on ? "" : " vs_snd_off")}
       onClick={onToggle}
       aria-pressed={on}
-      aria-label={on ? "音效打开" : "音效关闭"}
-      data-tip={on ? "音效打开" : "音效关闭"}
+      aria-label={on ? t("音效打开") : t("音效关闭")}
+      data-tip={on ? t("音效打开") : t("音效关闭")}
     >
       <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true">
         {/* 喇叭体（实心）+ 右侧两道声波弧线，描边圆头，颜色走 currentColor */}
@@ -437,6 +441,7 @@ export function VsPickArena({
    *  ——由服务端算好传入，客户端组件水合零冲突） */
   dateStr?: string;
 }) {
+    const t = useT();
   const [left, setLeft] = useState<VsPickPlayer | null>(initialLeft);
   const [right, setRight] = useState<VsPickPlayer | null>(initialRight);
   const [sndOn, setSndOn] = useState(true); // SSR 无 localStorage，挂载后读回真值
@@ -549,7 +554,7 @@ export function VsPickArena({
         if (!res.ok) return;
         const d = (await res.json()) as { text: string; tone: PreTone };
         if (seq !== preSeq.current) return; // 已有更快的落位变化
-        setPre({ text: d.text, tone: d.tone });
+        setPre({ text: t(d.text), tone: d.tone }); // 服务端产中文键（holdText 模式），显示处译
       } catch {
         /* 网络异常静默：保持「请双方选手就位」 */
       }
@@ -684,8 +689,7 @@ export function VsPickArena({
               .vs_pick_pre 绝对定位悬浮在 VS 字标上方，卸载/替换零布局位移 */}
           {(!both || !pre) && (
             <div className="vs_pre vs_pre_even vs_pick_pre" role="status">
-              请双方选手就位
-            </div>
+              {t("请双方选手就位")}</div>
           )}
           {both && pre && (
             <div className={`vs_pre vs_pre_${pre.tone} vs_pick_pre`} role="status">
@@ -725,12 +729,11 @@ export function VsPickArena({
                 {/* 匹配中：置灰 + 钮内转圈（.vs_spin 复用 toast_spin 关键帧），
                     随机 1~3 秒后出人（七轮 13:28 张老师口径） */}
                 <span className="vs_spin" aria-hidden="true" />
-                匹配中
-              </>
+                {t("匹配中")}</>
             ) : both ? (
-              "一决胜负"
+              t("一决胜负")
             ) : (
-              "匹配对手"
+              t("匹配对手")
             )}
           </button>
           <SndSwitch on={sndOn} onToggle={toggleSnd} />

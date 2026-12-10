@@ -21,8 +21,15 @@ import { RecordsCurves, type MetricSectionData } from "@/components/RecordsCurve
 import { AvatarCell } from "@/components/Cells";
 import { TitleBadge } from "@/components/TitleBadge";
 import { donateYuanPlain } from "@/lib/donate";
+import { getI18n } from "@/lib/i18n/server";
+import { playerDisplayName } from "@/lib/i18n/core";
+import type { Metadata } from "next";
 
-export const metadata = { title: "纪录" };
+// 页面标题随语言（2026-12-09 i18n）：静态 metadata 导出无法按请求 Host 切换，改为 generateMetadata
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getI18n();
+  return { title: t("纪录") };
+}
 
 const LEVEL_NAMES: Record<string, string> = { total: "总计", beg: "初级", int: "中级", exp: "高级" };
 // 图表小标题口径（张老师 2026-10-28 四轮起「XX纪录」；2026-11-06 「时间」→「Time」）
@@ -32,28 +39,47 @@ const METRIC_NAMES: Record<string, string> = {
   stnb: "STNB纪录",
 };
 
-/** 大数 xxx.x万 显示（2026-10-28 七轮张老师定：w 改万；<1万 显示原值） */
-function fmtWan(v: number): string {
+/** 大数 xxx.x万 显示（2026-10-28 七轮张老师定：w 改万；<1万 显示原值）。
+ *  2026-12-09 i18n：英文站不进位「万」——3.2万 → "32k"（单位键「万」的英译为空串）。 */
+function fmtWan(v: number, locale?: string): string {
+  if (locale === "en") return v >= 1000 ? `${(v / 1000).toFixed(1).replace(/\.0$/, "")}k` : v.toLocaleString("en-US");
   if (v >= 10000) return `${(v / 10000).toFixed(1)}`;
   return v.toLocaleString("zh-CN");
 }
 
+/** 最多赞助金额显示（2026-12-09 19:12 张老师定：英文站用 K 单位）。
+ *  val 为分。中文站沿用 donateYuanPlain「¥1,200」；英文站 ≥1000 元进位成「¥1.2K」
+ *  （1 位小数、去尾零：120000 分 → ¥1.2K，1403728 分 → ¥14K），<1000 元仍显原值「¥500」。
+ *  与本页 fmtWan 的 en 口径同构（英文站不进位「万」而用 k）。 */
+function fmtDonate(v: number, locale?: string): string {
+  if (locale !== "en") return donateYuanPlain(v);
+  const yuan = v / 100;
+  if (yuan >= 1000) return `¥${(yuan / 1000).toFixed(1).replace(/\.0$/, "")}K`;
+  return `¥${yuan.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+}
+
 /** 右栏七项的标题/单位（2026-10-28 四轮张老师定名；val 由 lib/records.ts 归一化为 number） */
-const TOP_META: Record<string, { label: string; unit: string; fmt?: (v: number) => string }> = {
-  // 最多赞助（2026-11-02 张老师要求，右栏置顶）：val 为分，donateYuanPlain 出「¥xx」；
+const TOP_META: Record<string, { label: string; unit: string; fmt?: (v: number, locale?: string) => string }> = {
+  // 最多赞助（2026-11-02 张老师要求，右栏置顶）：val 为分，fmtDonate 出「¥xx」/「¥x.xK」；
   // 站长按结余负数参与（口径在 lib/records.ts donateTop，与个人主页一致）
-  donate: { label: "最多赞助", unit: "", fmt: donateYuanPlain },
+  donate: { label: "最多赞助", unit: "", fmt: fmtDonate },
   views: { label: "最高人气", unit: "万", fmt: fmtWan },
-  bv: { label: "最多收集", unit: "个BV", fmt: (v) => v.toLocaleString("zh-CN") },
-  upload: { label: "最多录像", unit: "部", fmt: (v) => v.toLocaleString("zh-CN") },
+  bv: { label: "最多收集", unit: "个BV", fmt: (v, locale) => v.toLocaleString(locale === "en" ? "en-US" : "zh-CN") },
+  upload: { label: "最多录像", unit: "部", fmt: (v, locale) => v.toLocaleString(locale === "en" ? "en-US" : "zh-CN") },
   post: { label: "最多文章", unit: "篇" },
-  comment: { label: "最多评论", unit: "条", fmt: (v) => v.toLocaleString("zh-CN") },
+  // 最多评论（2026-12-09 23:20 张老师定：英文站用「2.3k」格式）：en 走 fmtWan 的 k 进位
+  //（与同页「最高人气 / 最多审核」同口径：1 位小数去尾零，<1000 显原值）；中文站不变
+  comment: { label: "最多评论", unit: "条", fmt: fmtWan },
   history: { label: "最多纪事", unit: "篇" },
   review: { label: "最多审核", unit: "万", fmt: fmtWan },
 };
 
 export default async function RecordsPage() {
   const { curves, tops } = await getRecordsPageData();
+  // 文案随语言（2026-12-09 i18n）。⚠️ 本页用 t 作 tops.map 的循环变量，翻译函数用别名 tr。
+  // 常量表（LEVEL_NAMES/METRIC_NAMES/TOP_META）保持中文作为词典键，仅在传给渲染处译出——
+  // getRecordsPageData 带 10 分钟缓存，数据不掺语言。
+  const { t: tr, locale } = await getI18n();
 
   // 双体系称号批量换算：曲线点 + 右栏行一次取全（dualTitles 内部只查一次雷界第一人）
   const titleRows = [
@@ -69,17 +95,17 @@ export default async function RecordsPage() {
   // 总计三指标均为事件重放曲线，见 lib/records.ts）
   const sections: MetricSectionData[] = (["time", "3bvs", "stnb"] as const).map((metric) => ({
     metric,
-    metricName: METRIC_NAMES[metric],
+    metricName: tr(METRIC_NAMES[metric]),
     levels: (["total", "beg", "int", "exp"] as const).map((level) => ({
       level,
-      levelName: LEVEL_NAMES[level],
+      levelName: tr(LEVEL_NAMES[level]),
       points: curveRows
         .filter((c) => c.level === level && c.metric === metric)
         .sort((a, b) => a.ct - b.ct)
         .map((c) => ({
           v: c.vid,
           u: c.userId,
-          n: c.name,
+          n: playerDisplayName(locale, { chineseName: c.name, englishName: c.englishName }),
           en: c.englishName,
           s: c.sex,
           x: c.ct,
@@ -98,19 +124,21 @@ export default async function RecordsPage() {
         <li className="sidebar">
           {tops.map((t, i) => {
             const meta = TOP_META[t.key];
-            const val = meta.fmt ? meta.fmt(t.val) : String(t.val);
+            const val = meta.fmt ? meta.fmt(t.val, locale) : String(t.val);
             return (
               <div className="box records_top" key={t.key}>
                 <div className="records_top_head">
-                  <h2>{meta.label}</h2>
+                  <h2>{tr(meta.label)}</h2>
                   <span className="records_top_val">
                     {val}
                     {/* 金额自带 ¥ 前缀无单位后缀（2026-11-02 最多赞助） */}
-                    {meta.unit && <small> {meta.unit}</small>}
+                    {meta.unit && <small> {tr(meta.unit)}</small>}
                   </span>
                 </div>
                 <div className="records_top_sub">
-                  <span className="records_top_label">纪录保持者</span>
+                  {/* 「纪录保持者」标签（2026-12-09 23:20 张老师定：英文站去掉「Holder」字样，
+                      让人名和军衔完整展示；中文站保持原样） */}
+                  {locale !== "en" && <span className="records_top_label">{tr("纪录保持者")}</span>}
                   <span className="records_top_who">
                     <AvatarCell id={t.userId} name={t.name} englishName={t.englishName} sex={t.sex} link gender="small" />{" "}
                     <TitleBadge

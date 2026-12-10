@@ -21,6 +21,7 @@
 // · 集体赛（windowHours=0）走原 #play_row 双钮（页面自身渲染，本组件不渲染）
 
 import { useEffect, useState } from "react";
+import { useT } from "../LocaleProvider";
 import { confirmDialog } from "@/components/Confirm";
 import { toast } from "@/components/Toast";
 import { SignupEntryBox } from "./SignupEntryBox";
@@ -55,6 +56,7 @@ export function WindowPlayBox({
   finishState: "unjoined" | "abandoned" | "incomplete" | "finished";
 }) {
   const [sess, setSess] = useState(session0);
+  const t = useT();
   const [starting, setStarting] = useState(false);
   // 倒计时每 30s 刷新（色阶切换粒度分钟级足够；SSR 水合差用 suppressHydrationWarning 规避）
   const [, setTick] = useState(0);
@@ -81,10 +83,10 @@ export function WindowPlayBox({
 
   async function startRace() {
     const ok = await confirmDialog({
-      title: "开始比赛",
-      message: "确定要开始计时吗？\n中途不可停表，到时间自动结束比赛",
+      title: t("开始比赛"),
+      message: t("确定要开始计时吗？\n中途不可停表，到时间自动结束比赛"),
       // 确认键改「开始计时」居左、双钮整体居中（2026-11-22 张老师定）
-      confirmText: "开始计时",
+      confirmText: t("开始计时"),
       centerActions: true,
     });
     if (!ok) return;
@@ -104,7 +106,7 @@ export function WindowPlayBox({
         error?: string;
       };
       if (!data.ok || !data.race) {
-        toast(data.error ?? "开赛失败", "error");
+        toast(data.error ?? t("开赛失败"), "error");
         // 已完赛被服务端拒绝：本地置为已完赛态（按钮转「已完赛」）
         if (data.error?.includes("完赛")) setSess((s) => (s ? { ...s, finished: true } : s));
         return;
@@ -119,9 +121,9 @@ export function WindowPlayBox({
       } catch {
         /* http 或权限拒绝 → 不复制，气泡不带「已复制」 */
       }
-      toast(`个人比赛标识：${s.race}${copied ? " （已复制到剪贴板）" : ""}`, "success", 5000);
+      toast(t("个人比赛标识：{race}", { race: s.race }) + (copied ? t(" （已复制到剪贴板）") : ""), "success", 5000);
     } catch {
-      toast("网络异常，请重试", "error");
+      toast(t("网络异常，请重试"), "error");
     } finally {
       setStarting(false);
     }
@@ -149,10 +151,10 @@ export function WindowPlayBox({
   const compCountdown =
     status === "ended" || compRemain === 0 ? null : (
       <p className="win_countdown" style={{ color: compColor }}>
-        距离比赛结束还有：
+        {t("距离比赛结束还有：")}
         <span suppressHydrationWarning>
-          {cd > 0 ? `${cd}天` : ""}
-          {ch}小时{cm}分钟
+          {cd > 0 ? t("{days}天", { days: cd }) : ""}
+          {t("{h}小时{m}分钟", { h: ch, m: cm })}
         </span>
       </p>
     );
@@ -165,7 +167,7 @@ export function WindowPlayBox({
         <button className="win_start_btn" onClick={startRace} disabled={starting}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/images/stopwatch-icon.png" alt="" width={28} height={28} />
-          开始比赛<span className="win_hours_sub">（总计 {windowHours} 小时）</span>
+          {t("开始比赛")}<span className="win_hours_sub">{t("（总计 {hours} 小时）", { hours: windowHours })}</span>
         </button>
         {compCountdown}
       </div>
@@ -175,10 +177,10 @@ export function WindowPlayBox({
   // 文案与完赛动态四态一致（未报名/已弃赛/未完赛/已完赛）
   if (isFinished) {
     const labels = {
-      unjoined: "未报名",
-      abandoned: "已弃赛",
-      incomplete: "未完赛",
-      finished: "已完赛",
+      unjoined: t("未报名"),
+      abandoned: t("已弃赛"),
+      incomplete: t("未完赛"),
+      finished: t("已完赛"),
     };
     return (
       <div className="win_play_box">
@@ -194,8 +196,8 @@ export function WindowPlayBox({
   return (
     <div className="win_play_box">
       <div className="win_race_row">
-        <span className="win_race_label">个人比赛标识</span>
-        <b className="win_race" title="上传录像时此标识自动挂接本比赛；窗口结束标识失效">
+        <span className="win_race_label">{t("个人比赛标识")}</span>
+        <b className="win_race" title={t("上传录像时此标识自动挂接本比赛；窗口结束标识失效")}>
           {sess.race}
         </b>
       </div>

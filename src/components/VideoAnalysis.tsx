@@ -19,6 +19,55 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { VideoAnalysisPoint } from "@/lib/videoanalysis";
 // 等级配色与「实力」雷达（RadarChart.tsx）同源：统一在 lib/videoscore.ts 维护，勿单独改
 import { gradeColor } from "@/lib/videoscore";
+import { useT } from "@/components/LocaleProvider";
+import type { TFunction } from "@/lib/i18n/core";
+
+/* 雷达图英文版（2026-12-09 张老师需求「雷达图项目标签和气泡都需要翻译」）：
+   轴名 / 气泡里的比对池 / 3BV 桶前缀 / 用时单位都由数据层（lib/videoscore.ts +
+   lib/videoanalysis.ts）按**中文**拼好带出——跑批与 unstable_cache 结果中英两站共用，
+   数据层不能按语言分叉，所以一律在**本渲染层**过 t()。
+   · 轴名是固定 5 个词，直接 t(d.name)；
+   · 比对池是「{级别}{NF|FL}玩家」拼接态（组合多、不进词典当键）→ 拆成片段各自过
+     翻译再用模板键拼回：中文站拼回与原串逐字节一致；
+   · 桶前缀是「在{小图|中图|大图}上」→ 同法；
+   · 数值行里用时轴带中文单位「秒」（formatMetric 的 unit）→ 尾部替换为译文。
+   ⚠️ 拆串全部锚定**尾缀/首缀字面量**，不按位置硬切；对不上形态的串原样返回，
+   数据层日后改文案时英文站最坏是回落中文，不会崩也不会错译。 */
+const POOL_SUFFIX = "玩家";
+const BUCKET_PREFIX_RE = /^在(.+)上$/;
+/** 翻译「{级别}{NF|FL}玩家」：先摘尾缀，再摘模式词（NF/FL 为 ASCII，两种语言同形）。
+ *  ⚠️ 模板键必须是**中文原文**「{level}{mode}玩家」——词典缺键/中文站时 t 原样返回键本身，
+ *  写成英文词面（曾误写 "{level}{mode} players"）会让中文站气泡直接吐英文
+ *  （2026-12-09 中文站实证「初级FL players」）。 */
+function translatePool(t: TFunction, pool: string): string {
+  if (!pool.endsWith(POOL_SUFFIX)) return t(pool);
+  const head = pool.slice(0, -POOL_SUFFIX.length);
+  const m = /^(.*?)(NF|FL)$/.exec(head);
+  if (!m) return t(pool);
+  return t("{level}{mode}玩家", { level: t(m[1]), mode: m[2] });
+}
+/** 翻译「在{桶}上」桶前缀；非该形态原样过 t（键同样必须是中文原文，理由同上） */
+function translateBucketPrefix(t: TFunction, prefix: string): string {
+  const m = BUCKET_PREFIX_RE.exec(prefix);
+  return m ? t("在{bucket}上", { bucket: t(m[1]) }) : t(prefix);
+}
+/** 气泡数值行：数据层 formatMetric 产出「{prefix} {num} {unit}」，其中含中文的
+ *  prefix（完成3BV/Crossings）与 unit（秒 / 次跨格/秒 / 次点击/秒）按**首/尾锚定**
+ *  替换成译文，中间数值原样（lib/videoscore BASE_METRICS 的全部中文片段就在此列，
+ *  纯 ASCII 的 prefix/unit 如 ThrP、CES、3BV/s 天然命中不了、原样返回）。
+ *  中文站 t 原样返回 → 输出与数据层原串逐字节一致。 */
+const DISP_CN_PREFIX = ["完成3BV/Crossings"];
+const DISP_CN_UNIT = ["次跨格/秒", "次点击/秒", "秒"];
+function translateDisp(t: TFunction, disp: string): string {
+  let out = disp;
+  for (const p of DISP_CN_PREFIX) {
+    if (out.startsWith(p)) { out = t(p) + out.slice(p.length); break; }
+  }
+  for (const u of DISP_CN_UNIT) {
+    if (out.endsWith(" " + u) || out === u) { out = out.slice(0, out.length - u.length) + t(u); break; }
+  }
+  return out;
+}
 
 /* 服务端退化为 useEffect（SSR 渲染 useLayoutEffect 会打告警；本组件在录像详情页
    会被 SSR，练习页走 createRoot 纯客户端——两端都要安静） */
@@ -102,6 +151,7 @@ export function VideoAnalysisRadar({
   onMount?: () => void;
 }) {
   const [hover, setHover] = useState<number | null>(null);
+  const t = useT(); // 轴名/气泡文案在渲染层翻译（见文件头「雷达图英文版」注释）
   // 气泡定位：宽度随内容变化，挂载时先隐藏 → effect 实测气泡/容器宽后写入 left/top 并显示。
   // 用 key={hover} 让每次换轴都重新走一遍「隐藏→定位→显示」，避免换轴瞬间闪现在旧位置。
   // 直接写 DOM 而非 setState：定位是纯外部系统同步（react-hooks/set-state-in-effect）
@@ -159,7 +209,7 @@ export function VideoAnalysisRadar({
         height={SIZE}
         viewBox={`0 0 ${SIZE} ${SIZE}`}
         role="img"
-        aria-label="录像分析雷达图"
+        aria-label={t("录像分析雷达图")}
       >
         <defs>
           {/* 楔块热区命中裁剪：只影响 hit-testing，不影响 overflow:visible 的标签渲染出血 */}
@@ -230,7 +280,7 @@ export function VideoAnalysisRadar({
                   fill={active ? "#a6e22e" : "#8a8878"}
                   style={{ fontSize: active ? LABEL_NAME_FS * 1.25 : LABEL_NAME_FS }}
                 >
-                  {d.name}
+                  {t(d.name)}
                 </tspan>
               </text>
             </g>
@@ -252,25 +302,31 @@ export function VideoAnalysisRadar({
               路线规划额外带 3BV 桶（pool=「高级小图上的NF玩家」，文案带「在…上」）。
               2026-11-29 张老师定：满分分支同样出数值行（「STNB 252.7 / 高级FL玩家中的最强」）。 */}
           {tip.grade === "?" ? (
-            "参考数据不足，无法评级"
+            t("参考数据不足，无法评级")
           ) : tip.percent >= 100 ? (
             // 满分分支（2026-11-29 张老师定方案 A）：数值行照常显示（金色 .vr_tip_val，
             // 与普通分支同款），说明行维持整条金色加粗（.tip_first，与 radar_tip 统一）。
             // 此前满分只说「最强」不出数值——343058 竞技水准 STNB 252.7 顶格时用户看不出
             // 是哪项最强、强到多少，被当成「不显示数据」的 bug 反馈。
             <>
-              <span className="vr_tip_val">{tip.disp}</span>
+              <span className="vr_tip_val">{translateDisp(t, tip.disp)}</span>
               <br />
-              <span className="tip_first">{tip.pool ? `${tip.pool}中的最强` : "全网第一"}</span>
+              {/* 池名为空（整组回退）＝「全网第一」；有池名＝「{池}中的最强」。
+                  池名是拼接串，先片段翻译再用模板键拼回（中文站逐字节一致） */}
+              <span className="tip_first">
+                {tip.pool ? t("{pool}中的最强", { pool: translatePool(t, tip.pool) }) : t("全网第一")}
+              </span>
             </>
           ) : (
             // 2026-10-31 张老师定稿：所有轴统一模板，两行——一行数值、一行
             // 「[在{桶}上]超过 xx% 的{池}」；桶前缀（「在小图上」）只有路线规划有
             //（bppPrefix 传「在小图上」等，普通轴 undefined）
             <>
-              <span className="vr_tip_val">{tip.disp}</span>
+              <span className="vr_tip_val">{translateDisp(t, tip.disp)}</span>
               <br />
-              {tip.key === "bpp" && tip.prefix}超过 <em>{tip.percent}%</em> 的{tip.pool ?? "玩家"}
+              {tip.key === "bpp" && tip.prefix ? translateBucketPrefix(t, tip.prefix) : null}
+              {t("超过 ")}<em>{tip.percent}%</em>
+              {t(" 的{pool}", { pool: tip.pool ? translatePool(t, tip.pool) : t("玩家") })}
             </>
           )}
         </div>

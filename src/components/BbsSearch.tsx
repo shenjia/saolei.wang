@@ -6,6 +6,7 @@
 
 "use client";
 
+import { useT } from "./LocaleProvider";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toastLoading } from "./Toast";
@@ -18,6 +19,7 @@ interface SuggestUser {
 }
 
 export function BbsSearch({ initialQ = "" }: { initialQ?: string }) {
+  const t = useT();
   const router = useRouter();
   const [q, setQ] = useState(initialQ);
   const [users, setUsers] = useState<SuggestUser[] | null>(null);
@@ -114,7 +116,7 @@ export function BbsSearch({ initialQ = "" }: { initialQ?: string }) {
           value={q}
           maxLength={30}
           placeholder="标题或人名"
-          title="输入关键字搜索主题（匹配标题或作者），回车提交"
+          title={t("输入关键字搜索主题（匹配标题或作者），回车提交")}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={onKeyDown}
           autoComplete="off"

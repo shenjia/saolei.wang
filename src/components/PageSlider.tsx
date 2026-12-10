@@ -12,6 +12,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useT } from "./LocaleProvider";
 
 export function PageSlider({
   page,
@@ -34,6 +35,7 @@ export function PageSlider({
   onMore: () => void;
 }) {
   const railRef = useRef<HTMLDivElement>(null);
+  const t = useT();
   const [dragPage, setDragPage] = useState<number | null>(null); // 拖动中的预览页码
 
   // 拖动中停顿即加载（2026-10-14 三轮，张老师要求）：滑块停留在某页 ≥500ms 触发加载，
@@ -149,7 +151,7 @@ export function PageSlider({
       className={"page_slider" + (dragging ? " dragging" : "") + (loading ? " pending" : "") + (single ? " single" : "")}
       role="slider"
       tabIndex={single ? -1 : 0}
-      aria-label="页码"
+      aria-label={t("页码")}
       aria-valuemin={1}
       aria-valuemax={pages}
       aria-valuenow={showPage}
@@ -178,7 +180,7 @@ export function PageSlider({
           onMouseDown={noFocus}
           onClick={onMore}
           aria-label="加载更多"
-          data-tip="加载更多"
+          data-tip={t("加载更多")}
         >
           <i />
           <i />
@@ -191,7 +193,7 @@ export function PageSlider({
         disabled={loading || single || page <= 1}
         onMouseDown={noFocus}
         onClick={() => onGoto(page - 1)}
-        aria-label="上一页"
+        aria-label={t("上一页")}
       >
         ◀
       </button>
@@ -209,7 +211,7 @@ export function PageSlider({
         </div>
         <div className="ps_thumb" style={{ left: `calc(7px + (100% - 14px) * ${pct(showPage) / 100})` }} />
         <div className="ps_bubble" style={{ left: `calc(7px + (100% - 14px) * ${pct(showPage) / 100})` }}>
-          第 {showPage} 页
+          {t("第")} {showPage} {t("页")}
         </div>
       </div>
       <button
@@ -218,12 +220,12 @@ export function PageSlider({
         disabled={loading || single || page >= pages}
         onMouseDown={noFocus}
         onClick={() => onGoto(page + 1)}
-        aria-label="下一页"
+        aria-label={t("下一页")}
       >
         ▶
       </button>
       <span className="ps_label">
-        第 <b>{showPage}</b> / {pages} 页
+        {t("第")} <b>{showPage}</b> / {pages} {t("页")}
       </span>
     </div>
   );

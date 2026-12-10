@@ -19,6 +19,8 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { getSession } from "@/lib/auth";
+import { getI18n } from "@/lib/i18n/server";
+import { localizedText } from "@/lib/i18n/core";
 import { prisma } from "@/lib/db";
 import { UserPanel } from "@/components/UserCard";
 import { FlopSprites } from "@/components/FlopSprites";
@@ -60,10 +62,12 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const { id } = await params;
+  const { locale, t } = await getI18n();
   const resolved = await resolveTourIdParam(id);
-  if (!resolved) return { title: "比赛" };
+  if (!resolved) return { title: t("比赛（标签页标题）") };
   const c = await getTournamentDetail(resolved);
-  return { title: c ? `${c.name}` : "比赛" };
+  // 英文站标题用后台录入的英文全名（2026-12-10；未填回落中文原名）
+  return { title: c ? localizedText(locale, c.name, c.nameEn) : t("比赛（标签页标题）") };
 }
 
 export default async function CompetitionDetailPage({
@@ -81,6 +85,8 @@ export default async function CompetitionDetailPage({
   if (!compId) notFound();
 
   const session = await getSession();
+  const { t, locale } = await getI18n();
+  const enLocale = locale === "en";
   const now = Math.floor(Date.now() / 1000);
   const c = await getTournamentDetail(compId, session?.uid);
   if (!c) notFound();
@@ -298,7 +304,7 @@ export default async function CompetitionDetailPage({
                 !myResult?.joined && (
                   <div className="win_play_box">
                     <button className="win_start_btn win_finished_btn" disabled>
-                      <span>未报名</span>
+                      <span>{t("未报名")}</span>
                     </button>
                   </div>
                 )
@@ -308,12 +314,12 @@ export default async function CompetitionDetailPage({
                     <svg viewBox="0 0 260 260" width="24" height="24" aria-hidden="true">
                       <use href="#face-flat" />
                     </svg>
-                    <span>开始比赛</span>
+                    <span>{t("开始比赛")}</span>
                   </Link>
                   <Link id="upload_entry" href="/video/upload" target="_blank" prefetch={false}>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src="/images/upload-folder-icon.png" alt="" width={24} />
-                    <span>传录像</span>
+                    <span>{t("传录像")}</span>
                   </Link>
                 </div>
               ) : (
@@ -344,21 +350,21 @@ export default async function CompetitionDetailPage({
               「未报名」银灰钮，见上），避免空状态行充数 */}
           {session && !(c.status === "ended" && !myResult?.joined) && (
             <div className="box comp_stats">
-              <h2>成绩</h2>
+              <h2>{t("成绩")}</h2>
               <div className="comp_stat_row">
-                <span>我的状态</span>
+                <span>{t("我的状态")}</span>
                 <b className={"comp_mystate_" + myState}>
-                  {myState === "none" ? "未报名" : myState === "joined" ? "已报名" : myState === "playing" ? "比赛中" : "已完赛"}
+                  {myState === "none" ? t("未报名") : myState === "joined" ? t("已报名") : myState === "playing" ? t("比赛中") : t("已完赛")}
                 </b>
               </div>
               {myResult?.joined && (
                 <>
                   <div className="comp_stat_row">
-                    <span>参赛录像</span>
+                    <span>{t("我的参赛录像")}</span>
                     <b>{myResult.videos}</b>
                   </div>
                   <div className="comp_stat_row">
-                    <span>我的成绩</span>
+                    <span>{t("我的成绩")}</span>
                     {myResult.score === null ? (
                       <b>—</b>
                     ) : (
@@ -371,7 +377,7 @@ export default async function CompetitionDetailPage({
                     )}
                   </div>
                   <div className="comp_stat_row">
-                    <span>我的名次</span>
+                    <span>{t("我的名次")}</span>
                     {myResult.rank === null ? (
                       <b>—</b>
                     ) : (
@@ -385,7 +391,7 @@ export default async function CompetitionDetailPage({
                       金额金色（与「累计奖金」同款 fmtPrize） */}
                   {myResult.prize > 0 && (
                     <div className="comp_stat_row">
-                      <span>获得奖金</span>
+                      <span>{t("获得奖金")}</span>
                       <b className="gold">{fmtPrizeExact(myResult.prize)}</b>
                     </div>
                   )}
@@ -401,7 +407,7 @@ export default async function CompetitionDetailPage({
               上被压成一字竖条，且无法逐行着色）——各级别一行、级别名绿/橙/金，
               末行总计金色。结构同 .pt_bubble 实元素气泡先例） */}
           <div className="box comp_stats">
-            <h2>排行榜</h2>
+            <h2>{t("排行榜")}</h2>
             {ranking.length > 0 || myRankOutside ? (
               <ol className="comp_rank">
                 {ranking.map((r) => {
@@ -418,7 +424,7 @@ export default async function CompetitionDetailPage({
                         link
                         className="comp_rank_name"
                       />
-                      <TitleBadge title={r.title} classic={r.classic} />
+                      <TitleBadge title={r.title} classic={r.classic} link hideName={enLocale} />
                       {/* 2026-11-23 张老师定：成绩数字只 hover 出计算过程气泡，点击不跳转
                           （原 Link 跳录像/个人页废除）；锚点类沿用 comp_rank_time 样式 +
                           comp_score_tip hover 触发组 */}
@@ -444,7 +450,7 @@ export default async function CompetitionDetailPage({
                       link
                       className="comp_rank_name"
                     />
-                    <TitleBadge title={myRankOutside.title} classic={myRankOutside.classic} />
+                    <TitleBadge title={myRankOutside.title} classic={myRankOutside.classic} link hideName={enLocale} />
                     <b className="comp_rank_time comp_score_tip">
                       {myRankOutside.score === null ? "—" : fmtTourScore(tourMetric, myRankOutside.score)}
                       {myRankOutside.calc && myRankOutside.calc.length > 0 && (
@@ -467,29 +473,29 @@ export default async function CompetitionDetailPage({
               报名人数为 0 整行不显示（历届导入的旧比赛无报名数据，不存在统计误差）；
               参赛人数＝实际传了录像的持有者数） */}
           <div className="box comp_stats">
-            <h2>数据统计</h2>
+            <h2>{t("数据统计")}</h2>
             {dstats.registrations > 0 && (
               <div className="comp_stat_row">
-                <span>报名人数</span>
+                <span>{t("报名人数")}</span>
                 <b>{dstats.registrations}</b>
               </div>
             )}
             <div className="comp_stat_row">
-              <span>参赛人数</span>
+              <span>{t("参赛人数")}</span>
               <b>{dstats.entries}</b>
             </div>
             {/* 完赛人数（2026-11-22 张老师需求）：所有级别录像数量都满足要求、
                 无任何保底成绩的人数——filled 全 0 口径，见 getTourDetailStats */}
             <div className="comp_stat_row">
-              <span>完赛人数</span>
+              <span>{t("完赛人数")}</span>
               <b>{dstats.finishers}</b>
             </div>
             <div className="comp_stat_row">
-              <span>参赛录像</span>
+              <span>{t("参赛录像")}</span>
               <b>{dstats.videos}</b>
             </div>
             <div className="comp_stat_row">
-              <span>总奖金</span>
+              <span>{t("总奖金")}</span>
               <b className="gold">{fmtPrize(c.prizeTotal)}</b>
             </div>
           </div>

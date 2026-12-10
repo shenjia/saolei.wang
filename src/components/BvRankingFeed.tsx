@@ -16,17 +16,20 @@
 
 "use client";
 
+import { useT } from "./LocaleProvider";
 import { useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { BvRankingRow } from "@/lib/queries";
-import { LEVEL_NAMES, type BvRankingBy, type VideoLevel } from "@/lib/config";
+import { LEVEL_NAMES, LEVEL_SHORT, type BvRankingBy, type VideoLevel } from "@/lib/config";
 import { RankingName, TitleBadge } from "./Cells";
+import { RankCell } from "./RankingRows";
 import { SystemText } from "./SystemText";
 import { PageSlider, nextBatchSize, PageCache } from "./PageSlider";
 import { captureViewportAnchor, restoreViewportAnchor } from "./useNoJump";
 import { toast, toastLoadingDone } from "./Toast";
+import { useLocale } from "./LocaleProvider";
 
 export type BvTitledRow = BvRankingRow & { title: string; classic?: { name: string; color: string } | null };
 
@@ -36,6 +39,8 @@ const SORT_COLS: BvRankingBy[] = ["beg", "int", "exp", "total"];
 // table-layout:fixed 下列宽只由 colgroup 决定、与内容无关；前 3 列 ≥ 实测最小内容宽
 // （1px 钉宽 + scrollWidth 实测 [71,58,85,98,98,98,98]），4 个进度条列均分余量。
 export const BV_COL_WIDTHS = [73, 108, 105, 132, 132, 132, 131];
+/** en 版列宽（2026-12-09）：同 RANKING_COL_WIDTHS_EN 口径——Titles 只留徽章、Player 加宽 */
+export const BV_COL_WIDTHS_EN = [73, 150, 40, 132, 132, 132, 131];
 
 /** 进度条单元格：个人主页 3BV 收集同款形态（2026-10-14 张老师要求试做）——
     上面收集数 n（2026-10-14 张老师：去掉分母，分母移到 title 气泡）、下面 3px 细进度条；
@@ -78,7 +83,9 @@ export function BvRankingFeed({
   nf?: boolean;
 }) {
   const router = useRouter();
+  const locale = useLocale();
   const nfQuery = nf ? "&nf=1" : "";
+  const t = useT();
   function rankingHref(sort: BvRankingBy) {
     const qs = new URLSearchParams({ view: "bv" });
     if (sort !== "total") qs.set("by", sort);
@@ -287,9 +294,9 @@ export function BvRankingFeed({
             <Link
               className="back"
               href={rankingHref(by)}
-              title="返回 BV 排行第一页"
+              title={t("返回 BV 排行第一页")}
             >
-              回到榜首
+              {t("回到榜首")}
             </Link>
           )}
         </div>
@@ -305,14 +312,14 @@ export function BvRankingFeed({
         >
           {/* 列宽钉死（2026-10-26 张老师要求：NF 开关列宽零变化）；进度条 pfill 按百分比填充，轨道伸缩不失真 */}
           <colgroup>
-            {BV_COL_WIDTHS.map((w, i) => (
+            {(locale === "en" ? BV_COL_WIDTHS_EN : BV_COL_WIDTHS).map((w, i) => (
               <col key={i} style={{ width: w }} />
             ))}
           </colgroup>
           <thead>
             <tr>
-              <th>排名</th>
-              <th className="name">姓名</th>
+              <th>{t("排名")}</th>
+              <th className="name">{t("姓名")}</th>
               <th>
                 <SystemText />
               </th>
@@ -321,9 +328,14 @@ export function BvRankingFeed({
                   <Link
                     href={rankingHref(c)}
                     className={c === by ? "current" : ""}
-                    title={`按${c === "total" ? "总计" : LEVEL_NAMES[c]}收集进度排列`}
+                    title={
+                      locale === "en"
+                        ? `Sort by ${c === "total" ? "Total" : LEVEL_SHORT[c]} collection progress`
+                        : `按${c === "total" ? "总计" : LEVEL_NAMES[c]}收集进度排列`
+                    }
                   >
-                    {c === "total" ? "总计" : LEVEL_NAMES[c]}
+                    {/* 表头级别名（2026-12-09 张老师定：统一用 Beg/Int/Exp）：英文站短名；title 整句不动 */}
+                    {locale === "en" ? LEVEL_SHORT[c === "total" ? "sum" : c] : c === "total" ? "总计" : LEVEL_NAMES[c]}
                   </Link>
                 </th>
               ))}
@@ -333,7 +345,7 @@ export function BvRankingFeed({
             {rows.map((u) => (
               <tr key={u.id} id={`id_${u.id}`} className={u.id === hlUid ? "hl" : undefined}>
                 <td className="rank">
-                  第&nbsp;<em>{u.rank}</em>&nbsp;位
+                  <RankCell n={u.rank} />
                 </td>
                 <td className="name">
                   <RankingName id={u.id} name={u.chineseName} englishName={u.englishName} sex={u.sex} avatar={u.avatar} act={u.act} actTip={u.actTip} />
@@ -350,7 +362,7 @@ export function BvRankingFeed({
             {rows.length === 0 && (
               <tr>
                 <td colSpan={7} style={{ textAlign: "center" }}>
-                  暂无数据
+                  {t("暂无数据")}
                 </td>
               </tr>
             )}

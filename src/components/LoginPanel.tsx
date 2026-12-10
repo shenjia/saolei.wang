@@ -16,6 +16,8 @@ import { useRouter } from "next/navigation";
 import { QQ_OAUTH_ENABLED } from "@/lib/config";
 import { QqPenguinIcon, openQqLoginPopup } from "./QqLogin";
 import { toast } from "./Toast";
+import { useLocale, useT } from "./LocaleProvider";
+import { translateServerMessage } from "@/lib/i18n/core";
 
 // localStorage 键名（lp_ = login panel 前缀）
 const LS_USER = "lp_user";
@@ -62,12 +64,16 @@ export default function LoginPanel({
   /** 登录成功后回跳的站内路径（独立页 ?next=，2026-10-15：邮箱验证链接依赖） */
   nextPath?: string;
 }) {
+  const t = useT();
+  const locale = useLocale();
+  // 服务端按中文拼的报错/提示（登录接口的 error/hint）：存进 state 前译成当前语言
+  const srv = (msg: string) => translateServerMessage(locale, msg);
   const savedUser = useLSValue(LS_USER);
   // 用户手动编辑的值；undefined = 未动过 → 显示回填值
   const [draftUser, setDraftUser] = useState<string | undefined>(undefined);
   const [password, setPassword] = useState("");
   const username = draftUser ?? savedUser;
-  const [error, setError] = useState(initialError ? (ERROR_TEXT[initialError] ?? "登录失败，请重试") : "");
+  const [error, setError] = useState(initialError ? srv(ERROR_TEXT[initialError] ?? "登录失败，请重试") : "");
   // 黄色引导提示（2026-11-09）：旧登录名已换成绑定邮箱等「非失败性引导」，与红色错误分开
   const [hint, setHint] = useState("");
   const [loading, setLoading] = useState(false);
@@ -102,14 +108,14 @@ export default function LoginPanel({
       if (!res.ok) {
         if (data.hint === "oldUsername") {
           // 绑定过邮箱：黄色提示引导用邮箱登录（不放行）
-          setHint(data.error ?? "");
+          setHint(srv(data.error ?? ""));
         } else {
-          setError(data.error ?? "登录失败");
+          setError(srv(data.error ?? "登录失败"));
         }
         return;
       }
       // 登录成功：居中绿色气泡（浮窗/独立页/绑定跳转三种去向都提示）
-      toast("登录成功", "success");
+      toast(t("登录成功"), "success");
       // 记住用户名（只写 localStorage，异常静默）；顺带清除已废弃的密码存储
       try {
         localStorage.setItem(LS_USER, username);
@@ -131,7 +137,7 @@ export default function LoginPanel({
 
   return (
     <>
-      <h1>登录</h1>
+      <h1>{t("登录")}</h1>
       <div className="lp_rule" aria-hidden="true" />
 
       <form className="lp_form" onSubmit={submitPassword}>
@@ -140,9 +146,9 @@ export default function LoginPanel({
           <input
             id="login_username"
             type="text"
-            aria-label="用户名"
+            aria-label={t("用户名")}
             autoComplete="username"
-            placeholder="用户名"
+            placeholder={t("用户名")}
             value={username}
             onChange={(e) => setDraftUser(e.target.value)}
             autoFocus
@@ -152,9 +158,9 @@ export default function LoginPanel({
           <input
             id="login_password"
             type="password"
-            aria-label="密码"
+            aria-label={t("密码")}
             autoComplete="current-password"
-            placeholder="密码"
+            placeholder={t("密码")}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             ref={passRef}
@@ -175,18 +181,19 @@ export default function LoginPanel({
         <button type="submit" className="lp_submit" disabled={loading}>
           {loading ? (
             <>
-              登录中…<span className="lp_spin" aria-hidden="true" />
+              {t("登录中…")}
+              <span className="lp_spin" aria-hidden="true" />
             </>
           ) : (
-            "登 录"
+            t("登 录")
           )}
         </button>
         <div className="lp_foot">
           <a className="lp_forgot" href="/account/forgot">
-            忘记密码？
+            {t("忘记密码？")}
           </a>
           <a className="lp_reg" href="/account/register">
-            注册新账号 →
+            {t("注册新账号 →")}
           </a>
         </div>
 
@@ -194,13 +201,13 @@ export default function LoginPanel({
             微信申请下来后在此并排加微信图标 */}
         {QQ_OAUTH_ENABLED && (
           <div className="lp_oauth">
-            <div className="lp_oauth_rule">其他登录方式</div>
+            <div className="lp_oauth_rule">{t("其他登录方式")}</div>
             <div className="lp_oauth_icons">
               <button
                 type="button"
                 className="qq_icon_btn"
-                title="QQ 登录"
-                aria-label="QQ 登录"
+                title={t("QQ 登录")}
+                aria-label={t("QQ 登录")}
                 onClick={() => openQqLoginPopup()}
               >
                 <QqPenguinIcon />

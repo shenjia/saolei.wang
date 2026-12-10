@@ -19,6 +19,8 @@ import { TitlePrefSwitch } from "@/components/TitlePrefSwitch";
 import { OLD_TITLES, TITLE_COLORS, TITLE_CONDITIONS } from "@/lib/config";
 import { RankBadge } from "@/components/RankBadge";
 import { SystemViewTitle } from "@/components/SystemViewTitle";
+import { getI18n } from "@/lib/i18n/server";
+import { translateNumbered } from "@/lib/i18n/core";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "军衔" };
@@ -37,11 +39,15 @@ const TITLE_TIERS: string[][] = [
 ];
 
 export default async function TitlesPage() {
+  // 2026-12-09 张老师定（英文版）：① 军衔名在本页显示全名（缩写口径的例外）；
+  // ② 隐藏人神界板块与体系偏好板块，左栏全宽；③ 整页翻译。
+  const { t: tr, locale } = await getI18n();
+  const en = locale === "en";
   const [counts, session] = await Promise.all([getTitleCounts(), getSession()]);
   const countMap = new Map(counts.map((c) => [c.title, c.count]));
 
   return (
-    <div id="page" className="two_columns">
+    <div id="page" className={en ? "two_columns titles_full" : "two_columns"}>
       <ul id="home">
         <li className="main">
           <div className="box">
@@ -51,19 +57,24 @@ export default async function TitlesPage() {
               {TITLE_TIERS.map((tier) => (
                 <div className="tier_row" key={tier[0]}>
                   {tier.map((t) => (
-                    <Link href={`/titles/${encodeURIComponent(t)}`} className="title_card" key={t} title={`查看${t}玩家`}>
+                    <Link href={`/titles/${encodeURIComponent(t)}`} className="title_card" key={t} title={tr("查看{rank}玩家", { rank: tr(t) })}>
                       <RankBadge title={t} size={46} />
                       <div className="name" style={{ color: TITLE_COLORS[t] }}>
-                        {t}
+                        {tr(t)}
                       </div>
                       <div className="meta">
-                        共 <em>{countMap.get(t) ?? 0}</em> 人
+                        {/* 英文版去掉「共」前缀（张老师 18:00 定），只留 n players；单数用 player（2026-12-09） */}
+                        {en ? "" : `${tr("共")} `}<em>{countMap.get(t) ?? 0}</em> {en && (countMap.get(t) ?? 0) === 1 ? "player" : tr("人")}
                       </div>
                       <div className="meta sub">
                         {(() => {
                           const c = TITLE_CONDITIONS[t];
                           if (!c) return null;
-                          return c[1] ? <>{c[0]}<em>{c[1]}</em></> : <>{c[0]}</>;
+                          return c[1] ? (
+                            <>{tr(c[0])}<em>{translateNumbered(locale, c[1])}</em></>
+                          ) : (
+                            <>{tr(c[0])}</>
+                          );
                         })()}
                       </div>
                     </Link>
@@ -73,6 +84,7 @@ export default async function TitlesPage() {
             </div>
           </div>
         </li>
+        {en ? null : (
         <li className="sidebar">
           <div className="box">
             <SystemViewTitle as="h2" system="c" text="人神界体系" era="（2008版）" />
@@ -125,6 +137,7 @@ export default async function TitlesPage() {
           {/* Phase 5：体系偏好切换（右栏旧版称号下方；未登录也可切，localStorage 本设备生效） */}
           <TitlePrefSwitch loggedIn={!!session} />
         </li>
+        )}
       </ul>
     </div>
   );

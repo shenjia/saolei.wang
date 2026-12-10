@@ -13,9 +13,11 @@
 "use client";
 
 import { useState, useTransition, useRef } from "react";
+import { useT as useTR, useLocale } from "../LocaleProvider";
 import { useRouter, usePathname } from "next/navigation";
 import { PageSlider, nextBatchSize } from "@/components/PageSlider";
 import { VideoHead, VideoRowLine } from "@/components/VideoRows";
+import { FitNamesScope } from "../FitBadge";
 import { VideoSearch } from "@/components/VideoSearch";
 import { VIDEO_LIST_DEFAULT_DIR, type VideoLevel, type VideoListOrder, type VideoListDir } from "@/lib/config";
 import type { VideoListItem } from "@/lib/queries";
@@ -23,7 +25,7 @@ import type { TourMetricKey } from "@/lib/tour-metric";
 import { replaceWithoutJump } from "@/components/useNoJump";
 import type { TourEventsFilter } from "@/lib/tournament";
 /** 级别筛选 tabs（动态组装：全部 + 比赛收录级别，仅开放级别有 tab） */
-const LEVEL_LABELS: Record<VideoLevel, string> = { beg: "初级", int: "中级", exp: "高级" };
+const LEVEL_LABELS: Record<VideoLevel, string> = { beg: "初级", int: "中级", exp: "高级" }; // 中文键产出、显示处 t()
 
 export function TourVideosFeed({
   compId,
@@ -92,6 +94,8 @@ export function TourVideosFeed({
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [pending, startTransition] = useTransition();
+  const t = useTR();
+  const vLocale = useLocale();
 
   const hasMore = videos.length < total;
 
@@ -177,7 +181,7 @@ export function TourVideosFeed({
   const levelTabs =
     levels.length > 0 ? (
       <div className="news_tabs ranking_tabs">
-        {[["all", "全部"] as [string, string], ...levels.map((l) => [l, LEVEL_LABELS[l]] as [string, string])].map(
+        {[["all", t("全部")] as [string, string], ...levels.map((l) => [l, t(LEVEL_LABELS[l])] as [string, string])].map(
           ([value, label]) =>
             value === level ? (
               <span key={value} className="current">
@@ -210,7 +214,7 @@ export function TourVideosFeed({
           RSC 禁函数传参（render-prop 500 实证），标题行整个搬进本 client 壳；
           VideoSearch 同为 client 组件直接渲染，回显数据由页面 props 传入 */}
       <div className="comp_sec_head">
-        <h2>录像</h2>
+        <h2>{t("录像")}</h2>
         {levelTabs}
         <div className="video_search">
           <VideoSearch
@@ -231,6 +235,7 @@ export function TourVideosFeed({
            横滑容器若是整个 .comp_section，滑表格右列时「录像」标题+级别 tabs+搜索框
            会一起滚出左缘（张老师截图「筛选器不见了」根因）；翻页滑条同样保持固定 */
         <div className="comp_video_scroll">
+          <FitNamesScope selector="td.name">
           <table ref={listRef} cellPadding={0} cellSpacing={0} className="ranking_table video_table comp_video_table">
           <VideoHead
             hideIoe
@@ -264,10 +269,11 @@ export function TourVideosFeed({
             ))}
           </tbody>
           </table>
-        </div>
+                  </FitNamesScope>
+</div>
       ) : (
         <div className="comp_section_empty">
-          {level !== "all" ? `该级别还没有参赛录像` : "还没有参赛录像"}
+          {level !== "all" ? t("该级别还没有参赛录像") : t("还没有参赛录像")}
         </div>
       )}
       <div className="list_footer">

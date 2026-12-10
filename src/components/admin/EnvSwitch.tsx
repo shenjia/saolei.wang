@@ -7,14 +7,16 @@
 
 "use client";
 
-const PROD_ORIGIN = "https://saolei.wang";
-const DEV_ORIGIN = "https://dev.saolei.wang";
+import { DEV_ORIGINS, HOSTS, ORIGINS } from "@/lib/site-config";
+
+const PROD_ORIGIN = ORIGINS.zh;
+const DEV_ORIGIN = DEV_ORIGINS.zh;
 
 function isTestHost(host: string): boolean {
   const h = host.split(":")[0].toLowerCase();
   if (h === "localhost" || h === "127.0.0.1" || h === "::1") return true;
   if (/^(192\.168|10)\./.test(h) || /^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
-  if (h === "dev.saolei.wang") return true;
+  if (h === HOSTS.zhDev || h === HOSTS.enDev) return true;
   return false;
 }
 

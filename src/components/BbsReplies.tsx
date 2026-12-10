@@ -325,7 +325,7 @@ export function BbsReplySection({
               <RelTime time={r.createTime} max={TIME_NEVER} />
               {/* 2026-10-27 张老师定：待审楼层对所有人可见；「审核中」徽章仅作者本人/管理员视角 */}
               {r.status === 5 && (isAdmin || viewerUid === r.author?.id) && (
-                <span className="review_pending" data-tip="回复已公开展示，AI 存疑转人工复核中">
+                <span className="review_pending" data-tip={t("回复已公开展示，AI 存疑转人工复核中")}>
                   审核中
                 </span>
               )}

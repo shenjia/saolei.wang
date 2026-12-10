@@ -13,6 +13,7 @@ import type { RadarPoint } from "@/lib/radar";
 // 等级配色（移植 _radar.php 的 initScript，+/- 后缀共用基础色）：
 // 与录像分析 VideoAnalysis.tsx、在线玩 OnlinePlay.tsx 同一份，统一在 lib/videoscore.ts 维护
 import { gradeColor } from "@/lib/videoscore";
+import { useT } from "./LocaleProvider";
 
 /** 活跃雷达数据点：在实力雷达 RadarPoint 上加气泡具体数据（tipLabel/tipValue 可选，
  *  不传时走实力雷达原「超过 xx%」分支，两者共用同一组件互不影响）；
@@ -83,6 +84,7 @@ function polygonPoints(n: number, r: number): string {
 }
 
 export function RadarChart({ data, accent = "#66d9ef" }: { data: (RadarPoint | ActiveRadarPoint | ScoreRadarPoint)[]; /** 多边形描边/顶点色（PK 页左默认蓝、右玫瑰红，默认主页同款青色） */ accent?: string }) {
+  const t = useT();
   const [hover, setHover] = useState<number | null>(null);
   // 扇形热区裁剪 id：useId 保证同页多实例（PK 页左右两块雷达）不冲突
   const clipId = `radar_clip_${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
@@ -112,7 +114,7 @@ export function RadarChart({ data, accent = "#66d9ef" }: { data: (RadarPoint | A
         height={SIZE}
         viewBox={`0 0 ${SIZE} ${SIZE}`}
         role="img"
-        aria-label="实力雷达图"
+        aria-label={t("实力雷达图")}
       >
       {/* ⚠️ 扇形热区必须裁到视口内（2026-11-10）：wedgePath 半径=SIZE（2× 视口），
           原「超出视口会被裁掉」的假设在 .chart overflow:visible（10-14 标签出血）后失效——
@@ -210,7 +212,7 @@ export function RadarChart({ data, accent = "#66d9ef" }: { data: (RadarPoint | A
                 fill={active ? "#a6e22e" : "#8a8878"}
                 style={{ fontSize: active ? LABEL_NAME_FS * 1.25 : LABEL_NAME_FS }}
               >
-                {d.name}
+                {t(d.name)}
               </tspan>
             </text>
           </g>
@@ -226,24 +228,25 @@ export function RadarChart({ data, accent = "#66d9ef" }: { data: (RadarPoint | A
             const hasData = tip.tipValue !== undefined || tip.tipScore !== undefined;
             const beatLine =
               tip.grade === "?" ? (
-                "暂无成绩"
+                t("暂无成绩")
               ) : tip.beatText !== undefined ? (
                 // 活跃雷达前三分支（2026-11-13 张老师定 11:51 修正）：金色中文序数
                 // 「全网第一/第二/第三」；登录第一由服务端组为「全网并列第一」
                 //（7 天封顶并列者众，不显示独占措辞），复用 .tip_first 金色 #E6DB74
-                <span className="tip_first">{tip.beatText}</span>
+                <span className="tip_first">{t(tip.beatText)}</span>
               ) : tip.beatPct >= 100 ? (
                 // 2026-10-15 张老师定：「全网第一」整条金色（.tip_first，globals.css，与 vr_tip 统一）；
                 // 判定用真实排位（beatPct：无人更优），非绘图用的档位插值 percent
-                <span className="tip_first">全网第一</span>
+                <span className="tip_first">{t("全网第一")}</span>
               ) : (
                 <>
-                  超过 <em>{tip.beatPct}%</em> 的{tip.beatScope ?? "玩家"}
+                  {/* 「超过 xx% 的玩家」：连接词并进人群词键（的/的活跃玩家），避开共享碎片键「的」→"'s" 的串线（2026-12-09 实证） */}
+                  {t("超过")}<em>{tip.beatPct}%</em> {t(tip.beatScope ? "的" + tip.beatScope : "的玩家")}
                 </>
               );
             if (!hasData) {
               // 老形态（无数据行）：实力雷达无成绩/纯百分位（兼容历史调用方）
-              return tip.grade === "?" ? "暂无成绩" : beatLine;
+              return tip.grade === "?" ? t("暂无成绩") : beatLine;
             }
             // 两行形态：数据行 + 恒显的下排行（0% 也是真实百分位，2026-11-10 20:41 张老师
             // 点名「并列 0% 也要显示第二行」——beatPct>0 条件已删）；下排 <br/> 分隔，
@@ -252,19 +255,19 @@ export function RadarChart({ data, accent = "#66d9ef" }: { data: (RadarPoint | A
               <>
                 {tip.tipValue !== undefined ? (
                   <>
-                    {tip.tipLabel}{" "}
+                    {t(tip.tipLabel)}{" "}
                     <em className={tip.tipValue.split(" ")[0] === "0" ? "tip_zero" : "tip_green"}>
                       {tip.tipValue.split(" ")[0]}
                     </em>{" "}
-                    {tip.tipValue.split(" ")[1]}
+                    {t(tip.tipValue.split(" ")[1])}
                   </>
                 ) : (
                   <>
-                    {tip.tipPrefix ?? tip.name} <em className="tip_gold">{tip.tipScore}</em>
+                    {t(tip.tipPrefix ?? tip.name)} <em className="tip_gold">{tip.tipScore}</em>
                   </>
                 )}
                 <br />
-                {tip.grade === "?" ? "暂无成绩" : beatLine}
+                {tip.grade === "?" ? t("暂无成绩") : beatLine}
               </>
             );
           })()}

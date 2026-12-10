@@ -35,6 +35,7 @@ import { useRouter } from "next/navigation";
 import { LEVEL_NAMES } from "@/lib/config";
 import { scoreTime } from "@/lib/format";
 import { TitleBadge } from "./TitleBadge";
+import { useT as useTR, useLocale } from "./LocaleProvider";
 
 type TitlePair = { m: string; c: { name: string; color: string } | null };
 
@@ -82,12 +83,16 @@ export function isRegisteredGlobalSearch(el: Element): boolean {
   return ownGsearchNodes.has(el);
 }
 
+/** 类型徽标文案键（2026-12-10 i18n）：用**作用域键**而非通用词——词典里「玩家→players」
+ *  「录像→Videos」「比赛→Tournaments」是别处按各自语境定的译法（大小写/单复数不一），
+ *  直接复用会让徽标形态参差；徽标要的是同形态的单个名词。键带括号注释，中英文都在词典显式给值
+ *  （zh 的 t() 缺键回落键本身，带注释的键不能靠缺键回退）。 */
 const TYPE_LABELS: Record<GsResult["type"], string> = {
-  player: "玩家",
-  video: "录像",
-  post: "帖子",
-  tour: "比赛",
-  term: "术语",
+  player: "玩家（全局搜索类型徽标）",
+  video: "录像（全局搜索类型徽标）",
+  post: "帖子（全局搜索类型徽标）",
+  tour: "比赛（全局搜索类型徽标）",
+  term: "术语（全局搜索类型徽标）",
 };
 
 /** 外部打开入口（2026-11-30 张老师需求）：桌面导航搜索图标与移动版菜单项派发，
@@ -98,14 +103,16 @@ export function openGlobalSearch(mode: "all" | "user" = "all") {
 
 function tourStatus(start: number, end: number): string {
   const now = Date.now() / 1000;
-  if (now < start) return "未开始";
-  if (now <= end) return "进行中";
-  return "已结束";
+  // 2026-12-10 i18n：返回作用域键，调用处过词典（「进行中」「已结束」别处可能有不同语境译法）
+  if (now < start) return "未开始（全局搜索比赛状态）";
+  if (now <= end) return "进行中（全局搜索比赛状态）";
+  return "已结束（全局搜索比赛状态）";
 }
 
 /** 性别标记（全站 .gender 精灵图：legacy-2013.css 14x14） */
 function Gender({ sex }: { sex: number }) {
-  return <span className={`gender ${sex ? "male" : "female"}`} aria-label={sex ? "男" : "女"} />;
+                                           const tr = useTR();
+  return <span className={`gender ${sex ? "male" : "female"}`} aria-label={sex ? tr("男") : tr("女")} />;
 }
 
 /** 军衔（称号）徽章：TitleBadge 按观看者体系渲染军衔制/旧版称号 */
@@ -129,18 +136,35 @@ function rowHref(r: GsResult): string {
 }
 
 function RowMain({ r }: { r: GsResult }) {
+  const tr = useTR();
+  const locale = useLocale();
   switch (r.type) {
     case "player":
       // #ID（暗灰） 中文名 + 性别标记 + 军衔（称号）；英文名最右侧暗灰
       return (
         <>
+          {/* 英文站（2026-12-10 张老师定）：与个人主页同口径——英文名在前、中文名放括号
+              （<h1>Zhang Shen Jia</h1><h2>(张砷镓)</h2>），括号名灰字小一号紧跟主名，右侧不再
+              重复挂英文名；无英文名的玩家回落中文主名。中文站形态不变。 */}
           <span className="gsearch_main">
-            <span className="gs_id">#{r.id}</span> {r.name}
+            <span className="gs_id">#{r.id}</span>{" "}
+            {locale === "en" && r.englishName ? (
+              <>
+                {r.englishName}
+                <span className="gs_cn">({r.name})</span>
+              </>
+            ) : (
+              r.name
+            )}
           </span>
           <Gender sex={r.sex} />
           <Rank pair={r.title} />
-          <span className="gsearch_spacer" />
-          {r.englishName && <span className="gs_en">{r.englishName}</span>}
+          {locale === "en" && r.englishName ? null : (
+            <>
+              <span className="gsearch_spacer" />
+              {r.englishName && <span className="gs_en">{r.englishName}</span>}
+            </>
+          )}
         </>
       );
     case "video": {
@@ -180,21 +204,24 @@ function RowMain({ r }: { r: GsResult }) {
         <>
           <span className="gsearch_main">{r.name}</span>
           <span className="gsearch_spacer" />
-          <span className="gsearch_sub">{tourStatus(r.start, r.end)}</span>
+          <span className="gsearch_sub">{tr(tourStatus(r.start, r.end))}</span>
         </>
       );
     case "term":
       // 术语：名称 + 定义（默认单行省略号；.gs_term_open 展开为全文，见 CSS）
       return (
         <span className="gs_term_body">
-          <span className="gsearch_main">{r.name}</span>
-          <span className="gs_def">{r.def}</span>
+          {/* 术语名与解释随语言（2026-12-10 张老师要求「搜索所有术语的解释也应该有翻译」）：
+              ms-terms.ts 保持中文为词典键，解释 75 条全量入英文词典 */}
+          <span className="gsearch_main">{tr(r.name)}</span>
+          <span className="gs_def">{tr(r.def)}</span>
         </span>
       );
   }
 }
 
 export function GlobalSearch({ loggedIn }: { loggedIn: boolean }) {
+                                                                   const tr = useTR();
   const [open, setOpen] = useState(false);
   /** all=全量（/ 键）；user=只搜玩家（# 键，API scope=user） */
   const [mode, setMode] = useState<"all" | "user">("all");
@@ -496,32 +523,30 @@ export function GlobalSearch({ loggedIn }: { loggedIn: boolean }) {
               type="text"
               value={q}
               maxLength={12}
-              placeholder={mode === "user" ? "按ID/姓名搜索玩家" : "搜索玩家、录像、帖子、比赛、术语……"}
+              placeholder={mode === "user" ? tr("按ID/姓名搜索玩家") : tr("搜索玩家、录像、帖子、比赛、术语……")}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={onPanelKey}
             />
             {/* 恒显 Esc 提示（2026-11-30 张老师需求）：深灰，与 placeholder 同灰阶 */}
-            <span className="gsearch_esc">按Esc关闭</span>
+            <span className="gsearch_esc">{tr("按Esc关闭")}</span>
           </div>
-          {loading && <span className="gsearch_loading">搜索中…</span>}
+          {loading && <span className="gsearch_loading">{tr("搜索中…")}</span>}
         </div>
         {hasQuery && !loading && results.length === 0 && (
           // # 玩家搜索空态（2026-11-30 张老师需求）：引导切到全局搜索（金色可点），
           // 关键字保留原样——mode 变化触发同一个查询 effect，自动带相同关键字重查
           mode === "user" ? (
             <div className="gsearch_empty">
-              没有找到符合条件的玩家，试试
-              <button
+              {tr("没有找到符合条件的玩家，试试")}<button
                 type="button"
                 className="gs_empty_switch"
                 onClick={() => setMode("all")}
               >
-                全局搜索
-              </button>
+                {tr("全局搜索")}</button>
               ？
             </div>
           ) : (
-            <div className="gsearch_empty">无匹配结果</div>
+            <div className="gsearch_empty">{tr("无匹配结果")}</div>
           )
         )}
         {results.length > 0 && (
@@ -540,7 +565,7 @@ export function GlobalSearch({ loggedIn }: { loggedIn: boolean }) {
                     go(r, realIdx);
                   }}
                 >
-                  <span className={`gsearch_badge gs_b_${r.type}`}>{TYPE_LABELS[r.type]}</span>
+                  <span className={`gsearch_badge gs_b_${r.type}`}>{tr(TYPE_LABELS[r.type])}</span>
                   <RowMain r={r} />
                 </li>
               );
@@ -549,8 +574,8 @@ export function GlobalSearch({ loggedIn }: { loggedIn: boolean }) {
         )}
         {hasQuery && (
           <div className="gsearch_foot">
-            <span>↑↓ 选择 · Enter 打开</span>
-            <span>Esc 关闭</span>
+            <span>{tr("↑↓ 选择 · Enter 打开")}</span>
+            <span>{tr("Esc 关闭")}</span>
           </div>
         )}
       </div>

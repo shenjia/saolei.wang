@@ -12,6 +12,7 @@ import { requirePartnerEx, unauthorized, rateLimited, partnerRateLimit } from "@
 import { prisma } from "@/lib/db";
 import { areaDisplay } from "@/lib/config";
 import { resolveAvatarUrl, DEFAULT_AVATAR } from "@/lib/avatar";
+import { siteUrlFromRequest } from "@/lib/site-config";
 
 export async function GET(req: Request) {
   const partner = await requirePartnerEx(req);
@@ -35,7 +36,7 @@ export async function GET(req: Request) {
   const scoreMap = new Map(scores.map((s) => [Number(s.id), s]));
   // 头像口径与 me / user_info 完全一致：上传 / OAuth 外链原样，旧站 "1" 走照片墙，
   // 其余统一默认图 no.jpg；相对路径拼完整域名（SITE_URL 优先）。
-  const base = process.env.SITE_URL ?? new URL(req.url).origin;
+  const base = siteUrlFromRequest(new URL(req.url).origin);
 
   return NextResponse.json({
     generatedAt: Math.floor(Date.now() / 1000),

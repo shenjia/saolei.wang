@@ -8,6 +8,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useT } from "./LocaleProvider";
 import type { FollowListRow } from "@/lib/follow";
 import { DefaultAvatar } from "./DefaultAvatar";
 import { AvatarImg } from "./AvatarImg";
@@ -28,6 +29,7 @@ export function FollowListBody({
   /** 观看者已关注的目标 id 集合（服务端批量查/翻页补查） */
   followingIds: number[];
 }) {
+  const t = useT();
   const [hidden, setHidden] = useState<Set<number>>(new Set());
   // 取消关注实时消失（23:42 张老师定）：FollowOpBtn 取消成功回调，行就地移除
   const visible = rows.filter((r) => !hidden.has(r.id));
@@ -87,7 +89,7 @@ function FollowRow({
             href={`/user/${row.id}`}
             target="_blank"
             prefetch={false}
-            title={`进入 ${row.chineseName} 的地盘`}
+            title={t("进入{name}的地盘", { name: row.chineseName })}
           >
             {!avatarUrl || !real ? (
               <DefaultAvatar sex={row.sex} size="small" className="fol_avatar" alt={row.chineseName} />

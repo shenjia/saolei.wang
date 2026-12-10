@@ -6,14 +6,18 @@
 import { randomBytes } from "crypto";
 import { cookies } from "next/headers";
 import type { OauthTicket } from "@/lib/auth";
+import { siteUrlFromEnv } from "@/lib/site-config";
 
 const STATE_COOKIE = "saolei_oauth_state";
 // 弹窗登录标记（2026-10-25 企鹅图标弹窗交互）：入口 ?popup=1 时种下，
 // 回调消费后改输出「关窗 + 主窗跳转」页而非 302
 const POPUP_COOKIE = "saolei_oauth_popup";
 
+/** OAuth 回调地址的基座：环境变量 SITE_URL（读取点在 lib/site-config），未配时回落本地开发地址。
+ *  ⚠️ 与 site-config.SITE_URL 常量的生产兜底不同：这是第三方回调地址，缺省必须指本机，
+ *     否则本地联调会被引到生产站。 */
 export function siteUrl(): string {
-  return process.env.SITE_URL ?? "http://localhost:3000";
+  return siteUrlFromEnv() ?? "http://localhost:3000";
 }
 
 // ---------- state 防 CSRF ----------

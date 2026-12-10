@@ -9,6 +9,7 @@
 
 import type { Metadata } from "next";
 import { getSession } from "@/lib/auth";
+import { getI18n } from "@/lib/i18n/server";
 import { UserPanel } from "@/components/UserCard";
 import { TourListFeed } from "@/components/tournament/TourListFeed";
 import { CompStatRow } from "@/components/tournament/CompStatRow";
@@ -23,7 +24,13 @@ import {
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = { title: "比赛" };
+/** 标签页标题按语言（2026-12-10）：原静态 { title: "比赛" } 在英文站露出中文；
+ *  写法同 /records 先例（generateMetadata 内取 getI18n）。
+ *  用通用键「比赛」→ Tournaments（复数）：本页是列表，与英文站导航入口同词。 */
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getI18n();
+  return { title: t("比赛") };
+}
 
 export default async function CompetitionsPage({
   searchParams,
@@ -34,6 +41,7 @@ export default async function CompetitionsPage({
   const page = Math.max(parseInt(sp.page ?? "1", 10) || 1, 1);
   const session = await getSession();
   const now = Math.floor(Date.now() / 1000);
+  const { t } = await getI18n();
 
   const data = await getTournamentPage(page, session?.uid);
   // 惰性补写本页可见比赛的「正式开始 / 正式结束」动态（详情页渲染期同样兜底）；
@@ -78,17 +86,17 @@ export default async function CompetitionsPage({
           {session && <UserPanel userId={session.uid} hideRadar />}
           {session && mstats && (
             <div className="box comp_stats">
-              <h2>参赛记录</h2>
+              <h2>{t("参赛记录")}</h2>
               <table className="table full comp_stat_table" cellPadding={0} cellSpacing={0}>
                 <tbody>
-                  <CompStatRow label="参赛次数" num={<>{mstats.joined}</>} />
+                  <CompStatRow label={t("参赛次数")} num={<>{mstats.joined}</>} />
                   {/* 2026-11-28 张老师定：最高排名直接显示金色数字（原「第 N 名」） */}
                   <CompStatRow
-                    label="最高排名"
+                    label={t("最高排名")}
                     num={mstats.bestRank === null ? <>—</> : <span className="gold">{mstats.bestRank}</span>}
                   />
                   <CompStatRow
-                    label="累计奖金"
+                    label={t("累计奖金")}
                     num={<span className="gold">{mstats.prize > 0 ? fmtPrizeExact(mstats.prize) : "—"}</span>}
                   />
                 </tbody>
@@ -104,13 +112,13 @@ export default async function CompetitionsPage({
               口径：动态事件表当日写入量——比赛个数=type1（发起）、
               参赛人数=type2 去重人、录像数量=type4 行数 */}
           <div className="box comp_stats">
-            <h2>数据统计</h2>
+            <h2>{t("数据统计")}</h2>
             <table className="table full comp_stat_table" cellPadding={0} cellSpacing={0}>
               <tbody>
-                <CompStatRow label="比赛个数" num={<>{gstats.tournaments}</>} today={gstats.tournamentsToday} />
-                <CompStatRow label="参赛人数" num={<>{gstats.participants}</>} today={gstats.participantsToday} />
-                <CompStatRow label="录像数量" num={<>{gstats.videos}</>} today={gstats.videosToday} />
-                <CompStatRow label="累计奖金" num={<span className="gold">{fmtPrize(gstats.prizeTotal)}</span>} />
+                <CompStatRow label={t("比赛个数")} num={<>{gstats.tournaments}</>} today={gstats.tournamentsToday} />
+                <CompStatRow label={t("参赛人数")} num={<>{gstats.participants}</>} today={gstats.participantsToday} />
+                <CompStatRow label={t("录像数量")} num={<>{gstats.videos}</>} today={gstats.videosToday} />
+                <CompStatRow label={t("累计奖金")} num={<span className="gold">{fmtPrize(gstats.prizeTotal)}</span>} />
               </tbody>
             </table>
           </div>

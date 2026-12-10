@@ -9,6 +9,8 @@ import { getTitleMemberCount, getTitleMembers, getTitleMemberOffset } from "@/li
 import { TITLE_COLORS, TITLE_CONDITIONS } from "@/lib/config";
 import { getSession } from "@/lib/auth";
 import { RankBadge } from "@/components/RankBadge";
+import { getI18n } from "@/lib/i18n/server";
+import { rankAbbr } from "@/lib/i18n/core";
 import { TitleMemberList } from "@/components/TitleMemberList";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +23,8 @@ export async function generateMetadata({ params }: { params: Promise<{ title: st
 }
 
 export default async function TitleMembersPage({ params }: { params: Promise<{ title: string }> }) {
+  // 页头军衔名英文站显示缩写（2026-12-09 张老师定）
+  const { t: tr, locale } = await getI18n();
   const raw = (await params).title;
   const t = decodeURIComponent(raw);
   const count = await getTitleMemberCount(t);
@@ -44,7 +48,7 @@ export default async function TitleMembersPage({ params }: { params: Promise<{ t
             <RankBadge title={t} size={72} />
           </Link>
           <span className="badge_name" style={{ color: TITLE_COLORS[t] }}>
-            {t}
+            {rankAbbr(locale, t) ?? tr(t)}
           </span>
           <span className="count">
             共 <em>{count.toLocaleString("zh-CN")}</em> 人{" "}

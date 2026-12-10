@@ -8,6 +8,7 @@
 // x 轴=排名（最右为 1），y 轴=成绩秒（越小越靠上）
 
 import { useState } from "react";
+import { useT } from "../LocaleProvider";
 import { AvatarCell, TitleBadge } from "@/components/Cells";
 
 const W = 760;
@@ -42,6 +43,7 @@ export function TourChart({
   /** 标尺小数位：3bv/crossings 整数，其余 3 位 */
   digits?: number;
 }) {
+  const t = useT();
   const [hover, setHover] = useState<number | null>(null);
   if (points.length === 0) return null;
 
@@ -87,7 +89,7 @@ export function TourChart({
 
   return (
     <div className="comp_chart_plot" style={{ position: "relative" }}>
-      <svg width="100%" viewBox={`0 0 ${W} ${H}`} className="comp_chart_svg" role="img" aria-label="比赛纪录图表">
+      <svg width="100%" viewBox={`0 0 ${W} ${H}`} className="comp_chart_svg" role="img" aria-label={t("比赛纪录图表")}>
         {ticks.map((t, i) => (
           <line key={`t${i}`} x1={PAD_L} y1={y(t)} x2={W - PAD_R} y2={y(t)} stroke="#49483e" strokeWidth="1" />
         ))}
@@ -149,20 +151,20 @@ export function TourChart({
           style={flip ? { right: `${100 - tipLeftPct + 2}%` } : { left: `${tipLeftPct + 2}%` }}
         >
           <div className="row">
-            <span>排名</span>
+            <span>{t("排名")}</span>
             {/* 2026-11-19 凌晨张老师定：只有名次数字元帅金，「第/位」亮灰小字（rec_tip b 16px 过大） */}
             <b className="comp_tip_val">
-              <span className="comp_tip_unit">第 </span>
+              <span className="comp_tip_unit">{t("第 ")}</span>
               <span className="comp_tip_num">{hp.rank}</span>
-              <span className="comp_tip_unit"> 位</span>
+              <span className="comp_tip_unit">{t(" 位")}</span>
             </b>
           </div>
           <div className="row">
-            <span>成绩</span>
+            <span>{t("成绩")}</span>
             <b className="comp_tip_val">{digits === 0 ? String(Math.round(hp.score)) : hp.score.toFixed(digits)}</b>
           </div>
           <div className="row">
-            <span>创造者</span>
+            <span>{t("创造者")}</span>
             <span className="who">
               {hp.uid ? (
                 <>

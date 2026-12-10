@@ -7,6 +7,8 @@
 // 不经过本组件，不产生额外请求。
 
 import { useEffect, useState } from "react";
+import { useLocale } from "./LocaleProvider";
+import { translateNumbered } from "@/lib/i18n/core";
 
 interface Act {
   act: number;
@@ -63,8 +65,14 @@ export function ActLine({ uid }: { uid: number }) {
     }
     return subscribe(uid, setInfo);
   }, [uid]);
+  const locale = useLocale();
   if (!info) return null;
+  // 文案在查询层按中文拼好（其结果会被 unstable_cache 跨语言缓存，不能在源头分叉）→ 显示处译出
   return (
-    <span className={`pt_act act_${info.act}`}>（{info.tip}）</span>
+    <span className={`pt_act act_${info.act}`}>
+      {locale === "en" ? "(" : "（"}
+      {translateNumbered(locale, info.tip)}
+      {locale === "en" ? ")" : "）"}
+    </span>
   );
 }

@@ -11,10 +11,11 @@
 
 import Link from "next/link";
 import type { VideoListItem } from "@/lib/queries";
-import { VIDEO_LIST_DEFAULT_DIR, type VideoListOrder, type VideoListDir } from "@/lib/config";
+import { LEVEL_SHORT, VIDEO_LIST_DEFAULT_DIR, type VideoListOrder, type VideoListDir } from "@/lib/config";
 import { VideoListFeed } from "./VideoListFeed";
 import { VideoSearch } from "./VideoSearch";
 import { NfToggle } from "./NfToggle";
+import { useT, useLocale } from "./LocaleProvider";
 
 /** 录像版块级别筛选 tabs（2026-09-27 张老师要求，与动态筛选同款 ranking_tabs 大号版） */
 const VIDEO_LEVEL_TABS: [string, string][] = [
@@ -58,6 +59,13 @@ export function UserVideoSection({
   /** 是否本人视角（2026-10-23）：true 时录像版块放行自己的屏蔽盘（红 ✕ 标记） */
   self?: boolean;
 }) {
+  const t = useT();
+  const locale = useLocale();
+  // en 级别 tab 用简称 Beg/Int/Exp（2026-12-09 张老师定，与 Records/Feed 板块一致）
+  const tabLabel = (value: string, label: string) =>
+    locale === "en" && (value === "beg" || value === "int" || value === "exp")
+      ? LEVEL_SHORT[value]
+      : t(label);
   return (
     <div className="box" id="user_videos">
       <VideoListFeed
@@ -70,7 +78,7 @@ export function UserVideoSection({
         headSort={{ base: `/user/${userId}`, order }}
         head={(ctx) => (
           <div className="video_head_box">
-            <h1 className="gray">录像</h1>
+            <h1 className="gray">{t("录像")}</h1>
             {/* 与动态板块筛选同构：div.ranking_tabs > a/span（结构一致保证样式一致）。
                 普通左键 → ctx.setLevel 就地切换（不导航不跳顶）；
                 修饰键/中键 → 真实链接兜底（新标签打开该筛选 URL） */}
@@ -84,7 +92,7 @@ export function UserVideoSection({
                 if (ctx.nf) qs.set("nf", "1");
                 return value === ctx.level ? (
                   <span key={value} className="current">
-                    {label}
+                    {tabLabel(value, label)}
                   </span>
                 ) : (
                   <Link
@@ -97,7 +105,7 @@ export function UserVideoSection({
                       ctx.setLevel(value);
                     }}
                   >
-                    {label}
+                    {tabLabel(value, label)}
                   </Link>
                 );
               })}

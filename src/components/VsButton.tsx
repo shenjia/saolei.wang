@@ -11,6 +11,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useT } from "./LocaleProvider";
 import Link from "next/link";
 
 /** 对战图标：VS 战斗字标（2026-11-10 张老师指定 pngtree versus battle 原图，4000×4000 透明底）。
@@ -36,6 +37,7 @@ export function VsButton({
   sex?: number | boolean | null;
 }) {
   const disabled = viewerId <= 0 || viewerId === to;
+  const t = useT();
   // 移动端（≤768，与 VsScoreBoard/RecordsCurves 同断点）：当前标签页打开
   const [isMobile, setIsMobile] = useState(false);
   useEffect(() => {
@@ -48,18 +50,20 @@ export function VsButton({
   // 2026-11-10 张老师终版：hover 文案「和TA一决胜负」，其中 TA 按被挑战者性别
   // 换成「他/她」（user.sex 真值=男），性别缺失才回退字面 TA
   const pronoun = sex == null ? "TA" : sex ? "他" : "她";
+  // 气泡文案过 i18n（2026-12-09 en 扫尾）；TA 分性别译 he/she/TA
+  const pronounT = sex == null ? t("TA") : sex ? t("他") : t("她");
   const tip =
     viewerId <= 0
-      ? `登录后可和${pronoun}一决胜负`
+      ? t("登录后可和{pronoun}一决胜负", { pronoun: pronounT })
       : viewerId === to
-        ? "不能和自己一决胜负"
+        ? t("不能和自己一决胜负")
         : undefined;
   if (disabled) {
     return (
       <span
         className="vs_btn vs_btn--disabled"
         data-tip={tip}
-        aria-label={`和${pronoun}一决胜负（不可用）`}
+        aria-label={t("和{pronoun}一决胜负（不可用）", { pronoun: pronounT })}
         aria-disabled={true}
       >
         <ClashIcon />
@@ -76,7 +80,7 @@ export function VsButton({
       // PC 新标签页 / 移动端本页（2026-11-11 张老师定）；target=_blank 必配 prefetch={false}
       target={isMobile ? undefined : "_blank"}
       rel={isMobile ? undefined : "noopener"}
-      data-tip={`和${pronoun}一决胜负`}
+      data-tip={t("和{pronoun}一决胜负", { pronoun: pronounT })}
       aria-label={`和${pronoun}一决胜负`}
     >
       <ClashIcon />

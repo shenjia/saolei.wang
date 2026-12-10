@@ -18,6 +18,7 @@ import { escapeLike } from "@/lib/sqlguard";
 import { areaDisplay } from "@/lib/config";
 import { title as assessTitle } from "@/lib/assess";
 import { getThunderKingThreshold } from "@/lib/title-system";
+import { siteUrlFromRequest } from "@/lib/site-config";
 
 /** 头像完整 URL：/uploads 上传与 http 外链原样（补域名），旧站标记位 "1" → /images/player/{id}.jpg，其余 = 无头像 */
 function avatarUrl(base: string, id: number, avatar: string): string {
@@ -75,7 +76,7 @@ export async function GET(req: Request) {
 
   // 军衔称号：总司令=动态阈值档（与榜单徽章同口径）
   const kingTh = await getThunderKingThreshold();
-  const base = process.env.SITE_URL ?? new URL(req.url).origin;
+  const base = siteUrlFromRequest(new URL(req.url).origin);
 
   return NextResponse.json({
     generatedAt: Math.floor(Date.now() / 1000),
