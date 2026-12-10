@@ -296,6 +296,8 @@ export function PageSlider({
               maxLength={7}
               autoFocus
               aria-label={t("输入页码")}
+              // 宽度 = 最大页码位数 + 1 位预留（2026-12-10 张老师：固定 64px 太宽）
+              style={{ width: `calc(${String(pages).length + 1}ch + 14px)` }}
               onChange={(e) => setJumpVal(e.target.value.replace(/\D/g, ""))}
               onKeyDown={(e) => {
                 if (e.key === "Enter") submitJump();
