@@ -46,10 +46,8 @@ import { DefaultAvatar } from "@/components/DefaultAvatar";
 import { RankBadge } from "@/components/RankBadge";
 import { LiveViewersBadge, type LiveViewerName } from "@/core/src/components/LiveViewersBadge";
 import { VideoAnalysisRadar } from "@/components/VideoAnalysis";
+import { parseReplayData, runReplay, runPlayGame } from "@/components/replay-engine";
 import {
-  parseReplayData,
-  runReplay,
-  runPlayGame,
   setReplaySndForLive,
   type ReplayData,
   type ReplayStats,
