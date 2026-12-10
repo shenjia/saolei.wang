@@ -6309,6 +6309,14 @@ body.en #daily_star h2 .star_write {
 .area_table td.best .title {
   margin-left: 4px;
 }
+/* 地区榜领军人物军衔名 16→14px（2026-12-11 张老师要求：与雷界排行军衔名字号一致）
+   ——雷界榜走 `.ranking_table td.miltitle .title em` 14px；地区表不吃 #home 14px 规则，
+   落到 legacy `.title em{16px}`。含 :hover 变体显式写全（压 legacy `.title:hover em{16px}`）。
+   徽章 1em 跟 .title（td 16px）＝两表同为 16px，本就不差，无需动 */
+.area_table td.best .title em,
+.area_table td.best .title:hover em {
+  font-size: 14px;
+}
 /* 领军人物缺位（无人 7 日活跃，2026-11-09）：弱灰文本，不带链接 */
 .area_table td.best .best_none {
   color: #939387;
