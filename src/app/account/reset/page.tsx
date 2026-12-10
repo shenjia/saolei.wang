@@ -1,8 +1,13 @@
 // 重置密码（邮件链接落地页）
 import Link from "next/link";
+import { getI18n } from "@/lib/i18n/server";
 import { ResetForm } from "@/components/PasswordForms";
 
-export const metadata = { title: "重置密码" };
+// 页面标题随语言（2026-12-10 i18n）：静态 metadata 导出无法按请求切换，改为 generateMetadata
+export async function generateMetadata() {
+  const { t } = await getI18n();
+  return { title: t("重置密码") };
+}
 
 export default async function ResetPage({
   searchParams,

@@ -10,12 +10,13 @@
 import { useT } from "./LocaleProvider";
 
 export function QqPenguinIcon({ size = 32 }: { size?: number }) {
+  const t = useT();
   return (
     <img
       src="/images/qq-login.png"
       width={size}
       height={size}
-      alt="QQ 登录"
+      alt={t("QQ 登录")}
       style={{ display: "block", borderRadius: "50%" }}
     />
   );

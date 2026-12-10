@@ -6,11 +6,16 @@
 
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
+import { getI18n } from "@/lib/i18n/server";
 import LoginPanel from "@/components/LoginPanel";
 
 export const dynamic = "force-dynamic";
 
-export const metadata = { title: "登录" };
+// 页面标题随语言（2026-12-10 i18n）：静态 metadata 导出无法按请求切换，改为 generateMetadata
+export async function generateMetadata() {
+  const { t } = await getI18n();
+  return { title: t("登录") };
+}
 
 export default async function LoginPage({
   searchParams,

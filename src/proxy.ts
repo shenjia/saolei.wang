@@ -90,7 +90,9 @@ export const config = {
     // 入口——小写 /download/** 旧站 .zip/.exe 直链静态树本就有豁免，勿混淆）。
     // 2026-11-18 补 online：练习页（旧站外链 /Online、/online/game.asp 都 301 落这里）对游客弹
     // 「扫雷验证」自相矛盾——文档 307 与 RSC 403 弹窗闸一并豁免，子路径同步覆盖。
-    "/((?!api/|ws/|_next/|videos/|uploads/|images/|icons/|styles/|scripts/|models/|download/|play/|software/|bot/challenge|page/api|page/download|online|account|active|favicon\\.ico|icon\\.svg|apple-icon\\.png|openms-logo\\.svg|robots\\.txt|sitemap).*)",
+    // 2026-12-10 摘除 account：账户页也要响应 ?lang=/语言 cookie（i18n），改在 proxy 内
+    // 对 /account 显式豁免两处闸（RSC 403 与文档 307），语言传播照常执行。
+    "/((?!api/|ws/|_next/|videos/|uploads/|images/|icons/|styles/|scripts/|models/|download/|play/|software/|bot/challenge|page/api|page/download|online|active|favicon\\.ico|icon\\.svg|apple-icon\\.png|openms-logo\\.svg|robots\\.txt|sitemap).*)",
   ],
 };
 
@@ -268,7 +270,9 @@ export async function proxy(req: NextRequest) {
     // /page/download 软件下载页同批豁免（2026-11-09），切页导航同步放行。
     // /online 练习页豁免（2026-11-18 张老师定）：扫雷站的练习页不该弹扫雷验证
     // （RSC 403 即 JS 弹窗闸）——游客软导航直达即玩，与 matcher 豁免配套。
-    if (path.startsWith("/api/") || path.startsWith("/ws/") || path.startsWith("/_next/") || path.startsWith("/videos/") || path.startsWith("/page/api") || path.startsWith("/page/download") || path === "/online" || path.startsWith("/online/")) {
+    // /account 账户页豁免（2026-12-10）：matcher 摘除 account 后在此显式豁免
+    // ——游客点登录/注册不能先被 RSC 弹窗闸拦，语言传播照常执行（见 withDevLang）。
+    if (path.startsWith("/api/") || path.startsWith("/ws/") || path.startsWith("/_next/") || path.startsWith("/videos/") || path.startsWith("/page/api") || path.startsWith("/page/download") || path === "/online" || path.startsWith("/online/") || path === "/account" || path.startsWith("/account/")) {
       return NextResponse.next();
     }
     if (!canUseRsc(req)) {
@@ -311,6 +315,12 @@ export async function proxy(req: NextRequest) {
     return movedTo(req, "/page/download");
   }
   if (!isLegacyUrl) {
+    // /account 账户页豁免文档闸（2026-12-10）：matcher 摘除 account 后在此显式豁免——
+    // 游客访问登录/注册页被 307 到扫雷验证自相矛盾（原靠 matcher 负向前瞻豁免）；
+    // 豁免后直接放行，语言传播（withDevLang）照常执行。
+    if (url.pathname === "/account" || url.pathname.startsWith("/account/")) {
+      return withDevLang(req, NextResponse.next());
+    }
     if (req.method === "GET" && url.pathname !== "/" && !canUseRsc(req)) {
       // 2026-11-11 张老师指令：/video/download/:id（公开 API fileUrl 落点，
       // /api/public/v1/video_info 返回的下载地址）只对带有效 X-Api-Key 的请求放行

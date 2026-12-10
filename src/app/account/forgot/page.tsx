@@ -1,8 +1,13 @@
 // 忘记密码（申请重置链接）
 import Link from "next/link";
+import { getI18n } from "@/lib/i18n/server";
 import { ForgotForm } from "@/components/PasswordForms";
 
-export const metadata = { title: "忘记密码" };
+// 页面标题随语言（2026-12-10 i18n）：静态 metadata 导出无法按请求切换，改为 generateMetadata
+export async function generateMetadata() {
+  const { t } = await getI18n();
+  return { title: t("忘记密码") };
+}
 
 export default function ForgotPage() {
   return (

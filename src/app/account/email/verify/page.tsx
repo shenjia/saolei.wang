@@ -10,6 +10,7 @@
 // 同时消除旧 taken 分支的隐患：不置 email_verified 就不会出现两账号同持同一已验证邮箱、
 // 密码找回 findFirst 随机命中的问题。
 
+import { getI18n } from "@/lib/i18n/server";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
@@ -17,7 +18,12 @@ import { prisma } from "@/lib/db";
 import { sendSystemMessage } from "@/lib/message";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "邮箱验证" };
+
+// 页面标题随语言（2026-12-10 i18n）：静态 metadata 导出无法按请求切换，改为 generateMetadata
+export async function generateMetadata() {
+  const { t } = await getI18n();
+  return { title: t("邮箱验证") };
+}
 
 const N = (v: bigint | number | null | undefined): number => Number(v ?? 0);
 
