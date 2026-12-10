@@ -10,6 +10,7 @@ import { flushSync } from "react-dom";
 import Link from "next/link";
 import type { FollowListRow } from "@/lib/follow";
 import { FollowListBody } from "./FollowListBody";
+import { useT } from "./LocaleProvider";
 import { PageSlider, PageCache } from "./PageSlider";
 import { captureViewportAnchor, restoreViewportAnchor } from "./useNoJump";
 import { FOLLOW_LIST_PAGESIZE } from "@/lib/config";
@@ -39,6 +40,7 @@ export function FollowListFeed({
   const [items, setItems] = useState(initial);
   const [total, setTotal] = useState(initialTotal);
   const [loading, setLoading] = useState(false);
+  const t = useT();
   const [folSet, setFolSet] = useState<Set<number>>(new Set(initialFollowingIds));
   const tableRef = useRef<HTMLDivElement>(null);
   const [curPage, setPage] = useState(1);
@@ -153,7 +155,11 @@ export function FollowListFeed({
       <div className="news_head">
         <h1>
           {title}
-          <span className="fol_total">（ 共<span className="fol_total_num">{total}</span>人 ）</span>
+          <span className="fol_total">
+            {t("（ 共")}
+            <span className="fol_total_num">{total}</span>
+            {t("人 ）")}
+          </span>
         </h1>
       </div>
       <div ref={tableRef}>
@@ -178,9 +184,9 @@ export function FollowListFeed({
           去 listOwner 限制，所有「关注」列表页都显示（粉丝列表页不放运营文案） */}
       {type === "following" && (
         <p className="fol_limit_note">
-          每位玩家默认可关注 30 人，每赞助 1 元可提升 5 个关注位（最多 200 人）。
+          {t("每位玩家默认可关注 30 人，每赞助 1 元可提升 5 个关注位（最多 200 人）。")}
           <Link href="/page/donate" target="_blank" prefetch={false} className="fol_limit_donate">
-            赞助本站
+            {t("赞助本站")}
           </Link>
         </p>
       )}

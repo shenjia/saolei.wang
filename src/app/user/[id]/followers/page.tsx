@@ -11,6 +11,8 @@ import { prisma } from "@/lib/db";
 import { FollowListFeed } from "@/components/FollowListFeed";
 import { UserPanel } from "@/components/UserCard";
 import { FOLLOW_LIST_PAGESIZE, isManager } from "@/lib/config";
+import { getI18n } from "@/lib/i18n/server";
+import { playerDisplayName } from "@/lib/i18n/core";
 
 export const dynamic = "force-dynamic";
 
@@ -20,12 +22,17 @@ export async function generateMetadata({
   params: Promise<{ id: string }>;
 }): Promise<Metadata> {
   const userId = parseInt((await params).id, 10) || 0;
-  if (!userId) return { title: "粉丝列表" };
+  const { t, locale } = await getI18n();
+  if (!userId) return { title: t("粉丝列表") };
   const u = await prisma.user.findUnique({
     where: { id: BigInt(userId) },
-    select: { chineseName: true },
+    select: { chineseName: true, englishName: true },
   });
-  return { title: u ? `${u.chineseName}的粉丝` : "粉丝列表" };
+  return {
+    title: u
+      ? t("{name}的粉丝", { name: playerDisplayName(locale, u) })
+      : t("粉丝列表"),
+  };
 }
 
 export default async function UserFollowersPage({
@@ -37,11 +44,12 @@ export default async function UserFollowersPage({
 }) {
   const userId = parseInt((await params).id, 10);
   if (!userId) notFound();
+  const { t, locale } = await getI18n();
   const session = await getSession();
   if (!session) redirect("/account/login");
   const owner = await prisma.user.findUnique({
     where: { id: BigInt(userId) },
-    select: { chineseName: true, followerListHidden: true },
+    select: { chineseName: true, englishName: true, followerListHidden: true },
   });
   if (!owner) notFound();
   // 隐私闸：隐藏列表仅本人与管理员可看
@@ -53,9 +61,9 @@ export default async function UserFollowersPage({
           <li className="main">
             <div className="box video_box">
               <div className="page_head">
-                <h1>{owner.chineseName}的粉丝</h1>
+                <h1>{t("{name}的粉丝", { name: playerDisplayName(locale, owner) })}</h1>
               </div>
-              <p className="text fol_private">该用户已隐藏粉丝列表</p>
+              <p className="text fol_private">{t("该用户已隐藏粉丝列表")}</p>
             </div>
           </li>
           <li className="sidebar">
@@ -77,7 +85,7 @@ export default async function UserFollowersPage({
               initial={rows}
               initialTotal={total}
               type="followers"
-              title={`${owner.chineseName}的粉丝`}
+              title={t("{name}的粉丝", { name: playerDisplayName(locale, owner) })}
               listOwner={userId}
               viewerId={session.uid}
               followingIds={followingIds}

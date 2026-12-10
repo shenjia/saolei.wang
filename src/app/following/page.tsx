@@ -3,14 +3,21 @@
 // 右栏标准玩家卡片（UserPanel）。需登录（redirect /account/login）。
 
 import { redirect } from "next/navigation";
+import type { Metadata } from "next";
 import { getSession } from "@/lib/auth";
 import { getFollowingList, followingSet } from "@/lib/follow";
 import { FollowListFeed } from "@/components/FollowListFeed";
 import { UserPanel } from "@/components/UserCard";
 import { FOLLOW_LIST_PAGESIZE } from "@/lib/config";
+import { getI18n } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "我的关注" };
+
+// 页面标题随语言（2026-12-09 i18n）：静态 metadata 无法按请求 Host 切换，改 generateMetadata
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getI18n();
+  return { title: t("我的关注") };
+}
 
 export default async function FollowingPage({
   searchParams,
@@ -19,6 +26,7 @@ export default async function FollowingPage({
 }) {
   const session = await getSession();
   if (!session) redirect("/account/login");
+  const { t } = await getI18n();
   await searchParams; // 翻页由客户端 PageSlider 承担，URL 参数不再消费（保留签名兼容）
   const { rows, total } = await getFollowingList(session.uid, 1, FOLLOW_LIST_PAGESIZE);
   const followingIds = [...(await followingSet(session.uid, rows.map((r) => r.id)))];
@@ -31,7 +39,7 @@ export default async function FollowingPage({
               initial={rows}
               initialTotal={total}
               type="following"
-              title="我的关注"
+              title={t("我的关注")}
               viewerId={session.uid}
               followingIds={followingIds}
             />

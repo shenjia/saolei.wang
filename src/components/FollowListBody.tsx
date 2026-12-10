@@ -8,7 +8,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { useT } from "./LocaleProvider";
+import { useT, usePlayerName } from "./LocaleProvider";
 import type { FollowListRow } from "@/lib/follow";
 import { DefaultAvatar } from "./DefaultAvatar";
 import { AvatarImg } from "./AvatarImg";
@@ -37,9 +37,9 @@ export function FollowListBody({
     <table cellPadding={0} cellSpacing={0} className="table full fol_table">
       <thead>
         <tr>
-          <th>姓名</th>
-          <th>关注时间</th>
-          <th>操作</th>
+          <th>{t("姓名")}</th>
+          <th>{t("关注时间")}</th>
+          <th>{t("操作")}</th>
         </tr>
       </thead>
       <tbody>
@@ -55,7 +55,7 @@ export function FollowListBody({
         {visible.length === 0 && (
           <tr>
             <td colSpan={3} className="text">
-              还没有记录。
+              {t("还没有记录。")}
             </td>
           </tr>
         )}
@@ -77,6 +77,8 @@ function FollowRow({
 }) {
   const t = useT();
   const own = row.id === viewerId;
+  // 英文站显示英文名（为空回落中文名）——渲染层挑名，不进查询层
+  const name = usePlayerName()(row);
   const avatarUrl = row.avatar === "1" ? `/images/player/${row.id}.jpg` : row.avatar;
   const real = avatarUrl.startsWith("/uploads/avatar/") || avatarUrl.startsWith("http");
   return (
@@ -90,21 +92,21 @@ function FollowRow({
             href={`/user/${row.id}`}
             target="_blank"
             prefetch={false}
-            title={t("进入{name}的地盘", { name: row.chineseName })}
+            title={t("进入{name}的地盘", { name })}
           >
             {!avatarUrl || !real ? (
-              <DefaultAvatar sex={row.sex} size="small" className="fol_avatar" alt={row.chineseName} />
+              <DefaultAvatar sex={row.sex} size="small" className="fol_avatar" alt={name} />
             ) : (
               <AvatarImg
                 src={smallAvatarUrlFor(avatarUrl, row.id) ?? avatarUrl}
                 fallback={avatarUrl}
                 className="fol_avatar"
-                alt={row.chineseName}
+                alt={name}
               />
             )}
           </Link>
           <Link className="avatar_link fol_name" href={`/user/${row.id}`} target="_blank" prefetch={false}>
-            {row.chineseName}
+            {name}
           </Link>
           <span className={`gender ${row.sex ? "male" : "female"} small`}></span>
           <TitleBadge title={row.title} classic={row.classic} link />
@@ -148,10 +150,11 @@ function FollowOpBtn({
   const [isFol, setIsFol] = useState(following);
   const [busy, setBusy] = useState(false);
   const [hoverBtn, setHoverBtn] = useState(false);
+  const t = useT();
   async function act() {
     if (busy) return;
     if (!loggedIn) {
-      toast("请先登录后再关注", "info");
+      toast(t("请先登录后再关注"), "info");
       return;
     }
     setBusy(true);
@@ -164,18 +167,18 @@ function FollowOpBtn({
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
-        toast(data.error ?? "操作失败，请重试", "error");
+        toast(data.error ?? t("操作失败，请重试"), "error");
         return;
       }
       if (!next) {
-        toast("已取消关注", "success");
+        toast(t("已取消关注"), "success");
         onRemoved();
         return;
       }
       setIsFol(true);
-      toast("关注成功", "success");
+      toast(t("关注成功"), "success");
     } catch {
-      toast("网络错误，请重试", "error");
+      toast(t("网络错误，请重试"), "error");
     } finally {
       setBusy(false);
     }
@@ -193,7 +196,7 @@ function FollowOpBtn({
         void act();
       }}
     >
-      {isFol ? (hoverBtn ? "取消关注" : "✓已关注") : sex ? "+关注他" : "+关注她"}
+      {isFol ? (hoverBtn ? t("取消关注") : t("✓已关注")) : sex ? t("+关注他") : t("+关注她")}
     </button>
   );
 }
