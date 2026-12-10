@@ -1,6 +1,7 @@
 {
-  // 双槽并行期间的类型检查范围：.next-blue/.next-green 及 test 槽的 generated types 都要纳入，
-  // 否则跨槽比对 / 验证时 tsc 会漏查路由类型文件；CI 全量 tsc 也按此 include 列表执行。
+  // include 里的 .next-* 各槽目录是 Next 生成的路由类型（next build/start 自动写入）；本仓用
+  // NEXT_DIST_DIR 在蓝绿槽之间切换产物目录，所以每个在用的槽目录都要列出。CI 没有独立的 tsc
+  // 步骤，类型检查由 next build 按本文件执行。
   "compilerOptions": {
     "target": "ES2017",
     "lib": [

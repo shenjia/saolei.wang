@@ -5,8 +5,10 @@
  *   next start 经 NEXT_DIST_DIR 读对应槽位的构建产物（.next-blue / .next-green）。
  * - 服务器 node 为系统安装版（/usr/bin/node v22），无受管版本，interpreter 用 PATH 默认。
  */
-// 槽位约定：3100/3102 为蓝绿双槽（nginx upstream 切换），3104/3105 为排名模式权威对局热备；
-// 新增进程须同步更新 deploy.md 与 nginx upstream，端口不得与现有槽位冲突。
+// 端口约定：3100/3102 为蓝绿双槽（由 scripts/server-release.sh 切换），3104/3105 为排名模式
+// 权威对局热备（nginx upstream 见 scripts/setup-https-saolei.sh）。新增进程须同步该 upstream，
+// 且端口不得与现有槽位冲突。注意 pm2 restart 不会重读本文件的 env 变更，改 env 后须 delete
+// 再 start 重建（2026-10-27 生产事故教训，见 server-release.sh）。
 module.exports = {
   apps: [
     {
