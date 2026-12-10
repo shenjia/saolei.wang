@@ -8,6 +8,7 @@
 
 import { useState } from "react";
 import { TotalCount } from "@/components/TotalCount";
+import { useT } from "./LocaleProvider";
 
 export function ExpandableItems({
   items,
@@ -27,6 +28,7 @@ export function ExpandableItems({
   count?: number;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const t = useT();
   const hasMore = items.length > preview;
   const show = expanded || !hasMore ? items : items.slice(0, preview);
   return (
@@ -42,11 +44,11 @@ export function ExpandableItems({
         <div className="more_loader">
           {hasMore &&
             (expanded ? (
-              <button type="button" className="dots_more" title="收起" onClick={() => setExpanded(false)}>
-                收起
+              <button type="button" className="dots_more" title={t("收起")} onClick={() => setExpanded(false)}>
+                {t("收起")}
               </button>
             ) : (
-              <button type="button" className="dots_more" title="加载更多" onClick={() => setExpanded(true)}>
+              <button type="button" className="dots_more" title={t("加载更多")} onClick={() => setExpanded(true)}>
                 <i />
                 <i />
                 <i />
