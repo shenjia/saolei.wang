@@ -11,7 +11,8 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { postOp } from "./AdminAction";
 import { toast } from "@/components/Toast";
-import { AREA_LIST } from "@/lib/config";
+import { AREA_LIST, AREA_OVERSEAS } from "@/lib/config";
+import { COUNTRY_CN } from "@/lib/countries";
 import { formatDate } from "@/lib/format";
 
 // 弹层 createPortal 挂 body（同 BanUserDialog：表格 td 内 fixed 会被 iOS Safari
@@ -27,12 +28,14 @@ export function EditProfileDialog({
   englishName: initEn,
   sex: initSex,
   area: initArea,
+  country: initCountry,
   nickname: initNickname,
   qq: initQq,
   mouse: initMouse,
   pad: initPad,
   interest: initInterest,
   birthday: initBirthday,
+  countryOptions,
   sm = true,
 }: {
   userId: number;
@@ -42,6 +45,8 @@ export function EditProfileDialog({
   englishName: string;
   sex: number;
   area: string;
+  /** ISO 3166-1 alpha-2 国家码；空串=未填（中文站老用户） */
+  country: string;
   nickname: string;
   qq: string;
   mouse: string;
@@ -49,6 +54,8 @@ export function EditProfileDialog({
   interest: string;
   /** 生日（Unix 秒，0=未填写） */
   birthday: number;
+  /** 服务端算好的国家下拉项（页面传入；客户端与服务端 CLDR 版本不同，不可客户端自算） */
+  countryOptions: { code: string; name: string }[];
   sm?: boolean;
 }) {
   const router = useRouter();
@@ -59,6 +66,7 @@ export function EditProfileDialog({
     englishName: initEn,
     sex: String(initSex),
     area: initArea,
+    country: "", // 空=不修改（服务端口径）；选了国家才提交
     nickname: initNickname,
     qq: initQq,
     mouse: initMouse,
@@ -76,6 +84,7 @@ export function EditProfileDialog({
       englishName: initEn,
       sex: String(initSex),
       area: initArea,
+      country: "",
       nickname: initNickname,
       qq: initQq,
       mouse: initMouse,
@@ -105,6 +114,17 @@ export function EditProfileDialog({
   const areaOptions: [string, string][] = (AREA_LIST as readonly string[]).includes(initArea)
     ? AREA_LIST.map((a) => [a, a] as [string, string])
     : [[initArea, `${initArea}（保持现状）`], ...AREA_LIST.map((a) => [a, a] as [string, string])];
+
+  // 国家下拉（2026-12-10 英文站注册）：默认「（不修改）」；选项由服务端传入
+  // 联动：选非中国国家 → 地区强制「海外」并锁定（服务端同口径强制）；
+  //       选回中国/不修改 → 地区恢复可选
+  const countryLocked = v.country !== "" && v.country !== COUNTRY_CN;
+  const setCountry = (code: string) =>
+    setV((p) => ({
+      ...p,
+      country: code,
+      ...(code !== "" && code !== COUNTRY_CN ? { area: AREA_OVERSEAS } : {}),
+    }));
 
   const text = (k: keyof typeof v, label: string, placeholder?: string, type = "text") => (
     <label style={fieldStyle}>
@@ -141,7 +161,7 @@ export function EditProfileDialog({
             >
             <h1>编辑玩家资料</h1>
             <p className="ban_desc">
-              玩家「{name}」（#{userId}）填写的资料。保存后立即生效并记入后台操作日志；拼音词数须与姓名字数一致（如「陈一宁」= Chen Yi Ning）。
+              玩家「{name}」（#{userId}）填写的资料。保存后立即生效并记入后台操作日志；英文名接受拼音（词数须与姓名字数一致，如「陈一宁」= Chen Yi Ning）或英文站 Full name（2~48 字符，如 Jean-Luc Picard，此时中文名为系统译名）。
             </p>
 
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px 14px", marginBottom: 14 }}>
@@ -155,7 +175,41 @@ export function EditProfileDialog({
                   ["0", "女"],
                 ]
               )}
-              {select("area", "地区", areaOptions)}
+              <label style={fieldStyle}>
+                <span style={labelStyle}>国家（留空=不修改）</span>
+                <select
+                  className="admin_select"
+                  value={v.country}
+                  disabled={busy}
+                  onChange={(e) => setCountry(e.target.value)}
+                  style={{ width: "100%" }}
+                >
+                  <option value="">（不修改{initCountry ? `，当前 ${initCountry}` : "，未填"}）</option>
+                  {countryOptions.map((c) => (
+                    <option key={c.code} value={c.code}>
+                      {c.code === COUNTRY_CN ? "中国" : `${c.name} (${c.code})`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label style={fieldStyle}>
+                <span style={labelStyle}>地区{countryLocked ? "（非中国国家固定为海外）" : ""}</span>
+                <select
+                  className="admin_select"
+                  value={v.area}
+                  disabled={busy || countryLocked}
+                  onChange={set("area")}
+                  style={{ width: "100%" }}
+                >
+                  {countryLocked
+                    ? [[AREA_OVERSEAS, AREA_OVERSEAS] as [string, string]]
+                    : areaOptions.map(([val, lab]) => (
+                        <option key={val} value={val}>
+                          {lab}
+                        </option>
+                      ))}
+                </select>
+              </label>
               {text("nickname", "昵称")}
               {text("qq", "QQ")}
               {text("mouse", "鼠标")}

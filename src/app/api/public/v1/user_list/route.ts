@@ -53,6 +53,8 @@ export async function GET(req: Request) {
         englishName: u.englishName,
         sex: u.sex,
         area: areaDisplay(u.area),
+        // 国家码（2026-12-10 英文站注册）：仅海外注册用户输出；国内用户省略
+        ...(u.country && u.country !== "CN" ? { country: u.country } : {}),
         avatarUrl: /^https?:\/\//.test(rawAvatar) ? rawAvatar : `${base}${rawAvatar}`,
         registeredAt: Number(u.createTime),
         banned,

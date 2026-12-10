@@ -29,6 +29,8 @@ export interface AdminUserRow extends UserBrief {
   /** user_sig.signature 首条（2026-11-11 玩家管理列展示；一人多标识取最早注册的） */
   signature?: string;
   area: string;
+  /** ISO 3166-1 alpha-2 国家码（2026-12-10 英文站注册；详情页回显用；轻路径不取，缺省 undefined） */
+  country?: string;
   status: number;
   role: number;
   createTime: number;
@@ -408,6 +410,7 @@ export async function getUserDetailAdmin(id: number): Promise<AdminUserDetail | 
       ...brief,
       username: auth?.username ?? "",
       area: user.area,
+      country: user.country,
       status: user.status,
       role: auth?.role ?? 0,
       createTime: N(user.createTime),

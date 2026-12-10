@@ -16,10 +16,17 @@ datasource db {
 model User {
   id            BigInt  @id @default(autoincrement()) @db.BigInt
   chineseName   String  @map("chinese_name") @db.VarChar(12)
-  englishName   String  @map("english_name") @db.Char(32)
+  // 2026-12-10 Char(32)→Char(48)：英文站注册的 Full name 上限 48 字符（张老师定），
+  // 列宽须≥校验上限——STRICT_TRANS_TABLES 下超长直接 ERROR 1406（注册 500）。
+  // 存量最长 20 字符，纯放宽、不动存量数据。
+  englishName   String  @map("english_name") @db.Char(48)
   sex           Int     @default(1) @db.TinyInt
   avatar        String  @default("") @db.Char(255)
   area          String  @default("") @db.VarChar(12)
+  // 国家（2026-12-10 张老师需求：英文版注册先选国家）。存 ISO 3166-1 alpha-2 大写代码，
+  // 空串＝未填（本列上线前的存量账号）。国内用户一律 CN；英文站注册选 China 才出现省级区
+  // （联动 area），选其他国家 area 落「海外」。国家名展示在渲染层按语言译出（lib/countries.ts）。
+  country       String  @default("") @db.Char(2)
   status        Int     @default(0) @db.SmallInt
   createTime    BigInt  @default(0) @map("create_time") @db.BigInt
   updateTime    BigInt  @default(0) @map("update_time") @db.BigInt

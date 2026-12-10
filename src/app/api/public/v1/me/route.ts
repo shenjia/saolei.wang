@@ -113,6 +113,8 @@ export async function GET(req: Request) {
       englishName: user.englishName,
       sex: user.sex, // 1=男 0=女
       area: areaDisplay(user.area),
+      // 国家码（2026-12-10 英文站注册）：仅海外注册用户输出；国内用户省略
+      ...(user.country && user.country !== "CN" ? { country: user.country } : {}),
       avatarUrl,
       // 军衔：高级时间绝对阈值评定（总司令=动态阈值档），与站内军衔徽章/军衔页同口径
       militaryTitle: title(scores?.expTime, kingTh),

@@ -57,11 +57,16 @@ export async function POST(req: Request) {
   const areaRaw = String(body.area ?? "");
   const uid = BigInt(session.uid);
   const now = BigInt(Math.floor(Date.now() / 1000));
-  const prevUser = await prisma.user.findUnique({ where: { id: uid }, select: { area: true } });
+  const prevUser = await prisma.user.findUnique({ where: { id: uid }, select: { area: true, country: true } });
   const prevArea = prevUser?.area ?? "";
   const areaLegal = (AREA_LIST as readonly string[]).includes(areaRaw);
   if (areaRaw !== "" && !areaLegal && areaRaw !== prevArea) {
     return NextResponse.json({ error: "地区不合法" }, { status: 400 });
+  }
+  // 英文站注册用户（country 非 CN 且非空，2026-12-10）：地区由国家决定（非中国=海外），
+  // 不允许自助改地区，防止 country 与 area 矛盾；改国家请联系管理员（后台编辑资料）
+  if (prevUser?.country && prevUser.country !== "CN" && areaRaw !== prevArea) {
+    return NextResponse.json({ error: "您的地区随注册国家而定（海外），如需修改请联系管理员" }, { status: 400 });
   }
 
   // 个人资料公开展示（昵称/爱好/QQ/鼠标/鼠标垫），写库前过敏感词

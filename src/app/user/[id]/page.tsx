@@ -69,6 +69,7 @@ import { AvatarFollowBtn } from "@/components/AvatarFollowBtn";
 import { followCounts, isFollowing } from "@/lib/follow";
 import { RankNum } from "@/components/RankNum";
 import { getI18n } from "@/lib/i18n/server";
+import { countryName } from "@/lib/countries";
 import { LEVEL_SHORT } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
@@ -662,6 +663,13 @@ export default async function UserViewPage({
                   </Fragment>
                 );
               })}
+              {/* 国家（2026-12-10 英文站注册）：仅非中国且有值的用户显示（国内老用户零变化） */}
+              {user.country && user.country !== "CN" && (
+                <tr>
+                  <th>{t("国家")}</th>
+                  <td>{countryName(user.country, locale)}</td>
+                </tr>
+              )}
               {/* 标识（user_sig 录像标识文字，2026-10-22 张老师要求）：
                   小字号 12px 尽量不换行；超过 3 条「…」按钮就地展开 */}
               {sigs.length > 0 && (

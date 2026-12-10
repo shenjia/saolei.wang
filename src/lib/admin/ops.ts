@@ -13,9 +13,10 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { hashPassword, revokeUserSessions } from "@/lib/auth";
 import type { SessionUser } from "@/lib/auth";
-import { USER_ROLE, VIDEO_STATUS, VIDEO_LEVELS, isManager, NEWS_TYPE, countsInTotal, RANK_BAN_DURATIONS, RANK_BAN_PERMANENT, AREA_LIST } from "@/lib/config";
+import { USER_ROLE, VIDEO_STATUS, VIDEO_LEVELS, isManager, NEWS_TYPE, countsInTotal, RANK_BAN_DURATIONS, RANK_BAN_PERMANENT, AREA_LIST, AREA_OVERSEAS } from "@/lib/config";
 import { decodeLegacyEntities, formatDate } from "@/lib/format";
-import { CHINESE_NAME_RE, ENGLISH_NAME_RE } from "@/lib/register";
+import { CHINESE_NAME_RE, ENGLISH_NAME_RE, normalizeFullName } from "@/lib/register";
+import { COUNTRY_CN, isCountryCode } from "@/lib/countries";
 import { AVATAR_REVIEW_STATUS, isDefaultAvatar } from "@/lib/avatar";
 import { generateAvatarSizes } from "@/lib/small-avatar-gen";
 import { publishNews } from "@/lib/news";
@@ -744,14 +745,17 @@ async function dispatch(
       ]);
       if (!user) return { ok: false, error: "玩家不存在" };
 
-      // 中文名/英文名：与注册同一套规则
+      // 中文名/英文名：中文站注册同旧规则；2026-12-10 起放宽——英文站注册用户的
+      // Full name（Jean-Luc Picard 这类）也合法（normalizeFullName），此时中文名是
+      // 系统译名，与拼音词数无对应关系，故「词数=字数」只在旧拼音规则通过时校验
       const chineseName = toText(p.chineseName, 12);
-      const englishName = toText(p.englishName, 32);
+      const englishName = toText(p.englishName, 48); // 列宽已从 Char(32) 加宽到 Char(48)
       if (!CHINESE_NAME_RE.test(chineseName))
         return { ok: false, error: "参数错误：中文姓名不合法（2~6 个汉字）" };
-      if (!ENGLISH_NAME_RE.test(englishName))
-        return { ok: false, error: "参数错误：姓名拼音格式不合法（每词首字母大写，如 Chen Yi Ning）" };
-      if (englishName.trim().split(/\s+/).length !== [...chineseName].length)
+      const pinyinOk = ENGLISH_NAME_RE.test(englishName);
+      if (!pinyinOk && !normalizeFullName(englishName))
+        return { ok: false, error: "参数错误：姓名格式不合法（拼音每词首字母大写，或 2~48 字符的 Full name）" };
+      if (pinyinOk && englishName.trim().split(/\s+/).length !== [...chineseName].length)
         return { ok: false, error: "参数错误：拼音词数与姓名字数不一致" };
 
       const sex = parseInt(String(p.sex ?? ""), 10);
@@ -761,6 +765,22 @@ async function dispatch(
       const areaRaw = toText(p.area, 12);
       const areaLegal = (AREA_LIST as readonly string[]).includes(areaRaw);
       if (!areaLegal && areaRaw !== user.area) return { ok: false, error: "参数错误：地区不合法" };
+
+      // 国家（2026-12-10 英文站注册）：显式传非空才修改，留空=保持不变。
+      // 联动：非 CN → 地区强制「海外」（名次搬位由下方 areaFinal 统一处理）；
+      //        CN → 地区必须落在省级白名单（历史遗留值须重选）
+      const countryRaw = toText(p.country, 2).toUpperCase();
+      let countryFinal: string | undefined; // undefined=不修改
+      if (countryRaw) {
+        if (!isCountryCode(countryRaw)) return { ok: false, error: "参数错误：国家不合法" };
+        if (countryRaw !== user.country) countryFinal = countryRaw;
+      }
+      const effectiveCountry = countryFinal ?? user.country;
+      let areaFinal = areaRaw;
+      if (countryFinal !== undefined && effectiveCountry !== COUNTRY_CN) areaFinal = AREA_OVERSEAS;
+      if (effectiveCountry === COUNTRY_CN && !areaLegal && areaRaw !== user.area)
+        return { ok: false, error: "参数错误：国家为中国时地区必须是省级行政区" };
+      const areaChanged = areaFinal !== user.area && (areaLegal || areaFinal === AREA_OVERSEAS);
 
       // user_info 文本字段：上限与前台「编辑资料」同口径
       const profileLimits = { nickname: 10, qq: 15, mouse: 30, pad: 30, interest: 50 } as const;
@@ -794,7 +814,8 @@ async function dispatch(
       diff("中文名", user.chineseName, chineseName);
       diff("英文名", user.englishName, englishName);
       diff("性别", user.sex ? "男" : "女", sex ? "男" : "女");
-      diff("地区", user.area, areaRaw);
+      diff("地区", user.area, areaFinal);
+      if (countryFinal !== undefined) diff("国家", user.country || "空", countryFinal);
       diff("昵称", info?.nickname ?? "", profile.nickname);
       diff("QQ", info?.qq ?? "", profile.qq);
       diff("鼠标", info?.mouse ?? "", profile.mouse);
@@ -811,7 +832,6 @@ async function dispatch(
       if (!changes.length) return { ok: false, error: "提交内容与当前资料一致，无需保存" };
 
       const ts = BigInt(now());
-      const areaChanged = areaLegal && areaRaw !== user.area;
       await prisma.$transaction(async (tx) => {
         await tx.user.update({
           where: { id: BigInt(id) },
@@ -819,7 +839,8 @@ async function dispatch(
             chineseName,
             englishName,
             sex,
-            ...(areaChanged ? { area: areaRaw } : {}),
+            ...(areaChanged ? { area: areaFinal } : {}),
+            ...(countryFinal !== undefined ? { country: countryFinal } : {}),
             updateTime: ts,
           },
         });
@@ -847,7 +868,7 @@ async function dispatch(
           },
         });
         // 地区变化：user_rank 同事务搬位（名次落盘的 area/area_pos 跟着走，口径同前台改资料）
-        if (areaChanged) await applyRankAreaChange(tx, id, user.area, areaRaw);
+        if (areaChanged) await applyRankAreaChange(tx, id, user.area, areaFinal);
       });
       return { ok: true, message: `已更新 ${chineseName}（#${id}）的资料：${changes.join("、")}` };
     }

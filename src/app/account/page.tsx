@@ -19,6 +19,7 @@ import { QqAvatarPrompt } from "@/components/QqAvatarPrompt";
 import { AccountVisibilityToggle } from "@/components/AccountVisibilityToggle";
 import { AccountHeader } from "@/components/AccountHeader";
 import { QQ_OAUTH_ENABLED, areaDisplay } from "@/lib/config";
+import { countryName } from "@/lib/countries";
 import { ageOf, constellationText } from "@/lib/birth";
 import { AVATAR_REVIEW_STATUS, resolveAvatarUrl, DEFAULT_AVATAR } from "@/lib/avatar";
 import { avatarUrlFor } from "@/lib/small-avatar";
@@ -40,7 +41,7 @@ export default async function AccountManagePage({
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
-    const { t } = await getI18n();
+  const { t, locale } = await getI18n();
   const session = await getSession();
   if (!session) redirect("/account/login");
 
@@ -76,6 +77,8 @@ export default async function AccountManagePage({
   const { user, info } = detail;
 
   const rows: [string, string][] = [
+    // 国家（2026-12-10 英文站注册）：仅非中国且有值的用户显示（国内老用户零变化）
+    ...(user.country && user.country !== "CN" ? ([["国家", countryName(user.country, locale)]] as [string, string][]) : []),
     // 地区（2026-10-25 张老师要求加在爱好前）：存库中文原值，显示走 areaDisplay 合规化
     //（香港/澳门/台湾 → 中国香港/中国澳门/中国台湾；「海外」原样显示）
     ["地区", user.area ? areaDisplay(user.area) : ""],

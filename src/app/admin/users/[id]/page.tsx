@@ -6,6 +6,8 @@ import { notFound } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { USER_ROLE, RANK_BAN_PERMANENT } from "@/lib/config";
+import { countryOptions, countryName } from "@/lib/countries";
+import { getLocale } from "@/lib/i18n/server";
 import { getUserDetailAdmin } from "@/lib/admin/data";
 import { opLabel } from "@/lib/admin/log";
 import { AdminAction, AdminForm } from "@/components/admin/AdminAction";
@@ -41,6 +43,8 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
 
   const [d, session] = await Promise.all([getUserDetailAdmin(uid), getSession()]);
   if (!d) notFound();
+  // 国家下拉项（2026-12-10 英文站注册）：服务端算一次传入弹窗（客户端自算会水合不匹配）
+  const countryOpts = countryOptions(await getLocale());
   // 登录历史（2026-12-02 张老师需求）：最近 10 次真实登录（uid+ip+ua）——排查账号
   // 被盗/共用（张一零号判例：人在开封上学，号上的活动 UA 却全是 Windows+Edge）。
   // setSession 每次真实登录落一行（user_login_log）。
@@ -177,6 +181,15 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
             <dd>{u.sex ? "男" : "女"}</dd>
             <dt>地区</dt>
             <dd>{u.area || "—"}</dd>
+            {/* 国家（2026-12-10 英文站注册）：仅非中国且有值时显示（国内老用户零变化） */}
+            {u.country && u.country !== "CN" && (
+              <>
+                <dt>国家</dt>
+                <dd>
+                  {countryName(u.country, "zh")} ({u.country})
+                </dd>
+              </>
+            )}
             <dt>注册时间</dt>
             <dd>{u.createTime ? formatDate(u.createTime, "Y-m-d H:i") : "—"}</dd>
             <dt>注册 IP</dt>
@@ -391,12 +404,14 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
                 englishName={u.englishName}
                 sex={u.sex}
                 area={u.area}
+                country={u.country ?? ""}
                 nickname={d.nickname}
                 qq={d.qq}
                 mouse={d.mouse}
                 pad={d.pad}
                 interest={d.interest}
                 birthday={d.birthday}
+                countryOptions={countryOpts}
                 sm={false}
               />
             </div>

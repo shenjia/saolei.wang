@@ -50,16 +50,17 @@ export async function GET(req: Request) {
       english_name: string;
       sex: number;
       area: string;
+      country: string;
       avatar: string;
       exp_time: number | null;
     }[] >(
     /^\d+$/.test(kw)
-      ? `SELECT u.id, u.chinese_name, u.english_name, u.sex, u.area, u.avatar, us.exp_time
+      ? `SELECT u.id, u.chinese_name, u.english_name, u.sex, u.area, u.country, u.avatar, us.exp_time
          FROM user u
          LEFT JOIN user_scores us ON us.id = u.id
          WHERE u.status = 0 AND u.id = ?
          LIMIT 1`
-      : `SELECT u.id, u.chinese_name, u.english_name, u.sex, u.area, u.avatar, us.exp_time
+      : `SELECT u.id, u.chinese_name, u.english_name, u.sex, u.area, u.country, u.avatar, us.exp_time
          FROM user u
          LEFT JOIN user_scores us ON us.id = u.id
          WHERE u.status = 0
@@ -87,6 +88,8 @@ export async function GET(req: Request) {
       name: r.chinese_name,
       englishName: r.english_name,
       area: areaDisplay(r.area),
+      // 国家码（2026-12-10 英文站注册）：仅海外注册用户输出；国内用户省略
+      ...(r.country && r.country !== "CN" ? { country: r.country } : {}),
       avatar: avatarUrl(base, Number(r.id), r.avatar),
       title: assessTitle(Number(r.exp_time), kingTh),
     })),
