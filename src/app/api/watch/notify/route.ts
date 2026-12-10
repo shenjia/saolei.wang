@@ -12,6 +12,8 @@ import { liveStreamers, viewerCount, getState } from "@/lib/live-rep";
 import { followingSet } from "@/lib/follow";
 import { resolveTitleDisplay, parseTitleSystem } from "@/lib/title-system";
 import { resolveAvatarUrl, DEFAULT_AVATAR } from "@/lib/avatar";
+import { getLocale } from "@/lib/i18n/server";
+import { playerDisplayName, rankAbbr } from "@/lib/i18n/core";
 import { TITLE_COLORS, type VideoLevel } from "@/lib/config";
 
 /** 上线闸口（2026-11-27 张老师确认上线）：默认全站开启；
@@ -44,6 +46,8 @@ interface NotifyStreamer {
 }
 
 export async function GET(req: Request) {
+  // 显示名/军衔缩写随请求语言（2026-12-10 张老师报「/watch 整体需要翻译」）
+  const locale = await getLocale();
   if (!liveEnabled()) return NextResponse.json({ error: "Not Found" }, { status: 404 });
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "请先登录" }, { status: 401 });

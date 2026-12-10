@@ -65,6 +65,8 @@ import {
 } from "@/lib/videoscore";
 import { sfxPrefetch } from "@/lib/sfx";
 import { toastLoading, toastLoadingDone } from "@/components/Toast";
+import { useT, useLocale } from "@/components/LocaleProvider";
+import { makeT, rankAbbr, type TFunction } from "@/lib/i18n/core";
 import { BOARD_SIZE, LEVEL_NAMES, MIN_3BV_FOR_3BVS, titleConditionText, type VideoLevel } from "@/lib/config";
 import { LiveGateAction } from "./LiveGateAction";
 import { LiveFollowPrompt } from "./LiveFollowPrompt";
@@ -96,6 +98,9 @@ export interface LiveHost {
   title: string;
   titleColor: string;
 }
+
+/* 英文站级别缩写（2026-12-10）：与 LEVEL_SHORT 同值（本文件按 level 键取，另列免耦合） */
+const LIVE_LV_EN: Record<string, string> = { beg: "Beg", int: "Int", exp: "Exp" };
 
 /* 独立设置（观看页专用键；缺省＝继承练习页 online_play_settings 同名值） */
 const LIVE_LS_KEY = "live_watch_settings";
@@ -311,6 +316,16 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   /** 观众 uid（2026-11-30：旁观活跃值采集用——localStorage 去重键按观众、自己旁观自己不计） */
   viewerId?: number;
 }) {
+  // 文案随语言（2026-12-10 张老师报「/watch 整体需要翻译」）。⚠️ 本组件多个 effect 里有块级
+  // `const t = window.setInterval(…)`，会合法遮蔽组件级 t——effect 内一律用别名
+  // `const tr: TFunction = makeT(isEn ? "en" : "zh")`（与 OnlinePlay 同一通道）。
+  const t = useT();
+  const isEn = useLocale() === "en";
+  /* 旁观对象的显示名 / 军衔名（2026-12-10 张老师报「/watch 整体需要翻译」）：
+     en＝英文名（host.pinyin，空回落中文）/ 军衔缩写；zh 原样。host.title 本身不动
+     （RankBadge 按中文军衔名取图、titleConditionText 按它查条件句） */
+  const hostDispName = isEn && host.pinyin.trim() ? host.pinyin.trim() : host.name;
+  const hostDispTitle = rankAbbr(isEn ? "en" : "zh", host.title) ?? host.title;
   const [phase, setPhase] = useState<Phase>("waiting");
   const [err, setErr] = useState<string | null>(null);
   const [live, setLive] = useState(initiallyLive);
@@ -712,6 +727,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   /* feed 轮询：3s 一次 */
   useEffect(() => {
     let alive = true;
+    const tr: TFunction = makeT(isEn ? "en" : "zh"); // effect 内翻译别名（防被块级 const t 遮蔽）
     const poll = async () => {
       try {
         /* played（19:31 张老师定）：已看过的 gameId 上报给服务端选局——
@@ -725,10 +741,11 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
             /* 中途被拉黑（2026-11-27 20:23 张老师定）：终态拒绝
                整页提示，收尾同 stopped（面板搬回/退全屏/停引擎） */
             teardownPlayback();
-            setDenied(j?.error || "由于该玩家的隐私设置，你无法旁观");
+            // 服务端 error 是固定的中文串（可作词典键）：英文站过一遍词典，未知串原样回落
+            setDenied(j?.error ? tr(j.error) : tr("由于该玩家的隐私设置，你无法旁观"));
             return;
           }
-          setErr(j?.error || "连接失败");
+          setErr(j?.error ? tr(j.error) : tr("连接失败"));
           return;
         }
         const j = await r.json() as {
@@ -848,7 +865,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           }
         }
       } catch {
-        if (alive) setErr("网络异常，正在重试…");
+        if (alive) setErr(tr("网络异常，正在重试…"));
       }
     };
     void poll();
@@ -1747,7 +1764,8 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
      「不看结算直接下一局」的需求；0.7s 抢跑会让面板刚出来就消失、按钮都看不到。
      连播节奏统一走上方倒计时效果（≤3s 到候选→倒计时 3 / >3s 到→直接连播），
      与数据统计开关无关 */
-  const lvName = (LEVEL_NAMES as Record<string, string>)[level] ?? "";
+  // 结算标题级别名随语言（英文站缩写 Beg/Int/Exp，与练习页结算标题同口径）
+  const lvName = isEn ? (LIVE_LV_EN[level] ?? level) : (LEVEL_NAMES as Record<string, string>)[level] ?? "";
   /* 比赛剩余时间括号（2026-11-27 21:25 张老师定）：色阶同比赛页——
      ≤10min 玫瑰红 #f92672 / ≤30min 黄 #e6c07b / 其余绿 #a6e22e；
      文案「x天x小时x分钟」；nowSec 未就绪（SSR 初帧）或心跳未带终点
@@ -1759,7 +1777,14 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     const h = Math.floor((remain % 86400) / 3600);
     const min = Math.floor((remain % 3600) / 60);
     const color = remain / 60 <= 10 ? "#f92672" : remain / 60 <= 30 ? "#e6c07b" : "#a6e22e";
-    return <>（剩余<span style={{ color }}>{`${d > 0 ? `${d}天` : ""}${h}小时${min}分钟`}</span>）</>;
+    // ⚠️ 括号不进词典键（中文站 t() 会剥结尾的（…）语境后缀）：只把「剩余 / 天 / 小时 / 分钟」过词典，
+    //    括号中文全角、英文半角。中文站输出逐字节不变
+    const dur = isEn
+      ? `${d > 0 ? `${d}${t("天")}` : ""}${h}${t("小时")}${min}${t("分钟")}`
+      : `${d > 0 ? `${d}天` : ""}${h}小时${min}分钟`;
+    return isEn
+      ? <> (<span style={{ color }}>{dur}</span> {t("remaining")})</>
+      : <>（{t("剩余")}<span style={{ color }}>{dur}</span>）</>;
   })();
   const completion = stats && stats.board3bv > 0 ? stats.solvedBv / stats.board3bv : 0;
   /* 胜局（2026-11-27 13:32 张老师报障）：用引擎重放终态（ReplayStats.won）
@@ -1791,16 +1816,24 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   useEffect(() => { progressRef.current = progress; }, [progress]);
   useEffect(() => {
     if (!showInGameTip) return;
+    // ⚠️ 本 effect 下方有块级 `const t = window.setInterval`，会遮蔽组件级 t → 翻译一律用别名 tr
+    const tr: TFunction = makeT(isEn ? "en" : "zh");
     const tip = () => {
       /* 玩家已开新局（curGameId≠观众最近看完的局）才报进度；progress 是新局的 */
       const waitingNew = curGameIdRef.current !== null && curGameIdRef.current !== lastPlayedIdRef.current;
-      if (!waitingNew) return "等待玩家开始";
+      if (!waitingNew) return tr("等待玩家开始");
       const p = progressRef.current;
-      const pct = p !== null ? `（${p}%）` : "";
+      /* 括号留在代码里、不进词典键（2026-12-10 实测踩坑）：中文站的 t() 会把**结尾的（…）**
+         当作语境后缀剥掉（core.ts CTX_SUFFIX_RE）——「玩家正在对局中（已完成 {p}%）」整句做键
+         会被剥成「玩家正在对局中」。所以词典键只放不含尾括号的句子，括号按语言拼接：
+         中文全角（逐字节不变）、英文半角。 */
       /* 「玩家已重新开始」：刚跳过/切断残局（skippedAbandoned）或 ended 兜底
          （观众刚看完一局、玩家已在下一局里且面板不在） */
-      if (skippedAbandoned || phase === "ended") return `玩家已重新开始，对局中${pct}`;
-      return p !== null ? `玩家正在对局中（已完成 ${p}%）` : "玩家正在对局中";
+      if (skippedAbandoned || phase === "ended") {
+        return tr("玩家已重新开始，对局中") + (p !== null ? (isEn ? ` (${p}%)` : `（${p}%）`) : "");
+      }
+      if (p === null) return tr("玩家正在对局中");
+      return isEn ? `${tr("玩家正在对局中")} (${tr("已完成 {p}%", { p })})` : `${tr("玩家正在对局中")}（${tr("已完成 {p}%", { p })}）`;
     };
     toastLoading(tip());
     const t = window.setInterval(() => toastLoading(tip()), 7500);
@@ -1824,7 +1857,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
      不显示旧局进度残留（progress 是上一局的）。与上方气泡的 newGameOnTip 同式 */
   const newGameOn = newGameOnTip;
   const waitingStart = onDuty && !newGameOn;
-  const nextLabel = canNext ? "下一局" : waitingStart ? "等待玩家开始" : onDuty ? "对局中" : "未开始下一局";
+  const nextLabel = canNext ? t("下一局") : waitingStart ? t("等待玩家开始") : onDuty ? t("对局中") : t("未开始下一局");
 
   /* 结算面板快捷键（2026-12-01 张老师需求）：空格＝下一局（仅按钮为「下一局」
      可点态；其他文案态不响应）；S＝试玩本局；D＝下载录像（面板可见时生效）。
@@ -1974,24 +2007,24 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           <div className="live_gate_title">
             {host.isDefault
               ? <DefaultAvatar sex={host.sex} size="small" className="live_avatar" alt={host.name} />
-              : <img className="live_avatar" src={host.avatar} alt={host.name} />}
-            <Link href={`/user/${uid}`} className="live_gate_name" prefetch={false}>{host.name}</Link>
-            <span className={`gender ${host.sex ? "male" : "female"}`} aria-label={host.sex ? "男" : "女"} />
+              : <img className="live_avatar" src={host.avatar} alt={hostDispName} />}
+            <Link href={`/user/${uid}`} className="live_gate_name" prefetch={false}>{hostDispName}</Link>
+            <span className={`gender ${host.sex ? "male" : "female"}`} aria-label={host.sex ? t("男") : t("女")} />
             {/* 军衔名 hover 条件气泡（2026-12-01 张老师要求，首页 TitleBadge 同款文案；
                 2026-12-09 气泡加称号全名并按对应色渲染，实元素 .tb_tip 同 TitleBadge）：
                 data-tip 属性保留供宿主定位/灭泡规则使用；预备役等无条件文案的军衔不挂 */}
             <span className="live_gate_rank" data-tip={titleConditionText(host.title) || undefined}>
               <RankBadge title={host.title} />
-              <span className="live_gate_rank_name" style={{ color: host.titleColor }}>{host.title}</span>
+              <span className="live_gate_rank_name" style={{ color: host.titleColor }}>{hostDispTitle}</span>
               {titleConditionText(host.title) ? (
                 <span className="tb_tip" aria-hidden="true">
-                  <span style={{ color: host.titleColor }}>{host.title}</span>
-                  <span className="tb_sep">：</span>
-                  <span>{titleConditionText(host.title)}</span>
+                  <span style={{ color: host.titleColor }}>{t(host.title)}</span>
+                  <span className="tb_sep">{t("：")}</span>
+                  <span>{t(titleConditionText(host.title))}</span>
                 </span>
               ) : null}
             </span>
-            <span className="live_gate_rest">没有在练习</span>
+            <span className="live_gate_rest">{t("没有在练习")}</span>
           </div>
           <LiveGateAction uid={uid} sex={host.sex} loggedIn={loggedIn} following={following} />
         </div>
@@ -2005,25 +2038,25 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
       {/* 标题行：「旁观」（黄 h1）+ 副标题「YYY正在练习X级」（头像/中文名/性别/
           军衔徽章+称号）+ 状态点紧靠「正在练习X级」右侧；右上 gicon 永远右对齐 */}
       <div className="news_head live_head">
-        <h1>旁观</h1>
+        <h1>{t("旁观")}</h1>
         <div className="live_host">
           {host.isDefault
             ? <DefaultAvatar sex={host.sex} size="small" className="live_avatar" alt={host.name} />
-            : <img className="live_avatar" src={host.avatar} alt={host.name} />}
-          <Link href={`/user/${uid}`} className="live_host_name" prefetch={false}>{host.name}</Link>
-          {/* 英文名不再显示（2026-11-27 21:12 张老师定） */}
-          <span className={`gender ${host.sex ? "male" : "female"}`} aria-label={host.sex ? "男" : "女" } />
+            : <img className="live_avatar" src={host.avatar} alt={hostDispName} />}
+          <Link href={`/user/${uid}`} className="live_host_name" prefetch={false}>{hostDispName}</Link>
+          {/* 英文名不再显示（2026-11-27 21:12 张老师定）；英文站主名即英文名（2026-12-10） */}
+          <span className={`gender ${host.sex ? "male" : "female"}`} aria-label={host.sex ? t("男") : t("女") } />
           {/* 军衔名 hover 条件气泡（2026-12-01 张老师要求，首页 TitleBadge 同款文案；
               2026-12-09 气泡加称号全名并按对应色渲染，实元素 .tb_tip 同 TitleBadge）：
               data-tip 属性保留供宿主定位/灭泡规则使用；预备役等无条件文案的军衔不挂 */}
           <span className="live_host_title" data-tip={titleConditionText(host.title) || undefined}>
             <RankBadge title={host.title} />
-            <span style={{ color: host.titleColor }}>{host.title}</span>
+            <span style={{ color: host.titleColor }}>{hostDispTitle}</span>
             {titleConditionText(host.title) ? (
               <span className="tb_tip" aria-hidden="true">
-                <span style={{ color: host.titleColor }}>{host.title}</span>
-                <span className="tb_sep">：</span>
-                <span>{titleConditionText(host.title)}</span>
+                <span style={{ color: host.titleColor }}>{t(host.title)}</span>
+                <span className="tb_sep">{t("：")}</span>
+                <span>{t(titleConditionText(host.title))}</span>
               </span>
             ) : null}
           </span>
@@ -2036,13 +2069,13 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           {comp
             ? (comp.name
               ? <span className="live_host_playing">
-                  正在参加 <a className="live_comp_link" href={`/tournaments/${comp.id}`} target="_blank" rel="noopener">{comp.name}</a>
+                  {t("正在参加")} <a className="live_comp_link" href={`/tournaments/${comp.id}`} target="_blank" rel="noopener">{comp.name}</a>
                   {compTail}
                 </span>
-              : <span className="live_host_playing">正在比赛</span>)
+              : <span className="live_host_playing">{t("正在比赛")}</span>)
             /* 练习级别（22:15 张老师定带级别；22:27 定文案「正在练习X级」）：hostLevel 离线 null——
                此分支只在观看态渲染，但保险起见 null 退回不带级别的「正在练习」 */
-            : <span className="live_host_playing">{hostLevel ? `正在练习${LEVEL_NAMES[hostLevel]}` : "正在练习"}</span>}
+            : <span className="live_host_playing">{hostLevel ? t("正在练习{level}", { level: isEn ? (LIVE_LV_EN[hostLevel] ?? hostLevel) : LEVEL_NAMES[hostLevel] }) : t("正在练习")}</span>}
           {/* 「已观看x分钟，活跃值+N」（2026-11-30 张老师定：紧跟「正在练习X级」之后，圆角矩形）；
               <1 分钟不渲染。「N人正在旁观」徽标在主板块右侧（LiveViewersBadge），两者各司其职 */}
           <LiveWatchedBadge watchedMin={watchedMin} actGained={actGained} capped={capReached} />
@@ -2057,7 +2090,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
               <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
                 d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.03 1.56V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.56 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.56-1.03H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.56-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.09a1.7 1.7 0 0 0 1.03-1.56V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1.03 1.56 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.09a1.7 1.7 0 0 0 1.56 1.03H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.56 1.03z" />
             </svg>
-            <span className="tip">设置</span>
+            <span className="tip">{t("设置")}</span>
           </button>
           <button className={`gicon${webFs || fsNative ? " active" : ""}`} id="btn_fs" type="button"
             onClick={onFsBtn}>
@@ -2065,38 +2098,38 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
               <path fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"
                 d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />
             </svg>
-            <span className="tip">全屏</span>
+            <span className="tip">{t("全屏")}</span>
           </button>
         </div>
         {settingsOpen && s && (
-          <div className="gsettings open live_gsettings" role="dialog" aria-label="观看设置">
+          <div className="gsettings open live_gsettings" role="dialog" aria-label={t("观看设置")}>
             <div className="gs_row">
-              <span className="gs_name">数据统计</span>
+              <span className="gs_name">{t("数据统计")}</span>
               <label className="gsw"><input type="checkbox" checked={s.stats} onChange={(e) => updateSettings({ stats: e.target.checked })} /><span className="track" /></label>
-              <span className="tip">录像播放结束后显示左侧数据统计面板（结算面板始终显示）</span>
+              <span className="tip">{t("录像播放结束后显示左侧数据统计面板（结算面板始终显示）")}</span>
             </div>
             <div className="gs_row">
-              <span className="gs_name">声音反馈</span>
+              <span className="gs_name">{t("声音反馈")}</span>
               <label className="gsw"><input type="checkbox" checked={s.sndFb} onChange={(e) => updateSettings({ sndFb: e.target.checked })} /><span className="track" /></label>
-              <span className="tip">开空、标雷时播放声音反馈</span>
+              <span className="tip">{t("开空、标雷时播放声音反馈")}</span>
             </div>
             <div className="gs_row">
-              <span className="gs_name">像素风格</span>
+              <span className="gs_name">{t("像素风格")}</span>
               <label className="gsw"><input type="checkbox" checked={s.pixelStyle} onChange={(e) => updateSettings({ pixelStyle: e.target.checked })} /><span className="track" /></label>
-              <span className="tip">使用像素风格对数字进行渲染</span>
+              <span className="tip">{t("使用像素风格对数字进行渲染")}</span>
             </div>
             <div className="gs_row">
-              <span className="gs_name">网页全屏</span>
+              <span className="gs_name">{t("网页全屏")}</span>
               <label className="gsw"><input type="checkbox" checked={s.webFullscreen} onChange={(e) => updateSettings({ webFullscreen: e.target.checked })} /><span className="track" /></label>
-              <span className="tip">全屏模式只在页面内最大化游戏界面，不独占屏幕</span>
+              <span className="tip">{t("全屏模式只在页面内最大化游戏界面，不独占屏幕")}</span>
             </div>
             <div className="gs_row">
-              <span className="gs_name">滚轮缩放</span>
+              <span className="gs_name">{t("滚轮缩放")}</span>
               <label className="gsw"><input type="checkbox" checked={s.wheelZoom} onChange={(e) => updateSettings({ wheelZoom: e.target.checked })} /><span className="track" /></label>
-              <span className="tip">鼠标滚轮可调整显示比例</span>
+              <span className="tip">{t("鼠标滚轮可调整显示比例")}</span>
             </div>
             <div className="gs_zoom">
-              <span className="zlabel">显示比例</span>
+              <span className="zlabel">{t("显示比例")}</span>
               <input type="range" min="0.5" max="2.5" step="0.05" value={zoom}
                 onChange={(e) => onZoomRange(parseFloat(e.target.value))} />
               <span className="zval">{zoom.toFixed(2)}x</span>
@@ -2109,16 +2142,16 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
       <div className="live_game" id="game_area" ref={gameAreaRef}>
         <div className="gwrap" ref={gwrapRef}>
           <div className="gbar">
-            <svg className="ledc" ref={ledMinesRef} viewBox="0 0 410 250" role="img" aria-label="剩余雷数">
+            <svg className="ledc" ref={ledMinesRef} viewBox="0 0 410 250" role="img" aria-label={t("剩余雷数")}>
               <use href="#top-counters" />
               <use className="d" href="#count-0" x="20" y="20" />
               <use className="d" href="#count-0" x="150" y="20" />
               <use className="d" href="#count-0" x="280" y="20" />
             </svg>
-            <button className="face" type="button" aria-label="表情">
+            <button className="face" type="button" aria-label={t("表情")}>
               <svg viewBox="0 0 260 260" width="26" height="26"><use ref={faceUseRef} href="#face-normal" /></svg>
             </button>
-            <svg className="ledc" ref={ledTimeRef} viewBox="0 0 410 250" role="img" aria-label="计时">
+            <svg className="ledc" ref={ledTimeRef} viewBox="0 0 410 250" role="img" aria-label={t("计时")}>
               <use href="#top-counters" />
               <use className="d" href="#count-0" x="20" y="20" />
               <use className="d" href="#count-0" x="150" y="20" />
@@ -2168,12 +2201,15 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
               <div className="gr_title">
                 <span className={`gr_lv${won ? "" : " fail"}`}>
                   {won
-                    ? <>{lvName}<em className={`lv_${level}`}>{(stats.ms / 1000).toFixed(3)}</em>秒</>
-                    : <>未完成{stats.solvedBv > 0
-                      ? <span className="est">(预计 {((stats.ms / 1000) * (stats.board3bv / stats.solvedBv)).toFixed(2)}秒)</span>
+                    ? <>{lvName}<em className={`lv_${level}`}>{(stats.ms / 1000).toFixed(3)}</em>{t("秒")}</>
+                    : <>{t("未完成")}{stats.solvedBv > 0
+                      /* 括号与数字留在代码里（词典键不能以（…）结尾）；中文全角、英文半角 */
+                      ? <span className="est">{isEn
+                          ? <> ({t("预计")} {((stats.ms / 1000) * (stats.board3bv / stats.solvedBv)).toFixed(2)}{t("秒")})</>
+                          : <>（{t("预计")} {((stats.ms / 1000) * (stats.board3bv / stats.solvedBv)).toFixed(2)}{t("秒")}）</>}</span>
                       : null}</>}
                 </span>
-                <span className="gr_rate">评级：<b style={{ color: gradeColor(perfGrade) }}>{perfGrade === "?" ? "—" : perfGrade}</b></span>
+                <span className="gr_rate">{t("评级：")}<b style={{ color: gradeColor(perfGrade) }}>{perfGrade === "?" ? "—" : perfGrade}</b></span>
               </div>
               <div className="gr_radar">
                 {radarPts && <VideoAnalysisRadar data={radarPts} fill />}
@@ -2188,7 +2224,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
                 disabled={!canNext}
                 onClick={() => { if (canNext) onNextClick(); }}
               >
-                {canNext && <kbd>空格</kbd>}
+                {canNext && <kbd>{t("空格")}</kbd>}
                 {/* 文字包 grb_txt：转圈图标 absolute 锚其右缘（20:54 张老师定）
                     ——图标不占 flex 流宽，「对局中」文字与无图标时完全同位居中 */}
                 <span className="grb_txt">
@@ -2207,8 +2243,8 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
                   本局 rep 原始 EVF 文件 */}
               {lastGame && (
                 <div className="gr_btns">
-                  <button type="button" className="grb" onClick={() => void onTryPlay()}>试玩本局<kbd>S</kbd></button>
-                  <button type="button" className="grb" onClick={() => void onDownloadRep()}>下载录像<kbd>D</kbd></button>
+                  <button type="button" className="grb" onClick={() => void onTryPlay()}>{t("试玩本局")}<kbd>S</kbd></button>
+                  <button type="button" className="grb" onClick={() => void onDownloadRep()}>{t("下载录像")}<kbd>D</kbd></button>
                 </div>
               )}
             </>
@@ -2239,25 +2275,25 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           (() => {
             const d = tryPlay.data;
             return (
-          <div className="wplay_mask" role="dialog" aria-label="试玩本局" ref={wpMaskRef}>
+          <div className="wplay_mask" role="dialog" aria-label={t("试玩本局")} ref={wpMaskRef}>
             <div className="wplay_box">
               <div className="wplay_head">
-                <span className="wplay_title">试玩本局</span>
-                <button type="button" className="wplay_close" onClick={closeTryPlay} aria-label="关闭试玩">✕</button>
+                <span className="wplay_title">{t("试玩本局")}</span>
+                <button type="button" className="wplay_close" onClick={closeTryPlay} aria-label={t("关闭试玩")}>✕</button>
               </div>
               <div className="gwrap wplay_gwrap" style={{ zoom: wpZoom }}>
                 <div className="gbar">
-                  <svg className="ledc" id="fs_led_mines" viewBox="0 0 410 250" role="img" aria-label="剩余雷数">
+                  <svg className="ledc" id="fs_led_mines" viewBox="0 0 410 250" role="img" aria-label={t("剩余雷数")}>
                     <use href="#top-counters" />
                     <use className="d" href="#count-0" x="20" y="20" />
                     <use className="d" href="#count-0" x="150" y="20" />
                     <use className="d" href="#count-0" x="280" y="20" />
                   </svg>
                   {/* 笑脸＝重开本局（wpNonce 触发装配 effect 销毁重建引擎） */}
-                  <button className="face" type="button" aria-label="重新开始" onClick={() => setWpNonce((n) => n + 1)}>
+                  <button className="face" type="button" aria-label={t("重新开始")} onClick={() => setWpNonce((n) => n + 1)}>
                     <svg viewBox="0 0 260 260" width="26" height="26"><use ref={wpFaceUseRef} href="#face-normal" /></svg>
                   </button>
-                  <svg className="ledc" id="fs_led_time" viewBox="0 0 410 250" role="img" aria-label="计时">
+                  <svg className="ledc" id="fs_led_time" viewBox="0 0 410 250" role="img" aria-label={t("计时")}>
                     <use href="#top-counters" />
                     <use className="d" href="#count-0" x="20" y="20" />
                     <use className="d" href="#count-0" x="150" y="20" />
@@ -2309,8 +2345,9 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           （第 3 局看完后的下一次起播即满足；前 3 局 endedCount<3 闸住不弹） */}
       <LiveFollowPrompt
         uid={uid}
-        name={host.name}
+        name={hostDispName}
         title={host.title}
+        titleAbbr={hostDispTitle}
         titleColor={host.titleColor}
         sex={host.sex}
         following={following}

@@ -30,6 +30,10 @@ import { DefaultAvatar } from "@/components/DefaultAvatar";
 import { RankBadge } from "@/components/RankBadge";
 import { sfxPlay, sfxPrefetch } from "@/lib/sfx";
 import { LEVEL_NAMES, type VideoLevel } from "@/lib/config";
+import { useT, useLocale } from "@/components/LocaleProvider";
+
+/* 英文站级别缩写（2026-12-10）：与主仓 LEVEL_SHORT 同值，另列免耦合 */
+const LV_EN: Record<string, string> = { beg: "Beg", int: "Int", exp: "Exp", cus: "Custom" };
 
 /* 弹出提示音（2026-11-27 20:20 张老师定）：气泡显示时播放 Steam 成就提示音。
    复用站内 sfx 播放器（Web Audio 优先、HTMLAudio 兜底；用户无手势的会话
@@ -45,9 +49,13 @@ export function isRegisteredLiveNotify(el: Element): boolean {
 
 interface NotifyStreamer {
   uid: number;
+  /** 显示名（2026-12-10 英文站）：en＝英文名；缺省（旧响应）回落 name */
+  dispName?: string;
   name: string;
   sex: number;
   title: string;
+  /** 军衔缩写（2026-12-10 英文站）：en＝PV1/MAJ…；zh/缺省＝null → 显示 title 原名 */
+  abbr?: string | null;
   titleColor: string;
   avatar: string;
   isDefault: boolean;
@@ -137,6 +145,9 @@ interface NotifyCardViewProps {
 function LiveNotifyCard({
   card, paused, pausedByPage, onExpire, onOpen, onMute, onHover,
 }: NotifyCardViewProps) {
+  // 文案随语言（2026-12-10 张老师报「/watch 整体需要翻译」）；级别名英文站用缩写
+  const t = useT();
+  const isEn = useLocale() === "en";
   const s = card.streamer;
 
   /* 每张卡独立计时；slot 变化只驱动位移，不重置 15 秒停留时间。
@@ -162,20 +173,21 @@ function LiveNotifyCard({
           ? <DefaultAvatar sex={s.sex} size="small" className="live_notify_avatar" alt={s.name} />
           : /* eslint-disable-next-line @next/next/no-img-element */
             <img className="live_notify_avatar" src={s.avatar} alt={s.name} />}
-        <span className="live_notify_name">{s.name}</span>
-        <span className={`gender ${s.sex ? "male" : "female"}`} aria-label={s.sex ? "男" : "女"} />
+        <span className="live_notify_name">{s.dispName ?? s.name}</span>
+        <span className={`gender ${s.sex ? "male" : "female"}`} aria-label={s.sex ? t("男") : t("女")} />
         <span className="live_notify_rank">
           <RankBadge title={s.title} />
-          <span className="live_notify_rank_name" style={{ color: s.titleColor }}>{s.title}</span>
+          <span className="live_notify_rank_name" style={{ color: s.titleColor }}>{s.abbr ?? s.title}</span>
         </span>
-        <span className="live_notify_playing">{s.comp ? "正在比赛" : `正在练习${LEVEL_NAMES[s.level] ?? ""}`}</span>
+        {/* 级别名随语言：英文站缩写（与练习页 LV_LABEL 同口径）；中文站 LEVEL_NAMES 逐字节不变 */}
+        <span className="live_notify_playing">{s.comp ? t("正在比赛") : t("正在练习{level}", { level: isEn ? (LV_EN[s.level] ?? s.level) : LEVEL_NAMES[s.level] ?? "" })}</span>
       </div>
       <p className="live_notify_hint">
         {/* 绿点在次行文案左侧（2026-11-29 22:43 张老师定：从首行末尾移到「点击去旁观」
             左边；22:51 定收窄间距——点与文字包进同一个 .live_notify_go，不吃行 gap） */}
         <span className="live_notify_go">
           <span className="live_notify_dot" aria-hidden="true" />
-          {s.viewers > 0 ? `${s.viewers}人正在旁观` : "点击去旁观"}
+          {s.viewers > 0 ? t("{n}人正在旁观", { n: s.viewers }) : t("点击去旁观")}
         </span>
         <a
           href="#"
@@ -185,7 +197,7 @@ function LiveNotifyCard({
             e.stopPropagation();
             onMute(s);
           }}
-        >今日不再提醒</a>
+>{t("今日不再提醒")}</a>
       </p>
     </div>
   );
@@ -193,6 +205,8 @@ function LiveNotifyCard({
 
 export function LiveNotifyHost() {
   const [cards, setCards] = useState<NotifyCard[]>([]);
+  // 文案随语言（2026-12-10 张老师报「/watch 整体需要翻译」）：通知卡片与练习列表/旁观页同键
+  const t = useT();
   const cardsRef = useRef<NotifyCard[]>([]);
   const [queueLen, setQueueLen] = useState(0);
   const queueRef = useRef<NotifyStreamer[]>([]);

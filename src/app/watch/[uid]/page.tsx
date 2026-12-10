@@ -22,6 +22,8 @@ import { getOnlineMetricDists } from "@/lib/queries";
 import { isLiveNow, getState } from "@/lib/live-rep";
 import { LiveWatch } from "./LiveWatch";
 import { OnlineWatchBar } from "@/core/src/components/OnlineWatchBar";
+import { getI18n } from "@/lib/i18n/server";
+import { playerDisplayName } from "@/lib/i18n/core";
 
 export const dynamic = "force-dynamic";
 
@@ -76,11 +78,14 @@ async function liveHost(uid: number) {
 async function liveTitle(uid: number): Promise<string> {
   const u = await prisma.user.findUnique({
     where: { id: uid },
-    select: { chineseName: true },
+    select: { chineseName: true, englishName: true },
   });
-  if (!u) return "旁观练习";
+  // 标题随语言（2026-12-10 张老师报「旁观页整体需要翻译」）：玩家名按语言取显示名（en＝英文名）
+  const { t, locale } = await getI18n();
+  if (!u) return t("旁观练习");
   const comp = getState(uid)?.compId;
-  return comp ? `旁观${u.chineseName}的比赛` : `旁观${u.chineseName}的练习`;
+  const name = playerDisplayName(locale, u);
+  return comp ? t("旁观{name}的比赛", { name }) : t("旁观{name}的练习", { name });
 }
 
 export async function generateMetadata({
@@ -90,7 +95,9 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { uid: raw } = await params;
   const uid = Number(raw);
-  if (!liveEnabled() || !Number.isInteger(uid) || uid <= 0) return { title: "旁观练习" };
+  if (!liveEnabled() || !Number.isInteger(uid) || uid <= 0) {
+    return { title: (await getI18n()).t("旁观练习") };
+  }
   return { title: await liveTitle(uid) };
 }
 
@@ -112,11 +119,12 @@ export default async function LivePage({
   /* 拉黑＝硬拒（黑名单用户无法进任何态） */
   const blocked = uid !== session.uid && await isBlocked(uid, session.uid);
   if (blocked) {
+    const { t } = await getI18n();
     return (
       <main id="page">
         <div className="box" style={{ padding: 40, textAlign: "center" }}>
-                  <h2>无法旁观</h2>
-          <p>由于该玩家的隐私设置，你无法旁观。</p>
+          <h2>{t("无法旁观")}</h2>
+          <p>{t("由于该玩家的隐私设置，你无法旁观。")}</p>
         </div>
       </main>
     );

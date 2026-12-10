@@ -15,6 +15,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { AvatarFollowBtn } from "@/components/AvatarFollowBtn";
+import { useT } from "@/components/LocaleProvider";
 
 export function LiveGateAction({
   uid,
@@ -31,7 +32,8 @@ export function LiveGateAction({
   const [isFollowing, setIsFollowing] = useState(following);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const pollRef = useRef<number | null>(null);
-  const he = sex ? "他" : "她";
+  const t = useT();
+  const he = sex ? t("他") : t("她");
 
   useEffect(() => {
     const wrap = wrapRef.current;
@@ -60,7 +62,7 @@ export function LiveGateAction({
     <div className="live_gate_action" ref={wrapRef}>
       <AvatarFollowBtn uid={uid} sex={sex} loggedIn={loggedIn} following={following} />
       <span className="live_gate_tip">
-        {isFollowing ? `${he}开始练习时，系统会自动通知你` : `关注${he}，当${he}练习系统会自动通知你`}
+        {isFollowing ? t("{he}开始练习时，系统会自动通知你", { he }) : t("关注{he}，当{he}练习系统会自动通知你", { he })}
       </span>
     </div>
   );

@@ -26,6 +26,8 @@ import { livePracticers, viewerCount, getState } from "@/lib/live-rep";
 import { TITLE_COLORS, TITLES, type VideoLevel } from "@/lib/config";
 import { resolveTitleDisplay, parseTitleSystem } from "@/lib/title-system";
 import { resolveAvatarUrl, DEFAULT_AVATAR } from "@/lib/avatar";
+import { getLocale } from "@/lib/i18n/server";
+import { playerDisplayName, rankAbbr } from "@/lib/i18n/core";
 
 export const dynamic = "force-dynamic";
 
@@ -51,6 +53,12 @@ interface OnlineStreamerRow {
   /** 宽限行（2026-12-02 方案A）：true＝心跳已停但上一场刚结束（列表宽限 60s 内）
    *  ——客户端灰点标「上一局已结束」、点击不跳转（feed 此时恒空）；不计入观众数 */
   stale: boolean;
+  /** 显示名（2026-12-10 英文站）：en＝英文名（空回落中文）；zh 与 name 相同。name 字段保持中文原名
+   *  不变（排序/其它调用方依赖它），显示一律取本字段 */
+  dispName: string;
+  /** 军衔缩写（2026-12-10 英文站列表口径）：en＝PV1/MAJ…；zh 为 null（客户端显示 title 原名）。
+   *  title 字段保持中文军衔名不变——排序 titleRank 靠它查表 */
+  abbr: string | null;
   /** 当前局级别（20:27 张老师定名单第二行「正在练习X级」）：心跳落盘的 state.level。
    *  ⚠️ VideoLevel 只有 beg/int/exp——心跳路由对非标准值（含自定义盘）一律回落 beg，
    *  服务端无法区分自定义盘，客户端按 LEVEL_NAMES 取名即可 */
@@ -85,7 +93,7 @@ export async function GET(req: Request) {
   const [users, scores] = await Promise.all([
     prisma.user.findMany({
       where: { id: { in: ids } },
-      select: { id: true, chineseName: true, sex: true, avatar: true, status: true },
+      select: { id: true, chineseName: true, englishName: true, sex: true, avatar: true, status: true },
     }),
     prisma.userScores.findMany({
       where: { id: { in: ids } },
@@ -97,6 +105,9 @@ export async function GET(req: Request) {
      从名单行取（2026-12-02 方案A：宽限行也带 allow，口径统一走名单行） */
   const candMap = new Map(candidates.map((c) => [c.uid, c]));
   const titleSys = parseTitleSystem(null);
+  // 显示名/军衔缩写随请求语言（2026-12-10 张老师报「在线练习列表没有翻译」）：英文站人名显示英文名、
+  // 军衔用缩写（与列表/徽章处口径一致）。排序仍用中文 title（titleRank 查表），不受影响
+  const locale = await getLocale();
   const rows: OnlineStreamerRow[] = [];
   for (const u of users) {
     const uid = Number(u.id);
@@ -118,6 +129,8 @@ export async function GET(req: Request) {
     rows.push({
       uid,
       name: u.chineseName,
+      dispName: playerDisplayName(locale, u),
+      abbr: rankAbbr(locale, t.name),
       title: t.name,
       titleColor: t.color ?? TITLE_COLORS[t.name] ?? "#939387",
       avatar,

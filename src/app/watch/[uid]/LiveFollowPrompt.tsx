@@ -18,6 +18,8 @@ import { useCallback, useEffect, useRef } from "react";
 import { confirmDialog } from "@/components/Confirm";
 import { RankBadge } from "@/components/RankBadge";
 import { toast } from "@/components/Toast";
+import { useT, useLocale } from "@/components/LocaleProvider";
+import { makeT, type TFunction } from "@/lib/i18n/core";
 
 /** 看完多少局后弹（张老师定：三局） */
 export const LIVE_FOLLOW_PROMPT_AFTER = 3;
@@ -50,7 +52,7 @@ export function writeSnooze(uid: number) {
  * 关注请求。返回 null＝成功；否则＝给用户看的失败原因（服务端文案原样透传，
  * 与 AvatarFollowBtn 的错误气泡口径一致）。
  */
-export async function requestFollow(uid: number): Promise<string | null> {
+export async function requestFollow(uid: number, tr: TFunction = makeT("zh")): Promise<string | null> {
   try {
     const res = await fetch("/api/follow", {
       method: "POST",
@@ -58,10 +60,10 @@ export async function requestFollow(uid: number): Promise<string | null> {
       body: JSON.stringify({ action: "follow", uid }),
     });
     const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
-    if (!res.ok || !data.ok) return data.error ?? "关注失败";
+    if (!res.ok || !data.ok) return data.error ? tr(data.error) : tr("关注失败");
     return null;
   } catch {
-    return "网络错误，请重试";
+    return tr("网络错误，请重试");
   }
 }
 
@@ -73,6 +75,7 @@ export function LiveFollowPrompt({
   uid,
   name,
   title,
+  titleAbbr,
   titleColor,
   sex,
   following,
@@ -81,8 +84,12 @@ export function LiveFollowPrompt({
   onFollowed,
 }: {
   uid: number;
+  /** 玩家显示名（2026-12-10 英文站由调用方传英文名；中文站中文名） */
   name: string;
+  /** 中文军衔名——RankBadge 按它取图，不要传缩写 */
   title: string;
+  /** 军衔显示名（2026-12-10 英文站＝缩写 PV1/MAJ…）；缺省回落 title */
+  titleAbbr?: string;
   titleColor: string;
   sex: number;
   /** 观看者当前是否已关注（SSR 查出） */
@@ -100,14 +107,17 @@ export function LiveFollowPrompt({
   /* 防重入：弹窗打开期间父组件轮询/重渲染不改闸 */
   const showingRef = useRef(false);
 
+  const t = useT();
+  const isEn = useLocale() === "en";
   const run = useCallback(async () => {
     if (showingRef.current) return;
     showingRef.current = true;
     firedRef.current = true;
-    const he = sex ? "他" : "她";
+    const tr: TFunction = makeT(isEn ? "en" : "zh");
+    const he = sex ? tr("他") : tr("她");
     const ok = await confirmDialog({
       /* 标题固定文案（22:2x 张老师定）：姓名移入下方姓名行 */
-      title: "是否关注该玩家？",
+      title: tr("是否关注该玩家？"),
       /* title 是 string 类型（兼作 aria-label）放不了 JSX——姓名行 + 提示文案
          整体落 content 自定义区块（22:2x 张老师定：文案在姓名下面，故不走标准
          message 槽位）。姓名行排布与旁观页标题行「姓名 ♂ 徽章 军衔」一致 */
@@ -116,24 +126,24 @@ export function LiveFollowPrompt({
         <div className="live_follow_body">
           <div className="live_follow_rank">
             <span className="live_follow_player">{name}</span>
-            <span className={`gender ${sex ? "male" : "female"}`} title={sex ? "男" : "女"} />
+            <span className={`gender ${sex ? "male" : "female"}`} title={sex ? tr("男") : tr("女")} />
             <RankBadge title={title} size={28} />
-            <span className="live_follow_rank_name" style={{ color: titleColor }}>{title}</span>
+            <span className="live_follow_rank_name" style={{ color: titleColor }}>{titleAbbr ?? title}</span>
           </div>
-          <p className="live_follow_tip">关注后，{he}进行练习时系统会通知你。</p>
+          <p className="live_follow_tip">{tr("关注后，{he}进行练习时系统会通知你。", { he })}</p>
         </div>
       ),
-      confirmText: sex ? "关注他" : "关注她",
-      cancelText: "今天不再提示",
+      confirmText: sex ? tr("关注他") : tr("关注她"),
+      cancelText: tr("今天不再提示"),
       centerActions: true,
       /* 取消键 hover 玫瑰红（22:53 张老师定），与右下角练习提醒「今日不再提醒」同色 */
       cancelHoverRose: true,
     });
     if (ok) {
-      const err = await requestFollow(uid);
+      const err = await requestFollow(uid, tr);
       if (err) toast(err, "error");
       else {
-        toast("关注成功", "success");
+        toast(tr("关注成功"), "success");
         /* 关注成功通知父组件（2026-11-30）：父组件据此把 following 置 true，
            玩家退出练习后引导页的关注按钮/文案才是已关注态。失败不回调——
            关注态没变，父组件仍按未关注显示，弹窗本页生命周期也只弹一次 */
@@ -143,7 +153,7 @@ export function LiveFollowPrompt({
       writeSnooze(uid);
     }
     showingRef.current = false;
-  }, [uid, name, title, titleColor, sex, onFollowed]);
+  }, [uid, name, title, titleAbbr, titleColor, sex, onFollowed, isEn]);
 
   useEffect(() => {
     /* 本页生命周期内只弹一次；已关注/被静默的不弹 */
