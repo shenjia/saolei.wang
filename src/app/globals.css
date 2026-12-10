@@ -8764,7 +8764,7 @@ body.en #newbie .avatar_link {
   font-size: 13px;
 }
 body.en #newbie .title {
-  font-size: 12px;
+  font-size: 13px; /* 军衔名与玩家名同号（12:40 张老师：New recruits 军衔名字体应和玩家名一致） */
 }
 /* 统计盒：沿用雷界统计口径（标签不折行、数值右对齐黄字） */
 #video_stats .table td {
@@ -9718,18 +9718,27 @@ button.msg_send {
   appearance: none;
   transition: filter 0.15s;
 }
-button.msg_send:hover {
+/* hover/active/disabled 必须显式锁回黄底（2026-12-10 张老师报「发送按钮 hover 变灰」）：
+   本类是 <button>，legacy 的 button:hover / button:active (0,1,1) 与基础规则 button.msg_send (0,1,1)
+   同特异性、且后加载必胜——原规则只锁 color 不锁 background，hover 一进来黄渐变就被染成 legacy
+   暗灰渐变；禁用态（空内容）同理被染，且 :disabled 里的 filter:none 把 hover 提亮也抹掉了。
+   口径同 .lp_submit_btn（2026-10-16 判例）：底色字色三态全锁，禁用态 hover 同样变亮（仅不可点）。 */
+button.msg_send:hover,
+button.msg_send:active {
+  background: linear-gradient(180deg, #ffd23e, #f0b70a);
+  background-image: linear-gradient(180deg, #ffd23e, #f0b70a);
   color: #2b2a20;
+}
+button.msg_send:hover {
   filter: brightness(1.06);
 }
 button.msg_send:active {
-  color: #2b2a20;
   filter: brightness(0.96);
 }
+/* 禁用态：只降不透明度 + 不可点；不再声明 filter，hover 提亮照常生效 */
 button.msg_send:disabled {
   opacity: 0.75;
   cursor: default;
-  filter: none;
 }
 button.msg_cancel {
   box-sizing: border-box;
@@ -9751,7 +9760,11 @@ button.msg_cancel {
   appearance: none;
   transition: color 0.15s, border-color 0.15s;
 }
+/* hover 锁回灰底：legacy button:hover (0,1,1) 会把灰底染成另一档暗灰渐变（底色跳变），
+   只保留字色转绿 + 描边提亮的既有反馈 */
 button.msg_cancel:hover {
+  background: #434239;
+  background-image: none;
   color: #a6e22e;
   border-color: #656355;
 }
