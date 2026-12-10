@@ -15,6 +15,7 @@ import { AvatarCropper, useAvatarPick, type CropResult } from "./AvatarCropper";
 import { toast } from "./Toast";
 import { useTitleSystem } from "./TitleSystemProvider";
 import { DefaultAvatar } from "./DefaultAvatar";
+import { useT } from "./LocaleProvider";
 
 interface Props {
   /** 当前生效的头像 URL（账号中心传 big 360px 档 WebP，2026-11-10 全站头像 WebP 化） */
@@ -30,6 +31,7 @@ interface Props {
 
 export function SelfAvatar({ src, fallbackSrc, alt, pending, defaultSex }: Props) {
   const router = useRouter();
+  const t = useT();
   const { inputRef, pickedUrl, setPickedUrl, onPick } = useAvatarPick();
   const [note, setNote] = useState<{ kind: "ok" | "pending"; text: string } | null>(null);
 
@@ -42,8 +44,8 @@ export function SelfAvatar({ src, fallbackSrc, alt, pending, defaultSex }: Props
 
   function onDone(r: CropResult) {
     setPickedUrl(null);
-    setNote(r.auto ? { kind: "ok", text: "头像已更新" } : { kind: "pending", text: "审核中" });
-    toast(r.auto ? "头像已更新" : "已提交，等待管理员审核", "success");
+    setNote(r.auto ? { kind: "ok", text: t("头像已更新") } : { kind: "pending", text: t("审核中") });
+    toast(r.auto ? t("头像已更新") : t("已提交，等待管理员审核"), "success");
     router.refresh();
   }
 
@@ -61,7 +63,7 @@ export function SelfAvatar({ src, fallbackSrc, alt, pending, defaultSex }: Props
         type="button"
         className="avatar_slot"
         onClick={() => inputRef.current?.click()}
-        aria-label="点击更换头像"
+        aria-label={t("点击更换头像")}
       >
         {showDefault ? (
           <DefaultAvatar sex={defaultSex} size="big" className="avatar" alt={alt} />
@@ -81,9 +83,9 @@ export function SelfAvatar({ src, fallbackSrc, alt, pending, defaultSex }: Props
             }
           />
         )}
-        {reviewing && <span className="avatar_status">审核中</span>}
+        {reviewing && <span className="avatar_status">{t("审核中")}</span>}
         {note?.kind === "ok" && <span className="avatar_status ok">{note.text}</span>}
-        <span className="avatar_change">点击更换头像</span>
+        <span className="avatar_change">{t("点击更换头像")}</span>
       </button>
 
       <input ref={inputRef} type="file" accept="image/*" hidden onChange={onPick} />

@@ -1,13 +1,19 @@
 // 账号中心 · 修改密码（移植 views/account/password）
 
 import { redirect } from "next/navigation";
+import type { Metadata } from "next";
 import { getSession } from "@/lib/auth";
 import { AccountHeader } from "@/components/AccountHeader";
 import { PasswordForm } from "@/components/AccountForms";
 import { UserPanel } from "@/components/UserCard";
+import { getI18n } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "修改密码" };
+// 页面标题随语言（2026-12-09 i18n）：静态 metadata 导出无法按请求 Host 切换，改为 generateMetadata
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getI18n();
+  return { title: t("修改密码") };
+}
 
 export default async function AccountPasswordPage() {
   const session = await getSession();

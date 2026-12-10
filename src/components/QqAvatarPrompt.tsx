@@ -13,6 +13,7 @@ import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { confirmDialog } from "./Confirm";
 import { toast } from "./Toast";
+import { useT } from "./LocaleProvider";
 
 interface Props {
   /** 当前对外展示的头像 URL */
@@ -23,6 +24,7 @@ interface Props {
 
 export function QqAvatarPrompt({ currentUrl, qqUrl }: Props) {
   const router = useRouter();
+  const t = useT();
   const asked = useRef(false); // StrictMode 双挂载只问一次
 
   /** 抹掉 qqavatar=1 后的干净地址（router.replace 会整页 RSC 重取，state 保留不丢登录态） */
@@ -39,15 +41,16 @@ export function QqAvatarPrompt({ currentUrl, qqUrl }: Props) {
 
     void (async () => {
       const ok = await confirmDialog({
-        title: "要换成 QQ 头像吗？",
-        message:
-          "这个 QQ 账号带有一个头像。你当前账号已经有自己的照片，我们不会自动替换——想换就点下面的按钮，提交后需管理员审核，通过才会生效。",
+        title: t("要换成 QQ 头像吗？"),
+        message: t(
+          "这个 QQ 账号带有一个头像。你当前账号已经有自己的照片，我们不会自动替换——想换就点下面的按钮，提交后需管理员审核，通过才会生效。"
+        ),
         content: (
           <div className="qq_avatar_swap">
             <figure>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={currentUrl} alt="当前头像" />
-              <figcaption>当前头像</figcaption>
+              <img src={currentUrl} alt={t("当前头像")} />
+              <figcaption>{t("当前头像")}</figcaption>
             </figure>
             <span className="qq_avatar_arrow" aria-hidden="true">
               <svg width="30" height="16" viewBox="0 0 30 16" fill="none">
@@ -64,19 +67,19 @@ export function QqAvatarPrompt({ currentUrl, qqUrl }: Props) {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={qqUrl}
-                alt="QQ 头像"
+                alt={t("QQ 头像")}
                 referrerPolicy="no-referrer"
                 onError={(e) => {
                   // QQ 图床偶发防盗链：图裂时给个中性占位，别让浮窗看起来像坏了
                   e.currentTarget.style.visibility = "hidden";
                 }}
               />
-              <figcaption>QQ 头像</figcaption>
+              <figcaption>{t("QQ 头像")}</figcaption>
             </figure>
           </div>
         ),
-        confirmText: "换成 QQ 头像",
-        cancelText: "保持原头像",
+        confirmText: t("换成 QQ 头像"),
+        cancelText: t("保持原头像"),
         wide: true,
       });
 
@@ -90,13 +93,13 @@ export function QqAvatarPrompt({ currentUrl, qqUrl }: Props) {
         const res = await fetch("/api/account/avatar/qq", { method: "POST" });
         const data = (await res.json().catch(() => ({}))) as { error?: string; message?: string };
         if (!res.ok) {
-          toast(data.error ?? "提交失败，请稍后重试", "error");
+          toast(data.error ?? t("提交失败，请稍后重试"), "error");
           return;
         }
-        toast(data.message ?? "QQ 头像已提交审核", "success");
+        toast(data.message ?? t("QQ 头像已提交审核"), "success");
         router.replace(cleanedHref());
       } catch {
-        toast("网络异常，请稍后重试", "error");
+        toast(t("网络异常，请稍后重试"), "error");
       }
     })();
   }, [currentUrl, qqUrl, router]);

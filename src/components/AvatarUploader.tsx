@@ -44,8 +44,8 @@ export function AvatarUploader({ currentUrl, pendingUrl, pendingReason, rejected
 
   function onDone(r: CropResult) {
     setPickedUrl(null);
-    setMessage({ ok: true, text: r.auto ? "头像已更新" : r.message });
-    toast(r.auto ? "头像已更新" : "已提交，等待管理员审核", "success");
+    setMessage({ ok: true, text: r.auto ? t("头像已更新") : r.message });
+    toast(r.auto ? t("头像已更新") : t("已提交，等待管理员审核"), "success");
     router.refresh();
   }
 

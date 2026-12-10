@@ -7,7 +7,8 @@ import { useRouter } from "next/navigation";
 import { AREA_LIST } from "@/lib/config";
 import { AvatarUploader } from "./AvatarUploader";
 import { toast } from "./Toast";
-import { useT } from "./LocaleProvider";
+import { useT, useLocale } from "./LocaleProvider";
+import { translateServerMessage } from "@/lib/i18n/core";
 
 // 字段长度限制（移植 UserConfig::INFO_*_LIMIT；2026-09-25 移除自我介绍字段，只保留爱好）
 const LIMITS = { qq: 15, nickname: 10, mouse: 30, pad: 30, interest: 50 } as const;
@@ -36,6 +37,9 @@ export interface AvatarSlot {
 
 export function ProfileForm({ defaults, avatarSlot }: { defaults: ProfileDefaults; avatarSlot: AvatarSlot }) {
                                                                                                               const t = useT();
+  // 服务端报错文案是中文模板，英文站显示前经 translateServerMessage 译出（与 LoginPanel 同做法）
+  const locale = useLocale();
+  const srv = (msg: string) => translateServerMessage(locale, msg);
   const router = useRouter();
   const [form, setForm] = useState(defaults);
   const [submitting, setSubmitting] = useState(false);
@@ -56,12 +60,12 @@ export function ProfileForm({ defaults, avatarSlot }: { defaults: ProfileDefault
       if (!res.ok) {
         // 2026-11-28 张老师：错误一律全局居中红色气泡（与 PasswordForm 同口径，
         // 按钮旁不再渲染错误文字）
-        toast(data.error ?? "保存失败", "error");
+        toast(data.error ? srv(data.error) : t("保存失败"), "error");
         return;
       }
       // 2026-11-03 张老师：按钮旁不再显示「保存成功」文字（与居中气泡重复）；
       // 气泡走完停留+淡出（success 1s + 0.36s）后跳回账户设置页
-      toast("资料已保存", "success");
+      toast(t("资料已保存"), "success");
       setTimeout(() => router.push("/account"), 1400);
     } finally {
       setSubmitting(false);
@@ -181,6 +185,9 @@ export function ProfileForm({ defaults, avatarSlot }: { defaults: ProfileDefault
 
 export function PasswordForm() {
                                 const t = useT();
+  // 服务端报错文案是中文模板，英文站显示前经 translateServerMessage 译出（与 LoginPanel 同做法）
+  const locale = useLocale();
+  const srv = (msg: string) => translateServerMessage(locale, msg);
   const router = useRouter();
   const [form, setForm] = useState({ password: "", newPassword: "", newRepeat: "" });
   const [submitting, setSubmitting] = useState(false);
@@ -197,11 +204,11 @@ export function PasswordForm() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         // 2026-11-09 张老师：错误一律全局居中气泡（按钮旁不再渲染错误文字）
-        toast(data.error ?? "修改失败", "error");
+        toast(data.error ? srv(data.error) : t("修改失败"), "error");
         return;
       }
       // 与 ProfileForm 同口径：气泡走完停留+淡出即表达成功，按钮旁不重复显示文字
-      toast("密码修改成功", "success");
+      toast(t("密码修改成功"), "success");
       setForm({ password: "", newPassword: "", newRepeat: "" });
       router.refresh();
     } finally {
@@ -221,7 +228,7 @@ export function PasswordForm() {
         <tbody>
           {rows.map(([label, key]) => (
             <tr key={key}>
-              <th>{label}</th>
+              <th>{t(label)}</th>
               <td>
                 <div>
                   <input
@@ -274,6 +281,9 @@ function EmailBindCheck() {
 
 export function EmailBindForm({ currentEmail, verified }: { currentEmail: string; verified: boolean }) {
                                                                                                         const t = useT();
+  // 服务端报错文案是中文模板，英文站显示前经 translateServerMessage 译出（与 LoginPanel 同做法）
+  const locale = useLocale();
+  const srv = (msg: string) => translateServerMessage(locale, msg);
   // 已发过验证邮件（页面刷新回来）或刚提交成功 → 直接进「已发送」态
   const [sentEmail, setSentEmail] = useState<string | null>(currentEmail !== "" && !verified ? currentEmail : null);
   const [email, setEmail] = useState("");
@@ -292,11 +302,11 @@ export function EmailBindForm({ currentEmail, verified }: { currentEmail: string
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error ?? "发送失败");
+        setError(data.error ? srv(data.error) : t("发送失败"));
         return;
       }
       setSentEmail(mail);
-      toast("验证邮件已发送", "success");
+      toast(t("验证邮件已发送"), "success");
     } finally {
       setBusy(false);
     }

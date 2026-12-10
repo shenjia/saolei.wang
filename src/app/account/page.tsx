@@ -8,6 +8,7 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import Link from "next/link";
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { getUserDetail } from "@/lib/queries";
@@ -29,7 +30,11 @@ import { donateYuanPlain } from "@/lib/donate";
 import { getI18n } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "账户设置" };
+// 页面标题随语言（2026-12-09 i18n）：静态 metadata 导出无法按请求 Host 切换，改为 generateMetadata
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getI18n();
+  return { title: t("账户设置") };
+}
 
 /** 账户名是否为邮箱（2026-10-15 张老师：非邮箱时才显示「绑定邮箱」入口） */
 function isEmail(s: string): boolean {
@@ -179,7 +184,7 @@ export default async function AccountManagePage({
                   )}
                   {rows.map(([label, value]) => (
                     <tr key={label}>
-                      <th>{label}</th>
+                      <th>{t(label)}</th>
                       <td>
                         <div>
                           {value}

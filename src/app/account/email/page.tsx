@@ -5,14 +5,20 @@
 // 2026-10-25：侧栏统一为标准玩家卡片（UserPanel，与 /account 一致，hideRadar）。
 
 import { redirect } from "next/navigation";
+import type { Metadata } from "next";
 import { getSession } from "@/lib/auth";
 import { AccountHeader } from "@/components/AccountHeader";
 import { EmailBindForm } from "@/components/AccountForms";
 import { UserPanel } from "@/components/UserCard";
 import { prisma } from "@/lib/db";
+import { getI18n } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "绑定邮箱" };
+// 页面标题随语言（2026-12-09 i18n）：静态 metadata 导出无法按请求 Host 切换，改为 generateMetadata
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getI18n();
+  return { title: t("绑定邮箱") };
+}
 
 export default async function AccountEmailPage() {
   const session = await getSession();

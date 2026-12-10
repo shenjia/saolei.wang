@@ -5,14 +5,20 @@
 // 双栏 + 右栏玩家卡片（账户中心族同款几何）。
 
 import { redirect } from "next/navigation";
+import type { Metadata } from "next";
 import { getSession } from "@/lib/auth";
 import { getUserDetail } from "@/lib/queries";
 import { AccountHeader } from "@/components/AccountHeader";
 import { AccountPrivacySection } from "@/components/AccountPrivacySection";
 import { UserPanel } from "@/components/UserCard";
+import { getI18n } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "隐私设置" };
+// 页面标题随语言（2026-12-09 i18n）：静态 metadata 导出无法按请求 Host 切换，改为 generateMetadata
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getI18n();
+  return { title: t("隐私设置") };
+}
 
 export default async function AccountPrivacyPage() {
   const session = await getSession();

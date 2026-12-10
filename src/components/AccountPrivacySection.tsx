@@ -10,7 +10,8 @@
 
 import { useState } from "react";
 import { toast } from "./Toast";
-import { useT } from "./LocaleProvider";
+import { useT, useLocale } from "./LocaleProvider";
+import { translateServerMessage } from "@/lib/i18n/core";
 
 export interface PrivacyFlags {
   /** 主页展示年龄（true=隐藏；语义同 ageHidden） */
@@ -41,6 +42,10 @@ function PrivacyToggle({
 }) {
   const [hidden, setHidden] = useState(initialHidden);
   const [busy, setBusy] = useState(false);
+  const t = useT();
+  // 服务端报错文案是中文模板，英文站显示前经 translateServerMessage 译出（与 LoginPanel 同做法）
+  const locale = useLocale();
+  const srv = (msg: string) => translateServerMessage(locale, msg);
   const toggle = async () => {
     if (busy) return;
     const next = !hidden;
@@ -55,13 +60,13 @@ function PrivacyToggle({
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!data.ok) {
         setHidden(!next);
-        toast(data.error ?? "保存失败，请重试", "error");
+        toast(data.error ? srv(data.error) : t("保存失败，请重试"), "error");
       } else {
-        toast(next ? `已关闭「${switchText}」` : `已开启「${switchText}」`, "success");
+        toast(t(next ? "已关闭「{name}」" : "已开启「{name}」", { name: switchText }), "success");
       }
     } catch {
       setHidden(!next);
-      toast("网络错误，请重试", "error");
+      toast(t("网络错误，请重试"), "error");
     } finally {
       setBusy(false);
     }
@@ -79,6 +84,9 @@ function PrivacyToggle({
 
 export function AccountPrivacySection({ flags }: { flags: PrivacyFlags }) {
                                                                            const t = useT();
+  // 服务端报错文案是中文模板，英文站显示前经 translateServerMessage 译出（与 LoginPanel 同做法）
+  const locale = useLocale();
+  const srv = (msg: string) => translateServerMessage(locale, msg);
   const [bl, setBl] = useState(flags.blocklist);
   const [busy, setBusy] = useState(false);
 
@@ -93,12 +101,12 @@ export function AccountPrivacySection({ flags }: { flags: PrivacyFlags }) {
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; count?: number; error?: string };
       if (!data.ok) {
-        toast(data.error ?? "保存失败，请重试", "error");
+        toast(data.error ? srv(data.error) : t("保存失败，请重试"), "error");
         return;
       }
-      toast(data.count ? `黑名单已保存（${data.count} 人）` : "黑名单已保存（空）", "success");
+      toast(data.count ? t("黑名单已保存（{n} 人）", { n: data.count }) : t("黑名单已保存（空）"), "success");
     } catch {
-      toast("网络错误，请重试", "error");
+      toast(t("网络错误，请重试"), "error");
     } finally {
       setBusy(false);
     }

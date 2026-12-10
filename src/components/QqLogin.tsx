@@ -7,6 +7,8 @@
 // 原图企鹅是透明镂空，已用洪泛填充为亮灰 #c8ccd2——脚本处理勿手改）。
 
 /* eslint-disable @next/next/no-img-element -- 单色小图标无需 next/image 优化 */
+import { useT } from "./LocaleProvider";
+
 export function QqPenguinIcon({ size = 32 }: { size?: number }) {
   return (
     <img
@@ -37,6 +39,7 @@ export function openQqLoginPopup(next?: string) {
 // 账户管理页 QQ 行后的「（绑定QQ）」入口（2026-10-25 张老师定：
 // 不强制绑定，想绑的用户在账户管理页手动点；括号由 .bind_email_btn 的 ::before/::after 提供）
 export function QqBindLink() {
+  const t = useT();
   return (
     <a
       href="#"
@@ -46,7 +49,7 @@ export function QqBindLink() {
         openQqLoginPopup("/account");
       }}
     >
-      绑定QQ
+      {t("绑定QQ")}
     </a>
   );
 }

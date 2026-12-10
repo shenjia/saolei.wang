@@ -27,11 +27,11 @@ export async function AccountHeader({ active = "" }: { active?: string }) {
         {NAV_ITEMS.map(([key, label]) =>
           key === active ? (
             <span key={key || "home"} className="current">
-              {label}
+              {t(label)}
             </span>
           ) : (
             <Link key={key || "home"} href={`/account/${key}`}>
-              {label}
+              {t(label)}
             </Link>
           )
         )}

@@ -8,6 +8,8 @@
 
 import { useState } from "react";
 import { toast } from "@/components/Toast";
+import { useT, useLocale } from "@/components/LocaleProvider";
+import { translateServerMessage } from "@/lib/i18n/core";
 
 export function AccountVisibilityToggle({
   field,
@@ -25,6 +27,10 @@ export function AccountVisibilityToggle({
 }) {
   const [hidden, setHidden] = useState(initialHidden);
   const [busy, setBusy] = useState(false);
+  const t = useT();
+  // 服务端报错文案是中文模板，英文站显示前经 translateServerMessage 译出（与 LoginPanel 同做法）
+  const locale = useLocale();
+  const srv = (msg: string) => translateServerMessage(locale, msg);
 
   const toggle = async () => {
     if (busy) return;
@@ -41,13 +47,13 @@ export function AccountVisibilityToggle({
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (!data.ok) {
         setHidden(!next);
-        toast(data.error ?? "保存失败，请重试", "error");
+        toast(data.error ? srv(data.error) : t("保存失败，请重试"), "error");
       } else {
-        toast(next ? `已关闭「${switchText}」` : `已开启「${switchText}」`, "success");
+        toast(t(next ? "已关闭「{name}」" : "已开启「{name}」", { name: switchText }), "success");
       }
     } catch {
       setHidden(!next);
-      toast("网络错误，请重试", "error");
+      toast(t("网络错误，请重试"), "error");
     } finally {
       setBusy(false);
     }

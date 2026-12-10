@@ -11,6 +11,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/components/Toast";
+import { useT } from "@/components/LocaleProvider";
 
 /** 绑定协议错误码 → 友好文案 */
 const ERR_TEXT: Record<string, string> = {
@@ -97,6 +98,7 @@ export function OpenmsBindStart({
   saoleiName: string;
 }) {
   const router = useRouter();
+  const t = useT();
   const [consent, setConsent] = useState(true);
   const [busy, setBusy] = useState(false);
   /** 等待态：授权页已在新标签页打开，本页按 5 秒间隔轮询核销。
@@ -112,7 +114,7 @@ export function OpenmsBindStart({
     /** 核销成功：气泡提示「绑定成功」，随后回账户管理页。
      * ToastHost 挂在根 layout，软导航不卸载，气泡会照常停留一拍 */
     function succeed() {
-      toast("绑定成功", "success");
+      toast(t("绑定成功"), "success");
       setWaiting(null);
       setBusy(false);
       router.push("/account");
@@ -136,7 +138,7 @@ export function OpenmsBindStart({
         return;
       }
       if (res.error === "not_found" || res.error === "profile_taken") {
-        toast(ERR_TEXT[res.error] ?? "绑定未完成，请重新发起", "error");
+        toast(ERR_TEXT[res.error] ? t(ERR_TEXT[res.error]) : t("绑定未完成，请重新发起"), "error");
         setWaiting(null);
         setBusy(false);
         return;
@@ -168,7 +170,7 @@ export function OpenmsBindStart({
       return; // 轮询中保持 busy，等待态不再渲染发起按钮
     }
     if (win) win.close();
-    toast(ERR_TEXT[res.error ?? ""] ?? "创建失败，请稍后重试", "error");
+    toast(ERR_TEXT[res.error ?? ""] ? t(ERR_TEXT[res.error ?? ""]) : t("创建失败，请稍后重试"), "error");
     setBusy(false);
   }
 
@@ -189,11 +191,11 @@ export function OpenmsBindStart({
             animation: "toast_spin 0.72s linear infinite",
           }}
         />
-        <span style={{ verticalAlign: "middle" }}>等待开源扫雷网确认授权...</span>
+        <span style={{ verticalAlign: "middle" }}>{t("等待开源扫雷网确认授权...")}</span>
         {waiting.needManual ? (
           <p style={{ marginTop: 10, fontSize: 13 }}>
             <a href={waiting.authUrl} target="_blank" rel="noreferrer">
-              打开开源扫雷网授权页
+              {t("打开开源扫雷网授权页")}
             </a>
           </p>
         ) : null}
@@ -204,15 +206,15 @@ export function OpenmsBindStart({
   return (
     <div style={{ textAlign: "center" }}>
       <p>
-        你正在申请将本账户（<b>{saoleiName}</b> #{saoleiUid}）与开源扫雷网进行绑定
+        {t("你正在申请将本账户（")}<b>{saoleiName}</b> #{saoleiUid}）{t("与开源扫雷网进行绑定")}
       </p>
       <SyncToggle
         consent={consent}
         onChange={setConsent}
-        label="开源扫雷网录像自动同步到扫雷网（包括历史录像和今后上传录像）"
+        label={t("开源扫雷网录像自动同步到扫雷网（包括历史录像和今后上传录像）")}
       />
       <button type="button" className="button active" disabled={busy} onClick={create}>
-        {busy ? "提交中…" : "发起绑定"}
+        {busy ? t("提交中…") : t("发起绑定")}
       </button>
     </div>
   );
@@ -233,6 +235,7 @@ export function OpenmsBindConfirm({
   saoleiName: string;
 }) {
   const router = useRouter();
+  const t = useT();
   const [consent, setConsent] = useState(true);
   const [busy, setBusy] = useState(false);
 
@@ -241,28 +244,28 @@ export function OpenmsBindConfirm({
     setBusy(true);
     const res = await postBind({ action: "confirm", token, consent });
     if (res.ok) {
-      toast("绑定完成", "success");
+      toast(t("绑定完成"), "success");
       router.refresh();
       return;
     }
-    toast(ERR_TEXT[res.error ?? ""] ?? "确认失败，请稍后重试", "error");
+    toast(ERR_TEXT[res.error ?? ""] ? t(ERR_TEXT[res.error ?? ""]) : t("确认失败，请稍后重试"), "error");
     setBusy(false);
   }
 
   return (
     <div style={{ textAlign: "center" }}>
       <p>
-        正在将开源扫雷网账户 <b>{username}</b>（#{profile}）绑定到扫雷网账户{" "}
+        {t("正在将开源扫雷网账户")} <b>{username}</b>（#{profile}）{t("绑定到扫雷网账户")}{" "}
         <b>{saoleiName}</b>（#{saoleiUid}）
       </p>
       <SyncToggle
         consent={consent}
         onChange={setConsent}
-        label="开源扫雷网录像自动同步到扫雷网（包括历史录像和今后上传录像）"
-        hint="绑定完成后，你可以在账户设置中随时调整此开关"
+        label={t("开源扫雷网录像自动同步到扫雷网（包括历史录像和今后上传录像）")}
+        hint={t("绑定完成后，你可以在账户设置中随时调整此开关")}
       />
       <button type="button" className="button active" disabled={busy} onClick={confirm}>
-        {busy ? "提交中…" : "确认绑定"}
+        {busy ? t("提交中…") : t("确认绑定")}
       </button>
     </div>
   );
@@ -281,6 +284,7 @@ export function OpenmsBindPrefs({
   /** 行内形态（2026-11-10）：容器 inline-flex，与「已绑定」标签同排（透传 SyncToggle） */
   inline?: boolean;
 }) {
+  const t = useT();
   const [consent, setConsent] = useState(initialConsent);
   const [busy, setBusy] = useState(false);
 
@@ -290,9 +294,9 @@ export function OpenmsBindPrefs({
     setBusy(true);
     const res = await postBind({ action: "update", consent: v });
     if (res.ok) {
-      toast("同步偏好已保存", "success");
+      toast(t("同步偏好已保存"), "success");
     } else {
-      toast(ERR_TEXT[res.error ?? ""] ?? "保存失败，请稍后重试", "error");
+      toast(ERR_TEXT[res.error ?? ""] ? t(ERR_TEXT[res.error ?? ""]) : t("保存失败，请稍后重试"), "error");
       setConsent(prev);
     }
     setBusy(false);
@@ -302,7 +306,7 @@ export function OpenmsBindPrefs({
     <SyncToggle
       consent={consent}
       onChange={save}
-      label={label ?? "开源扫雷网录像自动同步到扫雷网（包括历史录像和今后上传录像）"}
+      label={label ?? t("开源扫雷网录像自动同步到扫雷网（包括历史录像和今后上传录像）")}
       hint={hint}
       inline={inline}
     />
