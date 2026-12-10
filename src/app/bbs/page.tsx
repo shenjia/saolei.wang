@@ -20,13 +20,20 @@
 //   可点切换按发布时间逆序），「评论 / 阅读」也可点按对应列逆序；order 深链参数
 //   复活（白名单 BBS_ORDERS），客户端切换由 BbsSection 就地重拉 + replaceState 同步
 
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { BBS_BOARD_NAMES, BBS_ORDERS, getPostPage, type BbsOrder } from "@/lib/bbs";
 import { getSession } from "@/lib/auth";
+import { getI18n } from "@/lib/i18n/server";
 import { BbsSection } from "@/components/BbsFeed";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "论坛" };
+
+/** 浏览器标签页标题随语言（2026-12-10 英文站 i18n；中文站与改造前逐字一致「论坛」） */
+export async function generateMetadata(): Promise<Metadata> {
+  const { t } = await getI18n();
+  return { title: t("论坛") };
+}
 
 export default async function BbsPage({
   searchParams,
@@ -91,7 +98,6 @@ export default async function BbsPage({
           total={total}
           query={query}
           canPost={!!session}
-          emptyMsg={q ? `没有找到与“${q}”相关的主题` : undefined}
         />
       </div>
     </div>

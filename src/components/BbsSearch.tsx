@@ -115,7 +115,7 @@ export function BbsSearch({ initialQ = "" }: { initialQ?: string }) {
           type="text"
           value={q}
           maxLength={30}
-          placeholder="标题或人名"
+          placeholder={t("标题或人名")}
           title={t("输入关键字搜索主题（匹配标题或作者），回车提交")}
           onChange={(e) => setQ(e.target.value)}
           onKeyDown={onKeyDown}
@@ -134,11 +134,11 @@ export function BbsSearch({ initialQ = "" }: { initialQ?: string }) {
                 search(q);
               }}
             >
-              <em>包含「{kw}」的主题</em>
+              <em>{t("包含「{kw}」的主题", { kw })}</em>
             </button>
           </li>
           {users.length === 0 ? (
-            <li className="goto_empty">没有匹配的玩家，将按标题搜索</li>
+            <li className="goto_empty">{t("没有匹配的玩家，将按标题搜索")}</li>
           ) : (
             users.map((u, i) => (
               <li key={u.id} className={i + 1 === active ? "active" : ""}>

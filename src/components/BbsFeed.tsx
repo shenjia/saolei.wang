@@ -16,6 +16,13 @@
 //   行内按评论/阅读排序时对应数字金色高亮（时间列筛选不高亮），发布排序时时间列
 //   改显发布时间
 
+// 2026-12-10（张老师）：英文版 i18n——页头 h1/分类 tabs/精华开关气泡/发帖按钮/搜索条/
+//   表头四列/行内锁标全部过 t()（此前是硬编码中文，英文站原样显示）。
+//   板块名内部键保持中文（BBS_BOARDS 不动，URL 参数与后台共用），页头分类 tabs 与分类
+//   表头在显示处译出（同军衔/级别名的口径）；**表格内的行内分类标签恒显示中文**（见下方注释）。
+//   表头「评论/阅读」用语境键「评论（论坛表头）」→ C / V——与录像页窄表头同一缩写口径，
+//   通用键 "评论"="C" 不动。
+
 "use client";
 
 import { useT } from "./LocaleProvider";
@@ -95,6 +102,10 @@ export function BbsRow({
                       : "")
               }
             >
+              {/* 行内分类标签恒显示中文（2026-12-10 张老师定「就用中文，否则版式很乱」）：
+                  英文「Announcements」宽 110px，占主题列 31%，标题只剩 155px 被截断；
+                  中文「公告」约 40px。故此处不过 t()——中文站英文站都显示中文原文。
+                  ⚠️ 分类**表头**另论，仍过 t()（列宽放得下，不影响版式） */}
               {BBS_BOARD_NAMES[p.board]}
             </span>
           )}
@@ -118,13 +129,17 @@ export function BbsRow({
               ▲
             </span>
           )}
-          {p.isLocked && <span className="bbs_flag locked">锁</span>}
+          {p.isLocked && <span className="bbs_flag locked">{t("锁")}</span>}
         </span>
       </td>
       <td className="user">
         {p.author && (
           <>
             <AvatarCell id={p.author.id} name={p.author.chineseName} englishName={p.author.englishName} sex={p.author.sex} gender="small" link />
+            {/* 军衔徽章（2026-12-10 张老师报「作者列不应出现军衔全称」）：英文站军衔名
+                由 globals.css「body.en #page.bbs_old .bbs_list td.user .title em」固定隐藏、
+                只留盾形徽章（同 #video_hot en 口径，不走宽度自适应）；中文站照常显示军衔名。
+                hover 气泡全站统一（全称 + 条件），不动 */}
             <TitleBadge title={p.author.title} classic={p.author.old} link />
           </>
         )}
@@ -156,7 +171,6 @@ export function BbsSection({
   total: initialTotal,
   query,
   canPost,
-  emptyMsg = "还没有主题，来发第一帖吧。",
 }: {
   initial: BbsPostItem[];
   initialHasMore: boolean;
@@ -166,8 +180,6 @@ export function BbsSection({
   query: Record<string, string>;
   /** 已登录（发布按钮显隐） */
   canPost: boolean;
-  /** 空态文案（搜索态传「没有找到相关主题」） */
-  emptyMsg?: string;
 }) {
   const t = useT();
   const [items, setItems] = useState(initial);
@@ -416,18 +428,18 @@ export function BbsSection({
           精华开关贴 tabs 右侧、发布主题/搜索框动作组贴行尾——DOM 与原服务端
           渲染版完全一致（.box > .page_head > h1 + .bbs_head_nav） */}
       <div className="page_head">
-        <h1 className="page_title">论坛</h1>
+        <h1 className="page_title">{t("论坛")}</h1>
         <div className="bbs_head_nav">
           {q ? (
             /* 搜索态：tabs 收起，显示结果条 + 清除返回（筛选与搜索互斥，q 优先，
                精华开关一并隐藏） */
             <div className="bbs_search_bar">
               <span className="bbs_search_kw">
-                搜索 <em>“{q}”</em> 的结果
+                {t("搜索")} <em>“{q}”</em> {t("的结果")}
               </span>
-              <TotalCount total={total} unit="帖" />
+              <TotalCount total={total} unit={t("帖")} />
               <Link className="button small" href="/bbs">
-                清除搜索
+                {t("清除搜索")}
               </Link>
             </div>
           ) : (
@@ -440,8 +452,8 @@ export function BbsSection({
                 name="board"
                 current={board === undefined ? "all" : board}
                 options={[
-                  ["all", "全部"],
-                  ...BBS_BOARDS.map((b) => [String(b.id), b.name] as [string, string]),
+                  ["all", t("全部")],
+                  ...BBS_BOARDS.map((b) => [String(b.id), t(b.name)] as [string, string]),
                 ]}
               />
               {/* 精华开关（2026-10-22 张老师需求）：NfToggle 同款钮 label=★（与行内
@@ -475,7 +487,7 @@ export function BbsSection({
                   <path d="M12 20h9" />
                   <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
                 </svg>
-                写文章
+                {t("写文章")}
               </Link>
             )}
             <BbsSearch initialQ={q} />
@@ -485,8 +497,11 @@ export function BbsSection({
       <table ref={tableRef} cellPadding={0} cellSpacing={0} className="table full bbs_list">
         <thead>
           <tr>
-            <th className="topic">分类 / 主题</th>
-            <th className="author">作者</th>
+            {/* 分类表头过 t()（2026-12-10 张老师二轮定「列头还是翻译一下较好」）：表头在
+                414px 的主题列里单行放得下（「Category / Topic」自然宽 100.9px），翻译不影响
+                版式。⚠️ 行内分类标签仍恒显示中文（见 BbsRow 注释）——那才是挤压标题的元凶 */}
+            <th className="topic">{t("分类 / 主题")}</th>
+            <th className="author">{t("作者")}</th>
             <th className="num">
               {/* 2026-10-26 列头排序：评论/阅读可点，按对应列逆序；激活项金色（行内
                   对应数字同步金色），未激活项列头灰。张老师三轮定稿：<a> 排版 */}
@@ -498,7 +513,7 @@ export function BbsSection({
                   switchOrder("replies");
                 }}
               >
-                评论
+                {t("评论（论坛表头）")}
               </a>
               <span className="sort_sep"> / </span>
               <a
@@ -509,7 +524,7 @@ export function BbsSection({
                   switchOrder("clicks");
                 }}
               >
-                阅读
+                {t("阅读（论坛表头）")}
               </a>
             </th>
             {/* 2026-10-26：「最后更新」改「更新 / 发布」——默认按更新时间（更新高亮），
@@ -523,7 +538,7 @@ export function BbsSection({
                   switchOrder("reply");
                 }}
               >
-                更新
+                {t("更新（论坛表头）")}
               </a>
               <span className="sort_sep"> / </span>
               <a
@@ -534,7 +549,7 @@ export function BbsSection({
                   switchOrder("post");
                 }}
               >
-                发布
+                {t("发布（论坛表头）")}
               </a>
             </th>
           </tr>
@@ -545,7 +560,13 @@ export function BbsSection({
           ))}
           {items.length === 0 && (
             <tr>
-              <td colSpan={4}>{nice && !q ? t("还没有精华主题") : t(emptyMsg)}</td>
+              {/* 空态文案由 q 就地分支（2026-12-10 英文站 i18n）：搜索态的「没有找到与“xx”
+                  相关的主题」含动态关键字，必须由客户端 t(模板, { q }) 渲染——此前服务端
+                  拼好整句经 emptyMsg 传入，客户端按整句查词典查不到（占位符不做反向
+                  识别），英文站空态回落中文。q 本就在 query 里，不必再由服务端传文案 */}
+              <td colSpan={4}>
+                {nice && !q ? t("还没有精华主题") : q ? t("没有找到与“{q}”相关的主题", { q }) : t("还没有主题，来发第一帖吧。")}
+              </td>
             </tr>
           )}
           {/* 2026-10-15 张老师要求：单页也显示翻页行（PageSlider single 态全灰不可点）。
