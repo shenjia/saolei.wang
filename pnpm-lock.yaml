@@ -1,3 +1,6 @@
+# pnpm-lock.yaml —— 依赖解析结果由 pnpm 维护，改 package.json 后跑 pnpm install 会整体重写本文件
+# （文件头注释届时会被抹掉，属正常现象，无需保留）。本文件必须与 package.json 同批提交：
+# CI 以 pnpm install --frozen-lockfile 校验，两者不同步会直接失败。
 lockfileVersion: '9.0'
 
 settings:
