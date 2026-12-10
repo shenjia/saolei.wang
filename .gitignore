@@ -16,11 +16,10 @@
 # next.js
 /.next/
 /out/
-# 蓝绿部署双槽构建产物（next.config.ts distDir 走 NEXT_DIST_DIR，各 6G 级）
-/.next-blue/
-/.next-green/
-# 蓝绿两槽共享的 unstable_cache 文件缓存（槽内 cache/ 软链到此处；见 server-release.sh）
-/.next-shared-cache/
+# 蓝绿双槽构建产物（next.config.ts distDir 走 NEXT_DIST_DIR，各 6G 级）及两槽共享的
+# unstable_cache 文件缓存（槽内 cache/ 软链到此处；见 server-release.sh）。
+# 用通配覆盖一切 .next-<名字> 目录：本地手工改名腾出的旧槽（如 .next-stale-20261110）也在此列
+/.next-*/
 
 # python 缓存（scripts/sync 等）
 __pycache__/
@@ -64,3 +63,11 @@ next-env.d.ts
 
 # DOMS 求解器本地二进制（生产走 DOMS_BIN=/home/deploy/bin/doms，仓库 bin/ 会被 deploy rsync --delete 清掉）
 /bin/
+
+# 数据脚本的一次性导出（封禁快照 fix-record-ban-snapshots-*.tsv、审计导出等）：含用户 ID / 签名，
+# 仅作本地回滚与核查用，不入仓；脚本可用 SNAPSHOT_BACKUP 改写到仓库外
+*.tsv
+
+# 安装包：体积大（Metasweeper arm64 约 265MB），发布靠服务器上已有的文件
+# （deploy.yml rsync --filter protect），不进 git
+*.dmg
