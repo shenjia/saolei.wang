@@ -75,6 +75,7 @@ function FollowRow({
   followingIds: number[];
   onRemoved: () => void;
 }) {
+  const t = useT();
   const own = row.id === viewerId;
   const avatarUrl = row.avatar === "1" ? `/images/player/${row.id}.jpg` : row.avatar;
   const real = avatarUrl.startsWith("/uploads/avatar/") || avatarUrl.startsWith("http");

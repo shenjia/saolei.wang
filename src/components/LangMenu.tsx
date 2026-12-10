@@ -68,6 +68,13 @@ function useLangHrefs(origins: LangOrigins): Record<Locale, string> {
     .filter((kv) => kv !== "" && kv.split("=")[0] !== "lang")
     .join("&");
   const tail = `${pathname || "/"}${cleanSearch ? `?${cleanSearch}` : ""}`;
+  // 同域 ?lang=en 模式（2026-12-10 张老师定：en 域名备案未过）：origins.en 以 ?lang=en
+  // 结尾＝同域切换——tail 里已有的查询参数用 & 接到 ?lang=en 之后，保持单份 ?lang=en。
+  if (origins.en.endsWith("?lang=en")) {
+    const base = origins.en.slice(0, -"?lang=en".length);
+    const extra = cleanSearch ? `&${cleanSearch}` : "";
+    return { zh: `${origins.zh}${tail}`, en: `${base}${pathname || "/"}?lang=en${extra}` };
+  }
   return { zh: `${origins.zh}${tail}`, en: `${origins.en}${tail}` };
 }
 

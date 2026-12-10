@@ -56,6 +56,13 @@ export const DEV_ORIGINS = {
  *  按请求决定用哪个的入口见 lib/auth.ts（sessionCookieDomainFor）。 */
 export const SESSION_COOKIE_PARENT_DOMAIN = `.${HOSTS.zh}`;
 
+/** 英文域名可用开关（2026-12-10 张老师定：minesweepers.cn 备案未过，地球菜单 en 暂用
+ *  同域 ?lang=en 跳转、logo 恒 saolei.wang；域名启用后置 1 —— 菜单恢复跨域切换、
+ *  proxy 把 ?lang=en 301 到 minesweepers.cn）。env 唯一读取点纪律同 siteUrlFromEnv。 */
+export function enDomainActiveFromEnv(): boolean {
+  return (process.env.EN_DOMAIN_ACTIVE || "").trim() === "1";
+}
+
 /** 读环境变量 SITE_URL（去末尾斜杠）；未配置返回 null。这是 env 的**唯一读取点**。 */
 export function siteUrlFromEnv(): string | null {
   const v = (process.env.SITE_URL || "").trim().replace(/\/+$/, "");

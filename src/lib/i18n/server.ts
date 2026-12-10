@@ -6,6 +6,7 @@ import { headers } from "next/headers";
 import {
   DEV_LANG_HEADER,
   isLocale,
+  LOCALE_HOST,
   localeOfHost,
   makeT,
   siteOriginsFor,
@@ -13,6 +14,7 @@ import {
   type Locale,
   type TFunction,
 } from "./core";
+import { enDomainActiveFromEnv, hostBelongsTo, normalizeHost } from "../site-config";
 
 /** 读取并归一本次请求的 Host / 协议（nginx 反代下 req.url 是内部地址，只能信这两个头） */
 async function readRequestHost(): Promise<{ host: string; proto: string }> {
@@ -29,9 +31,12 @@ async function readRequestHost(): Promise<{ host: string; proto: string }> {
  */
 export async function getLocale(): Promise<Locale> {
   const h = await headers();
-  if (process.env.NODE_ENV === "development") {
-    const dev = h.get(DEV_LANG_HEADER);
-    if (isLocale(dev)) return dev;
+  // ?lang= 调试语言：dev 恒生效；生产在 en 域名可用前（EN_DOMAIN_ACTIVE≠1）也生效——
+  // 备案未过期间地球菜单 en 走同域 ?lang=en（2026-12-10 张老师定）。
+  // proxy 把 ?lang= 写进这个请求头；域名启用后 proxy 改为 301 跳 minesweepers.cn。
+  const lang = h.get(DEV_LANG_HEADER);
+  if (isLocale(lang) && (process.env.NODE_ENV === "development" || !enDomainActiveFromEnv())) {
+    return lang;
   }
   return localeOfHost(h.get("host"));
 }
@@ -50,13 +55,15 @@ export async function getSiteOrigin(): Promise<string> {
  *  · origins.zh / origins.en：语言菜单「切到某语言后去哪」——按当前 Host 推导，
  *    dev.minesweepers.cn ↔ dev.saolei.wang、www.* ↔ www.*、裸域 ↔ 裸域。 */
 export async function getI18n(): Promise<{ locale: Locale; t: TFunction; origins: Record<Locale, string> }> {
+  const locale = await getLocale();
   const { host, proto } = await readRequestHost();
-  let locale: Locale;
-  if (process.env.NODE_ENV === "development") {
-    const dev = (await headers()).get(DEV_LANG_HEADER);
-    locale = isLocale(dev) ? dev : localeOfHost(host);
-  } else {
-    locale = localeOfHost(host);
+  const origins = siteOriginsFor(host, proto);
+  // en 域名不可达期间（EN_DOMAIN_ACTIVE≠1）：地球菜单 en＝同域 ?lang=en（保留路径参数由
+  // 客户端 useLangHrefs 拼接时剔除 lang 后重组——这里只给 base + 初始 ?lang=en；
+  // zh＝同域裸 base。域名启用后此分支消失，恢复跨域整页跳转（minesweepers.cn）。
+  if (!enDomainActiveFromEnv()) {
+    origins.en = `${proto}://${host || LOCALE_HOST.zh}?lang=en`;
+    origins.zh = `${proto}://${host || LOCALE_HOST.zh}`;
   }
-  return { locale, t: makeT(locale), origins: siteOriginsFor(host, proto) };
+  return { locale, t: makeT(locale), origins };
 }

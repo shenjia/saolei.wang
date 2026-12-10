@@ -18,6 +18,7 @@ import type { BbsReplyItem } from "@/lib/bbs";
 import { TIME_NEVER } from "@/lib/format";
 import { RelTime } from "./RelTime";
 import { BbsAuthorName, TitleBadge } from "./Cells";
+import { useT } from "./LocaleProvider";
 import { LoginLink } from "./LoginLink";
 import { PageSlider, nextBatchSize, PageCache } from "./PageSlider";
 import { captureViewportAnchor, restoreViewportAnchor } from "./useNoJump";
