@@ -21157,6 +21157,14 @@ html.op-fakefs .owb {
   width: 100%; /* 容器是 flex 列 + align-items:center，名单要撑满整行 */
   box-sizing: border-box;
 }
+/* 英文站每行 4 个（2026-12-11 张老师定「英文版放宽到一行4张」——恢复 ffc5238f，
+   12-10 曾按「先用一行5列的宽度看看行不行」在 49c42e8e 回退，实测英文名显示不全）：
+   英文名比中文长，5 个一列太挤；中文站保持 5 不变。窄屏断点（下方 media query）
+   按宽度照常递减。⚠️ 依赖 html[lang=en] 属性——/online 曾因 proxy 不响应 ?lang=
+   恒渲染 zh-CN 导致选择器永不匹配（2026-12-11 已修，e3af8800） */
+html[lang="en"] .owb_list {
+  --owb-per-row: 4;
+}
 .owb_item {
   display: flex;
   flex-direction: column;
