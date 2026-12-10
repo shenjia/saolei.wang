@@ -1319,6 +1319,56 @@ body #video_view .video_cell .playable {
 .page_slider .ps_rail:hover .ps_bubble {
   opacity: 1;
 }
+/* 点击滑杆（死区内不拖）弹出的跳页输入气泡（2026-12-10 张老师需求）：
+   复用 ps_bubble 皮肤加长版，内嵌页码输入框 + 跳转按钮；出现期间页码气泡不渲染（JSX 条件卸载） */
+.page_slider .ps_jump {
+  /* 覆盖 ps_bubble 基础：可点、出现即完整显示（基础 opacity:0 / pointer-events:none） */
+  pointer-events: auto;
+  opacity: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 10px;
+  cursor: default;
+}
+.page_slider .ps_jump_input {
+  width: 64px;
+  box-sizing: border-box;
+  background: #272620;
+  border: 1px solid #656355;
+  border-radius: 3px;
+  color: #f8f8f2;
+  font-size: 14px;
+  line-height: 18px;
+  font-family: Consolas, "微软雅黑", monospace;
+  text-align: right;
+  padding: 1px 6px;
+  outline: none;
+}
+.page_slider .ps_jump_input:focus {
+  border-color: #fdc61a;
+}
+/* 跳转按钮（裸 button 铁律：hover/active 显式锁 background+color） */
+.page_slider .ps_jump_btn {
+  flex: 0 0 auto;
+  background: #8f7430;
+  color: #f8f8f2;
+  border: 0;
+  border-radius: 3px;
+  font-size: 12px;
+  line-height: 20px;
+  padding: 1px 10px;
+  cursor: pointer;
+}
+.page_slider .ps_jump_btn:hover {
+  background: #a5853a;
+  color: #f8f8f2;
+}
+.page_slider .ps_jump_btn:active {
+  background: #a5853a;
+  color: #f8f8f2;
+  transform: translateY(1px);
+}
 /* 键盘可达性：焦点环走站内暗色描边 */
 .page_slider:focus-visible {
   outline: 1px solid #75715e;
