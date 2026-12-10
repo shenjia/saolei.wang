@@ -131,6 +131,7 @@ export function MessageRow({
               variant="text"
               to={m.from.id}
               name={m.from.chineseName || `ID ${m.from.id}`}
+              englishName={m.from.englishName}
               authorId={authorId}
               onSent={() => onReplied(m.id)}
             />

@@ -12,7 +12,8 @@
 import { useEffect, useState } from "react";
 import { toast } from "./Toast";
 import { useDraft } from "./useDraft";
-import { useT } from "./LocaleProvider";
+import { useLocale, useT } from "./LocaleProvider";
+import { playerDisplayName } from "@/lib/i18n/core";
 
 /** 与 lib/message.ts 的 MESSAGE_CONTENT_LIMIT 保持一致
  *  （lib/message 依赖 prisma，不能进客户端 bundle，故此处独立声明） */
@@ -43,6 +44,7 @@ export function BubbleIcon() {
 export function SendMessageButton({
   to,
   name,
+  englishName,
   authorId,
   sex,
   variant = "bubble",
@@ -50,6 +52,8 @@ export function SendMessageButton({
 }: {
   to: number;
   name: string;
+  /** 英文名（2026-12-10 张老师要求：英文站浮窗标题显示英文名） */
+  englishName?: string;
   /** 0=未登录（按钮灰置，hover「登录后可发消息」）；等于 to=看自己（「不能给自己发消息」） */
   authorId: number;
   /** 收件人性别（真值=男，假值=女；缺省回退「TA」）——2026-11-10 张老师要求气泡文案性别化 */
@@ -60,6 +64,9 @@ export function SendMessageButton({
   onSent?: () => void;
 }) {
   const t = useT();
+  const locale = useLocale();
+  // 浮窗标题/tooltip 里的玩家名（英文站英文名优先，为空回落中文名——与 AvatarCell 同口径）
+  const shownName = playerDisplayName(locale, { chineseName: name, englishName });
   // 2026-10-25 十二轮张老师定：按钮全场景常驻——未登录/看自己时灰置不可点，
   // hover 提示原因（msg_btn--disabled + data-tip 复用全站气泡模式）
   // 2026-11-10 张老师要求：可用态 hover 同样弹即时气泡——两态统一走 data-tip
@@ -115,7 +122,7 @@ export function SendMessageButton({
         <button
           type="button"
           className="msg_reply_link"
-          title={`回复 ${name}`}
+          title={`回复 ${shownName}`}
           onClick={() => setOpen(true)}
         >
           {t("回复")}</button>
@@ -142,7 +149,7 @@ export function SendMessageButton({
         >
           <div className="msg_dialog" role="dialog" aria-modal="true" aria-label={t("发消息")}>
             <h1>
-              {t("发消息给")}<em>{name}</em>
+              {t("发消息给")}<em>{shownName}</em>
             </h1>
             <div className="msg_rule" />
             <textarea
@@ -150,7 +157,7 @@ export function SendMessageButton({
               autoFocus
               rows={3}
               maxLength={CONTENT_LIMIT}
-              placeholder={`说点什么…（${CONTENT_LIMIT} 字以内）`}
+              placeholder={t(`说点什么…（${CONTENT_LIMIT} 字以内）`)}
               value={draft.value}
               onChange={(e) => draft.set(e.target.value)}
             />

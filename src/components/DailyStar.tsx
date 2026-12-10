@@ -145,13 +145,13 @@ export async function DailyStar() {
             {/* zh 版：对话气泡按钮在名字行（人名+性别之后，原版位置）；en 版隐藏（CSS 双轨，
                 en 的气泡在下面 star_title 军衔右侧——2026-12-09 21:44 张老师定） */}
             <span className="ucd_msg star_msg_name">
-              <SendMessageButton to={card.id} name={card.chineseName} authorId={session?.uid ?? 0} sex={card.sex} />
+              <SendMessageButton to={card.id} name={card.chineseName} englishName={card.englishName} authorId={session?.uid ?? 0} sex={card.sex} />
             </span>
           </StarNameRow>
           {/* 军衔行：zh 版独占一行（无气泡）；en 版军衔在前、气泡居右（flex order 双轨） */}
           <p className="star_title">
             <span className="star_msg_title">
-              <SendMessageButton to={card.id} name={card.chineseName} authorId={session?.uid ?? 0} sex={card.sex} />
+              <SendMessageButton to={card.id} name={card.chineseName} englishName={card.englishName} authorId={session?.uid ?? 0} sex={card.sex} />
             </span>
             <TitleBadge title={card.militaryTitle} classic={card.classicTitle} link />
           </p>

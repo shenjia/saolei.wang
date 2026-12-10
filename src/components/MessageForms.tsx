@@ -6,10 +6,13 @@ import { useRouter } from "next/navigation";
 import { toast } from "./Toast";
 import { confirmDialog } from "./Confirm";
 import { useDraft } from "./useDraft";
-import { useT } from "./LocaleProvider";
+import { useLocale, useT } from "./LocaleProvider";
+import { playerDisplayName } from "@/lib/i18n/core";
 
-export function SendMessageForm({ to, toName, authorId }: { to?: number; toName?: string; authorId: number }) {
+export function SendMessageForm({ to, toName, toEnName, authorId }: { to?: number; toName?: string; toEnName?: string; authorId: number }) {
                                                                                                                const t = useT();
+  const locale = useLocale();
+  // 收件人显示名（英文站英文名优先——2026-12-10 与发信浮窗同口径）
   // 草稿秒级备份：受控直绑 draft.value；按作者 uid + 收件人 id 隔离，与用户主页气泡浮窗共用同一份草稿
   const draft = useDraft(to ? `pm:${authorId}:${to}` : null);
   const [error, setError] = useState("");
@@ -41,7 +44,7 @@ export function SendMessageForm({ to, toName, authorId }: { to?: number; toName?
   return (
     <div className="send_form">
       <p>
-        {t("发给：")}<em>{toName ?? `ID ${to}`}</em>
+        {t("发给：")}<em>{playerDisplayName(locale, { chineseName: toName ?? `ID ${to}`, englishName: toEnName })}</em>
       </p>
       <textarea
         rows={3}

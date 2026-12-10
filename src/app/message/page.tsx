@@ -40,7 +40,9 @@ export default async function MessagePage({
 
   const sp = await searchParams;
   const to = parseInt(sp.to ?? "", 10) || undefined;
-  const toName = to ? (await messageAuthorsWithTitles([to])).get(to)?.chineseName : undefined;
+  const toBrief = to ? (await messageAuthorsWithTitles([to])).get(to) : undefined;
+  const toName = toBrief?.chineseName;
+  const toEnName = toBrief?.englishName;
   // 每日一星感言（八轮 2026-10-25）：当选系统私信带 ?speech=1——自动弹感言浮窗。
   // 预写制（2026-11-11）：已写过感言的不再挂载自动弹窗（正本一人一份、写后不可改）
   const speech = sp.speech === "1";
@@ -98,7 +100,7 @@ export default async function MessagePage({
       {to && (
         <div className="box">
           <h2>{t("发消息")}</h2>
-          <SendMessageForm to={to} toName={toName} authorId={session.uid} />
+          <SendMessageForm to={to} toName={toName} toEnName={toEnName} authorId={session.uid} />
         </div>
       )}
     </div>

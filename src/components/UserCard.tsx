@@ -88,7 +88,7 @@ export async function UserCard({
             {/* en 版：对话气泡按钮移到名字行右端（居右对齐，2026-12-09 张老师定）；
                 zh 版保持 .ranks 内绝对定位原视觉（CSS 双轨） */}
             <span className="ucd_msg ucd_msg_name">
-              <SendMessageButton to={card.id} name={card.chineseName} authorId={viewerId} sex={card.sex} />
+              <SendMessageButton to={card.id} name={card.chineseName} englishName={card.englishName} authorId={viewerId} sex={card.sex} />
             </span>
           </p>
           {/* en 版第二行：军衔徽章+名称 + 气泡居右（zh 隐藏，CSS 双轨）；zh 名字行
@@ -96,7 +96,7 @@ export async function UserCard({
           <p className="ucd_badge_row">
             <TitleBadge title={card.militaryTitle} classic={card.classicTitle} link fullName shrink />
             <span className="ucd_msg ucd_msg_name">
-              <SendMessageButton to={card.id} name={card.chineseName} authorId={viewerId} sex={card.sex} />
+              <SendMessageButton to={card.id} name={card.chineseName} englishName={card.englishName} authorId={viewerId} sex={card.sex} />
             </span>
           </p>
           {/* 地区 / 全国排名：与用户主页 #user_view .info .rank_label .ranks 完全同构
@@ -140,7 +140,7 @@ export async function UserCard({
                 登录且非本人时渲染——不参与文字流、不挤占排名文字 */}
             {/* 十二轮（2026-10-25）：按钮常驻——未登录/看自己灰置 + hover 提示 */}
             <span className="ucd_msg ucd_msg_ranks">
-              <SendMessageButton to={card.id} name={card.chineseName} authorId={viewerId} sex={card.sex} />
+              <SendMessageButton to={card.id} name={card.chineseName} englishName={card.englishName} authorId={viewerId} sex={card.sex} />
             </span>
           </div>
         </div>
