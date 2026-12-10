@@ -115,6 +115,12 @@ export function siteOriginsFor(host: string | null | undefined, protocol = "http
  *  RSC 渲染期读不到 URL 查询串，dev 下的调试语言由 proxy.ts 写进这个请求头带进来。 */
 export const DEV_LANG_HEADER = "x-saolei-dev-lang";
 
+/** 后台页面标记头（2026-12-10 张老师定「后台应是纯中文，不管 cookie 里存什么语言」）：
+ *  proxy 对 /admin 路径（页面文档与页面 RSC）设为 "1"，getLocale 见头即恒 zh——
+ *  不看语言 cookie、不看 ?lang=、也不看域名（minesweepers.cn/admin 同样中文）。
+ *  仅页面请求带它；/api/admin/** 不带（前台 VideoReplay / ReviewEntry 也在调，语言照常）。 */
+export const ADMIN_PAGE_HEADER = "x-saolei-admin-page";
+
 export function isLocale(v: unknown): v is Locale {
   return v === "zh" || v === "en";
 }

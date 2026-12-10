@@ -4,6 +4,8 @@
 
 import { headers } from "next/headers";
 import {
+  ADMIN_PAGE_HEADER,
+  DEFAULT_LOCALE,
   DEV_LANG_HEADER,
   isLocale,
   LOCALE_HOST,
@@ -31,6 +33,10 @@ async function readRequestHost(): Promise<{ host: string; proto: string }> {
  */
 export async function getLocale(): Promise<Locale> {
   const h = await headers();
+  // 后台页面恒中文（2026-12-10 张老师定「不管 cookie 里存什么语言」）：proxy 对 /admin
+  // 页面文档与页面 RSC 打 ADMIN_PAGE_HEADER，见头即 zh——先于语言头与域名判定，
+  // 保证 minesweepers.cn/admin 同样中文。仅页面请求带此头，/api/admin/** 不受影响。
+  if (h.get(ADMIN_PAGE_HEADER) === "1") return DEFAULT_LOCALE;
   // ?lang= 调试语言：dev 恒生效；生产在 en 域名可用前（EN_DOMAIN_ACTIVE≠1）也生效——
   // 备案未过期间地球菜单 en 走同域 ?lang=en（2026-12-10 张老师定）。
   // proxy 把 ?lang= 写进这个请求头；域名启用后 proxy 改为 301 跳 minesweepers.cn。

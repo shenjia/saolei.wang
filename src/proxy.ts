@@ -16,7 +16,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { canUseRsc } from "@/lib/bot-challenge";
 import { apiKeyAllowsDownload } from "@/lib/partner";
-import { DEV_LANG_HEADER, isLocale } from "@/lib/i18n/core";
+import { ADMIN_PAGE_HEADER, DEV_LANG_HEADER, isLocale } from "@/lib/i18n/core";
 import { enDomainActiveFromEnv } from "@/lib/site-config";
 
 export const config = {
@@ -185,6 +185,18 @@ const LANG_COOKIE = "saolei_lang";
  *    （语言由域名决定，跨域 cookie 不互通也不需要）
  *  dev 恒走 ①②（调试语言优先） */
 function withDevLang(req: NextRequest, res: NextResponse): NextResponse {
+  // 后台恒中文（2026-12-10 张老师定：后台应是纯中文，不管 cookie 里存什么语言）：
+  // /admin 路径不传播语言——不读语言 cookie、不带 ?lang= 下传，只打后台标记头，
+  // 下游 getLocale() 见标记即恒 zh（与语言来源无关：cookie / ?lang= / 域名都不看）。
+  // 整段匹配 /admin 或 /admin/…：/administrator 这类仅前缀相同的路径不算后台。
+  // 页面文档与页面 RSC（软导航进后台）都经本函数，两条路径一并覆盖。
+  const pathname = req.nextUrl.pathname;
+  if (pathname === "/admin" || pathname.startsWith("/admin/")) {
+    const headers = new Headers(req.headers);
+    headers.delete(DEV_LANG_HEADER); // 上游若带了语言头也剥掉，只认后台标记
+    headers.set(ADMIN_PAGE_HEADER, "1");
+    return NextResponse.next({ request: { headers } });
+  }
   const lang = req.nextUrl.searchParams.get("lang");
   const dev = process.env.NODE_ENV === "development";
   const domainActive = !dev && enDomainActiveFromEnv();
