@@ -1723,6 +1723,18 @@ body #page.bbs_old .page_head {
 .bbs_list .board_tag.qa {
   color: #fd971f;
 }
+/* 分类标签统一宽度（2026-12-10 张老师：英文短译名 Ann/Tech/O/T 启用后「标签宽度需要统一」）
+   实测自然宽：zh 四板块同为 40.0px（2 汉字）；en Ann 39.3 / Tech 43.1 / O/T 36.0 / Q&A 42.7
+   → 定 46px（容纳最宽 Tech 43.1 + 字体回退余量），border-box 含原 padding 1px 7px + border 1px，
+   文字居中。两处作用域：论坛列表行内标签（#page.bbs_old 独有——.table.bbs_list 被消息页
+   复用，首版 .bbs_list 作用域曾把消息页「私信/系统」标签也改宽，已收窄）+ 首页论坛新帖标签
+   （#bbs_latest）；详情页 h1 的大标签不在此口径。 */
+#page.bbs_old .bbs_list .board_tag,
+#bbs_latest .board_tag {
+  width: 46px;
+  box-sizing: border-box;
+  text-align: center;
+}
 /* 七轮：主题行 flex 容器——标签/链接/星标同行；bbs_title 收缩出省略号 */
 #page.bbs_old .bbs_list .topic_line {
   display: flex;

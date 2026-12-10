@@ -8,6 +8,7 @@
 
 import Link from "next/link";
 import { isBbsRead, isBbsKeep, markBbsRead, useBbsReadMap } from "./BbsRead";
+import { useT } from "./LocaleProvider";
 
 export function BbsLatestRow({
   id,
@@ -26,6 +27,9 @@ export function BbsLatestRow({
   lastReplyTime: number;
 }) {
   const readMap = useBbsReadMap();
+  // 分类标签英文站显示短译名（2026-12-10 张老师：公告→Ann、技术→Tech、杂谈→O/T），
+  // 中文站显示中文原文——boardName 服务端传中文键，显示处 t() 译出（同 BbsFeed 行内标签口径）
+  const t = useT();
   const isRead = isBbsRead(readMap, id, lastReplyTime);
   return (
     <tr className={isRead ? "read" : undefined}>
@@ -37,7 +41,7 @@ export function BbsLatestRow({
               (board === 0 ? " notice" : board === 1 ? " tech" : board === 3 ? " qa" : "")
             }
           >
-            {boardName}
+            {t(boardName)}
           </span>
           {/* 2026-10-23（张老师）：取消论坛高亮——首页新帖标题不再加 .high 白显 */}
           {/* 2026-10-24（张老师）：置顶/精华尾部标记（▲/.精）不再渲染，空间全留给标题 */}
