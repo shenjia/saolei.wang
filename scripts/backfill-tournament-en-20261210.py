@@ -8,7 +8,7 @@
 
 口径（张老师 12-10 定）：
   金羊杯全称  The Nth Gold Sheep Cup      缩写  Nth GSC
-  牛神杯全称  The 1st Niushen Cup         缩写  1th NSC   （张老师原话「1th」，按原文落）
+  牛神杯全称  The 1st Niushen Cup         缩写  1st NSC   （张老师 12-10 08:25 确认原话「1th」为笔误，改 1st）
   惜步杯全称  The 1st Crossings Cup       缩写  1st CC
 分配方案/规则：人工翻译；公式记号（ppp37 / T37 / b37 / t37 / rank）**原样保留**，
 只译自然语言部分——不替记号下定义，避免理解偏差被译死。
@@ -36,8 +36,8 @@ NIUSHEN = {
     "id": 1,
     "zh_name": "第一届“牛神杯”娱乐赛",
     "name_en": "The 1st Niushen Cup",
-    # 张老师原话「缩写为1th NSC」——按原话落（英语惯用 1st，回头他可自行改）
-    "short_en": "1th NSC",
+    # 缩写 1st NSC（张老师原话「1th」是笔误，2026-12-10 08:25 确认改 1st——与同批「1st CC」一致）
+    "short_en": "1st NSC",
     "rules_en": (
         "Every move must be a curved arc, clicking at as steady a pace as possible; "
         "the more absurd the idea, the better"

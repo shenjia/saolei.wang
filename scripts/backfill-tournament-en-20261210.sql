@@ -31,7 +31,7 @@ P2 = (11 − R) × 0.5' WHERE `id`=20 AND `name`='第18届“金羊杯”公开�
 UPDATE `tournament` SET `name_en`='The 19th Gold Sheep Cup', `short_name_en`='19th GSC', `rules_en`='The fastest 20 Beginner games (10s floor), 12 Intermediate games (60s floor) and 5 Expert games (240s floor)', `prize_plan_en`='P1 = ppp37 ^ 0.7
 P2 = (26 − Rank) × 0.2
 P = P1 + P2' WHERE `id`=21 AND `name`='第19届“金羊杯”公开赛' AND `name_en`='' AND `short_name_en`='' AND `rules_en`='' AND `prize_plan_en`='';
-UPDATE `tournament` SET `name_en`='The 1st Niushen Cup', `short_name_en`='1th NSC', `rules_en`='Every move must be a curved arc, clicking at as steady a pace as possible; the more absurd the idea, the better', `prize_plan_en`='Fastest: ¥100
+UPDATE `tournament` SET `name_en`='The 1st Niushen Cup', `short_name_en`='1st NSC', `rules_en`='Every move must be a curved arc, clicking at as steady a pace as possible; the more absurd the idea, the better', `prize_plan_en`='Fastest: ¥100
 Best imitation: ¥100' WHERE `id`=1 AND `name`='第一届“牛神杯”娱乐赛' AND `name_en`='' AND `short_name_en`='' AND `rules_en`='' AND `prize_plan_en`='';
 UPDATE `tournament` SET `name_en`='The 1st Crossings Cup', `short_name_en`='1st CC', `rules_en`='5 Beginner, 3 Intermediate and 1 Expert game; the fewest crossings (number of cells the mouse passes over) are taken and summed. Missing games are filled in at 100 for Beginner, 400 for Intermediate and 1000 for Expert.', `prize_plan_en`='[Part 1: ¥400] 1st place: 40%
 2nd place: 20%
