@@ -15,6 +15,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useLocale } from "./LocaleProvider";
+import { translate } from "@/lib/i18n/core";
 
 export type ToastType = "success" | "error" | "info" | "loading";
 
@@ -65,7 +67,7 @@ export function toast(message: string, type: ToastType = "info", hold?: number) 
  * 用法：发起跳转前 toastLoading()，之后不必管——URL 一变即渐隐；
  *   若本次流程并不跳转（如排行榜内已加载行直接滚动定位），调用 toastLoadingDone() 主动关闭。
  */
-export function toastLoading(message = "搜索中") {
+export function toastLoading(message = "搜索中…") {
   emitLoading?.(message);
 }
 
@@ -97,6 +99,10 @@ function CheckIcon() {
 export function ToastHost() {
   const [item, setItem] = useState<Item | null>(null);
   const [leaving, setLeaving] = useState(false);
+  // loading 气泡文案过翻译层（2026-12-10：英文站「搜索中」要显示 Searching…）。
+  // 用纯查表的 translate 而非 makeT 的 t()：zh 的 t() 会剥结尾（语境）后缀，
+  // 会误伤 LiveWatch 传进来的「…（已完成 p%）」这类自带括号的提示
+  const locale = useLocale();
   const seq = useRef(0);
   /** 当前 loading 气泡的关闭器（toastLoadingDone 用；非 loading 态为 null） */
   const closeLoading = useRef<(() => void) | null>(null);
@@ -136,7 +142,7 @@ export function ToastHost() {
     });
   };
   emit = push; // 注册命令式入口
-  emitLoading = pushLoading;
+  emitLoading = (message: string) => pushLoading(translate(locale, message));
   emitLoadingDone = () => {
     if (!loadingCommitted.current) {
       // 气泡尚未上屏（同一同步事件里先 toastLoading 后 toastLoadingDone）：同步取消，

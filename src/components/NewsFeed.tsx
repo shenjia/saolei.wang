@@ -337,7 +337,7 @@ export function NewsFeed({
           ))}
           {items.length === 0 && (
             <tr>
-              <td className="text">{switching ? "加载中…" : "还没有记录。"}</td>
+              <td className="text">{switching ? tr("加载中…") : tr("还没有记录。")}</td>
               <td></td>
             </tr>
           )}
