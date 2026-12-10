@@ -2572,12 +2572,13 @@ del[data-tip]:hover::after {
   margin: 0;
   line-height: 1.5;
 }
-/* 名字行军衔：与首页人名行同款（文字 14px、徽章 1em=14px）。
-   论坛页卡片在 #home 内吃到 legacy 的 #home .title em{14px}，录像页卡片不在 #home
-   会回落 16px——两页显式对齐（2026-10-13 张老师反馈军衔偏大） */
+/* 名字行军衔：与首页人名行同款。
+   2026-12-10 张老师要求：zh 版军衔名字体与姓名一致（16px，含徽章同步放大），
+   与英文版军衔名（第二行 11px）区分开；论坛页卡片在 #home 内吃到 legacy 的
+   #home .title em{14px}，录像页卡片不在 #home 会回落 16px——两页显式对齐 */
 #page .user_card .ucd_name .title em,
 #page .user_card .ucd_name .title .rank-badge {
-  font-size: 14px;
+  font-size: 16px;
 }
 /* 地区 / 全国排行：与用户主页 #user_view .info .rank_label .ranks 同款
    （两行、13px、行高 19.5px、文字 #888、名次数字 Monokai 黄 #e6db74 加粗正体） */

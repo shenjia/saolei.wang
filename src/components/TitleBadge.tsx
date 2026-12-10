@@ -57,11 +57,26 @@ export function TitleBadge({
     el.style.fontSize = "";
     const row = el.closest(".ucd_name") ?? el.parentElement;
     if (!row) return;
-    let size = parseFloat(getComputedStyle(el).fontSize) || 13;
-    let guard = 0;
-    while (row.scrollWidth > row.clientWidth + 1 && size > 9 && guard++ < 10) {
-      size -= 1;
-      el.style.fontSize = `${size}px`;
+    // 量测前把行内绝对定位气泡（头像 .pt_bubble / 军衔 .tb_tip）暂时隐藏——
+    // 它们不占文档流却会撑大 row.scrollWidth（2026-12-10 实证：zh 玩家卡片
+    // 军衔名被误缩到 9px 下限），隐藏后 scrollWidth 才反映真实行内内容
+    const hidden: Array<[HTMLElement, string]> = [];
+    row.querySelectorAll<HTMLElement>("*").forEach((n) => {
+      const pos = getComputedStyle(n).position;
+      if (pos === "absolute" || pos === "fixed") {
+        hidden.push([n, n.style.display]);
+        n.style.display = "none";
+      }
+    });
+    try {
+      let size = parseFloat(getComputedStyle(el).fontSize) || 13;
+      let guard = 0;
+      while (row.scrollWidth > row.clientWidth + 1 && size > 9 && guard++ < 10) {
+        size -= 1;
+        el.style.fontSize = `${size}px`;
+      }
+    } finally {
+      for (const [n, d] of hidden) n.style.display = d;
     }
   });
   const { system } = useTitleSystem();

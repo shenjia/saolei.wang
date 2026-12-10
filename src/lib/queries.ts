@@ -3074,13 +3074,27 @@ async function getUserSumRanksBatch(ids: bigint[]): Promise<Map<number, number>>
 export interface TeamMember extends UserBrief {
   role: number;
   reviewCount: number;
+  /** 军衔（2026-12-10 张老师要求：成员名后显示军衔徽章；与站内 TitleBadge 同口径评定） */
+  title: string;
+  /** 最近登录时间（Unix 秒；0=从未登录，user.last_login_time） */
+  lastLoginTime: number;
 }
 
 async function getTeamImpl(): Promise<TeamMember[]> {
   const auths = await prisma.userAuth.findMany({
     where: { role: { in: [USER_ROLE.MANAGER, USER_ROLE.ADMINISTRATOR] } },
   });
-  const authors = await usersByIds(auths.map((a) => N(a.id)));
+  const teamIds = auths.map((a) => N(a.id));
+  // 军衔（usersWithTitles：高级时间绝对阈值评定）与最近登录时间（2026-12-10 张老师要求）
+  const [authors, titles, logins] = await Promise.all([
+    usersByIds(teamIds),
+    usersWithTitles(teamIds),
+    prisma.user.findMany({
+      where: { id: { in: teamIds.map(BigInt) } },
+      select: { id: true, lastLoginTime: true },
+    }),
+  ]);
+  const loginMap = new Map(logins.map((l) => [N(l.id), N(l.lastLoginTime ?? 0)]));
   // 2026-10-22 迁移收尾索引排查：审核量 count 改单条 GROUP BY；此前逐人 count，
   // 最大审核员 12.6 万条目扫 1.4s/人。
   // 2026-10-23 慢 SQL 巡检修正：Prisma groupBy 的 IN 列表让优化器弃用 (review_user,status)
@@ -3094,6 +3108,8 @@ async function getTeamImpl(): Promise<TeamMember[]> {
   const cntMap = new Map(counts.map((c) => [N(c.review_user), N(c.c)]));
   const members: TeamMember[] = auths.map((a) => ({
     ...(authors.get(N(a.id)) ?? { id: N(a.id), chineseName: "?", englishName: "", sex: 1 }),
+    title: titles.get(N(a.id))?.title ?? "",
+    lastLoginTime: loginMap.get(N(a.id)) ?? 0,
     role: a.role,
     reviewCount: cntMap.get(N(a.id)) ?? 0,
   }));
@@ -3101,8 +3117,8 @@ async function getTeamImpl(): Promise<TeamMember[]> {
 }
 
 // 2026-10-22：团队页低频变化，缓存 300s（大审核员 12.6 万条目覆盖扫描 ~1s，
-// 没必要每次访问都跑）；缓存键 v2 起版（查询形态已变）
-const fetchTeam = unstable_cache(getTeamImpl, ["team-v2"], { revalidate: 300 });
+// 没必要每次访问都跑）；缓存键 v3 起版（2026-12-10 行集新增 title / lastLoginTime 两字段）
+const fetchTeam = unstable_cache(getTeamImpl, ["team-v3"], { revalidate: 300 });
 
 export async function getTeam(): Promise<TeamMember[]> {
   return fetchTeam();
