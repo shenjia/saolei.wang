@@ -39,6 +39,7 @@ import {
   PRIZE_COL_NAME_MAX,
   MAX_CUSTOM_COLUMNS,
 } from "@/lib/tournament-prize";
+import { translateTourFields, TOUR_EN_FIELD_LABELS } from "@/lib/tour-ai-translate";
 
 /** 比赛标识参数校验（2026-11-18 张老师需求）：默认留空（null=不设置/保持不变）；
  *  手填时 1-10 位数字+大小写字母（与列宽 varchar(10) 一致），全库查重防撞（唯一索引兜底） */
@@ -82,10 +83,11 @@ function parseIncludeLevels(v: unknown): string {
 }
 
 /** 比赛英文版字段（2026-12-10 张老师需求：英文站比赛页显示用）。
- *  四列落库口径：非空串=已填，空串=未填（英文站渲染层回落对应中文原文）。
+ *  四列落库口径：非空串=已填；空串=未填（英文站渲染层回落对应中文原文）。
+ *  2026-12-10 追加：留空的项由 AI 按中文字段自动翻译后再落库（见 fillTourEnByAI）。
  *  ⚠️ edit 语义与 code/alias 同例——**参数缺省（undefined）=保持原值不动**：改版前
  *  的浏览器旧 bundle 提交 edit 时不带这四个键，若按空串落库会把已填译文静默清空
- *  （2026-11-28 「旧 bundle 继续打旧路径」同类事故）。要清空须显式传空串。 */
+ *  （2026-11-28 「旧 bundle 继续打旧路径」同类事故）。缺省的键也不触发 AI 翻译。 */
 const TOUR_EN_LIMITS = { nameEn: 200, shortNameEn: 30, prizePlanEn: 1000, rulesEn: 2000 } as const;
 type TourEnFields = Record<keyof typeof TOUR_EN_LIMITS, string>;
 
@@ -106,6 +108,53 @@ function parseTourEnEdit(p: Record<string, unknown>): Partial<TourEnFields> {
     if (p[k] !== undefined) out[k] = toText(p[k], TOUR_EN_LIMITS[k]);
   });
   return out;
+}
+
+/** 英文字段留空 → AI 自动翻译（2026-12-10 张老师需求：「后台英文字段留空后，会根据中文字段自动翻译」）。
+ *
+ *  哪些字段参与翻译（与 parseTourEnAdd / parseTourEnEdit 的口径严格对齐）：
+ *  · 候选键 = 本次请求**显式处理**的英文键（add＝四个全算；edit＝只算传了的键）；
+ *  · 其中值为空、且对应中文非空 → 送去翻译；管理员填了的英文项**不动**；中文也空的保持空。
+ *  ⚠️ edit 场景绝不能把「缺省键」算进来——旧 bundle 提交不带这四键，若缺省也翻译＝每次保存都
+ *     重新调模型并覆盖已有译文（既花钱又可能把人工润色过的译文冲掉）。
+ *
+ *  失败降级口径（与奖金 autofill「失败即拒」不同，这里刻意选择放行）：发起/编辑比赛是重操作，
+ *  AI 抖动（超时/限流）不该让管理员填好的整张表单白填。翻译失败的字段**保持空**（英文站回落
+ *  中文原文），照常落库，并在回执里明确告知哪几项没翻、可重试或手填。
+ *
+ *  返回：合并后的落库值 + 给管理员看的附注（成功/失败都写进 message，会随 runOp 落 admin_log）。 */
+async function fillTourEnByAI(
+  en: Partial<TourEnFields>,
+  zh: { name: string; shortName: string; prizePlan: string; rules: string }
+): Promise<{ values: Partial<TourEnFields>; note: string }> {
+  const zhOf: Record<keyof typeof TOUR_EN_LIMITS, string> = {
+    nameEn: zh.name,
+    shortNameEn: zh.shortName,
+    prizePlanEn: zh.prizePlan,
+    rulesEn: zh.rules,
+  };
+  // 只翻「本次显式处理 + 英文为空 + 对应中文非空」的键；中文也空的保持空（也不进回执，没翻就别说翻了）
+  const want = (Object.keys(TOUR_EN_LIMITS) as (keyof typeof TOUR_EN_LIMITS)[]).filter(
+    (k) => k in en && !(en[k] ?? "").trim() && zhOf[k].trim() !== ""
+  );
+  if (!want.length) return { values: { ...en }, note: "" };
+  const r = await translateTourFields(zh, want);
+  // 成功的用译文，失败的保持空串（这两个键本次是显式处理的，必须出现在落库值里）
+  const values: Partial<TourEnFields> = { ...en };
+  for (const k of want) values[k] = r.fields[k] ?? "";
+  const labels = TOUR_EN_FIELD_LABELS;
+  if (!r.failed.length) {
+    return { values, note: `；已由 AI 自动翻译：${want.map((k) => labels[k]).join("、")}` };
+  }
+  const okKeys = want.filter((k) => r.fields[k]);
+  console.warn(`[tournament] AI 翻译未完成（${r.source}）：${r.failed.join(",")} — ${r.reason}`);
+  return {
+    values,
+    note:
+      (okKeys.length ? `；已由 AI 自动翻译：${okKeys.map((k) => labels[k]).join("、")}` : "") +
+      `；⚠️ AI 翻译未成功（留空，英文站暂显示中文）：${r.failed.map((k) => labels[k]).join("、")}` +
+      "——可重新保存一次或手动填写",
+  };
 }
 
 /** 成绩计算方式落库校验（张老师 2026-11-13 四期；2026-11-21 多数据项改造）：
@@ -1954,6 +2003,9 @@ async function dispatch(
       const aliasIn = await parseCompAlias(p.alias);
       if (typeof aliasIn === "object" && aliasIn && "error" in aliasIn) return { ok: false, error: aliasIn.error };
       const aliasSet = aliasIn === null ? null : (aliasIn as string);
+      // 英文版四列：留空的项由 AI 按中文字段自动翻译（2026-12-10 张老师需求）；
+      // 放在全部参数校验之后——校验不过就不白花一次模型调用
+      const enAdd = await fillTourEnByAI(parseTourEnAdd(p), { name, shortName, prizePlan, rules });
       const created = await prisma.tournament.create({
         data: {
           name,
@@ -1971,13 +2023,12 @@ async function dispatch(
           scoreMode: sc?.mode ?? "",
           scoreConfig: sc?.config ?? "",
           createTime: BigInt(now()),
-          // 英文版四列（2026-12-10）：可留空，空串=未填
-          ...parseTourEnAdd(p),
+          ...enAdd.values,
         },
       });
       // 「报名开始」动态（2026-11-13 二期：详情页动态板块首条事件）
       await addTourEvent(Number(created.id), TOUR_EVENT_JOIN_OPEN);
-      return { ok: true, message: `已发起比赛「${name}」${codeSet ? `，比赛标识 ${codeSet}` : ""}` };
+      return { ok: true, message: `已发起比赛「${name}」${codeSet ? `，比赛标识 ${codeSet}` : ""}${enAdd.note}` };
     }
 
     case "tournament.edit": {
@@ -2046,6 +2097,9 @@ async function dispatch(
           aliasUpdate = next;
         }
       }
+      // 英文版四列：只处理显式传入的键（旧 bundle 不带键 → 保持原值、也不触发翻译）；
+      // 传入且留空的 → 按本次提交的中文（不是库里的旧值）由 AI 自动翻译（2026-12-10）
+      const enEdit = await fillTourEnByAI(parseTourEnEdit(p), { name, shortName, prizePlan, rules });
       await prisma.tournament.update({
         where: { id: BigInt(id) },
         data: {
@@ -2063,13 +2117,12 @@ async function dispatch(
           includeLevels: parseIncludeLevels(p.levels),
           scoreMode: scEdit?.mode ?? "",
           scoreConfig: scEdit?.config ?? "",
-          // 英文版四列：只更新显式传入的键（旧 bundle 不带键 → 保持原值）
-          ...parseTourEnEdit(p),
+          ...enEdit.values,
         },
       });
       // 名次快照打脏（2026-11-28）：计分方式/收录级别/窗口/起止时刻任一变化都改排行
       await bumpTourRankRev(id);
-      return { ok: true, message: `已修改比赛 #${id}「${name}」` };
+      return { ok: true, message: `已修改比赛 #${id}「${name}」${enEdit.note}` };
     }
 
     // 随机生成比赛标识（2026-11-18 张老师需求）：5 位数字+大小写字母，服务端查重重抽

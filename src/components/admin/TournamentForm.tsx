@@ -5,7 +5,8 @@
 //       起止时间（datetime-local，北京时间）/ 比赛规则 /
 //       发起人 ID / 总奖金（元）/ 分配方案（每行一名次，如「第一名 ¥600」）。
 // 英文版四项（2026-12-10 张老师需求）：英文全名 / 英文缩写 / 分配方案英文版 / 比赛规则英文版，
-//       与中文项左右对称成对；均可留空，英文站比赛页留空时回落中文原文。
+//       与中文项左右对称成对；留空则提交时由 AI 按对应中文自动翻译（服务端 lib/tour-ai-translate），
+//       翻译失败时该项保持空、照常保存并在回执里告知（英文站暂显示中文原文）。
 // 发起人 ID 在「总奖金」右侧（2026-12-10 张老师定：原在简称右侧，该位让给英文缩写）。
 // 提交走统一 /api/admin/action（tournament.add / tournament.edit）。
 // 编辑模式：清单行「编辑」按钮派发 sl-comp-edit 事件回填，可取消。
@@ -352,7 +353,7 @@ export function TournamentForm() {
           />
         </label>
         <label style={enLabelStyle}>
-          英文全名（英文站显示用，可留空）
+          英文全名（留空将由AI自动生成翻译）
           <input
             className="admin_input"
             maxLength={200}
@@ -377,7 +378,7 @@ export function TournamentForm() {
           />
         </label>
         <label style={enLabelStyle}>
-          英文缩写（英文站显示用，可留空）
+          英文缩写（留空将由AI自动生成翻译）
           <input
             className="admin_input"
             maxLength={30}
@@ -623,7 +624,7 @@ export function TournamentForm() {
           />
         </label>
         <label style={enLabelStyle}>
-          分配方案英文版（英文站显示用，可留空）
+          分配方案英文版（留空将由AI自动生成翻译）
           <textarea
             className="admin_textarea"
             rows={3}
@@ -648,7 +649,7 @@ export function TournamentForm() {
           />
         </label>
         <label style={enLabelStyle}>
-          比赛规则英文版（英文站显示用，可留空）
+          比赛规则英文版（留空将由AI自动生成翻译）
           <textarea
             className="admin_textarea"
             rows={4}
@@ -662,13 +663,14 @@ export function TournamentForm() {
 
       <div>
         <button type="submit" className="admin_btn primary" disabled={busy}>
-          {busy ? "提交中…" : editing ? "保存修改" : "发起比赛"}
+          {/* 英文项留空时服务端会调 AI 翻译（最长约 30s），按钮文案点明原因，免得以为卡死重复点 */}
+          {busy ? "提交中（如有 AI 翻译需数秒）…" : editing ? "保存修改" : "发起比赛"}
         </button>
         <span className="admin_hint" style={{ marginLeft: 10 }}>
           比赛标识默认留空；设置后前台录像页按标识匹配显示比赛简称与链接
         </span>
         <span className="admin_hint" style={{ marginLeft: 10 }}>
-          右侧灰色英文项供英文站（minesweepers.cn）显示，留空则英文站显示中文原文
+          右侧灰色英文项供英文站（minesweepers.cn）显示，留空将按对应中文由 AI 自动翻译
         </span>
       </div>
     </form>
