@@ -131,11 +131,17 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               <Link prefetch={false} href="/">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img className="logo_icon" src="/icon.svg" alt="" width={26} height={26} />
-                {/* 站名：扫雷网 + 域名小字。en 域名（minesweepers.cn）备案期间 logo 恒用
-                    saolei.wang 形态（2026-12-10 11:25 张老师定）；EN_DOMAIN_ACTIVE=1 后恢复
-                    en 专版（h1 Minesweepers.cn 单行）。t("扫雷网") en 词典暂改回 Saolei.wang */}
-                <h1>{t("扫雷网")}</h1>
-                <h2>Saolei.wang</h2>
+                {/* 站名：zh＝「扫雷网」+ 域名小字 Saolei.wang；en＝单行 Saolei.wang
+                    （2026-12-10 12:04 张老师：备案期间 en 下不应出现第二个 saolei.wang——
+                    t("扫雷网") en 词典已是 Saolei.wang，域名启用后恢复 Minesweepers.cn 单行） */}
+                {locale === "en" ? (
+                  <h1>{t("扫雷网")}</h1>
+                ) : (
+                  <>
+                    <h1>{t("扫雷网")}</h1>
+                    <h2>Saolei.wang</h2>
+                  </>
+                )}
               </Link>
             </div>
             <div className="nav">
