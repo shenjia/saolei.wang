@@ -2,6 +2,8 @@
 
 用 Next.js + MySQL 重写扫雷网，继承 2013 年 PHP 新版（saolei.net）的样式与功能，数据来自 2013 版已迁移完成的 MySQL dump。
 
+<!-- 架构速查：本文件按「技术栈 → 数据来源 → Schema → 模块 → 部署 → 约定」自上而下排列，
+     改动前先定位对应小节再写，领域口径类条目一律带日期与来源，便于回溯。 -->
 ## 技术栈
 
 - Next.js 16（App Router，Turbopack）+ React 19 + TypeScript

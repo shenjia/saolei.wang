@@ -1,3 +1,5 @@
+# 构建脚本白/黑名单与依赖分组（dependencies↔devDependencies）变更时，必须连 pnpm-lock.yaml 一起提交。
+# 注意：本仓并非 monorepo，本文件当前只承载 pnpm 的构建脚本控制。
 ignoredBuiltDependencies:
   - sharp
   - unrs-resolver

@@ -1,4 +1,6 @@
 {
+  // 双槽并行期间的类型检查范围：.next-blue/.next-green 及 test 槽的 generated types 都要纳入，
+  // 否则跨槽比对 / 验证时 tsc 会漏查路由类型文件；CI 全量 tsc 也按此 include 列表执行。
   "compilerOptions": {
     "target": "ES2017",
     "lib": [

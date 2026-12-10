@@ -1,4 +1,6 @@
 [submodule "src/core"]
+	# 排名模式核心独立仓（私有）：主仓只记录 gitlink，CI 用账户级只读部署 key 拉取（见 deploy.yml）。
+	# 升级 core 后须先推 core、再提交主仓 gitlink，否则 CI 报 upload-pack: not our ref。
 	path = src/core
 	url = https://github.com/shenjia/saolei.wang-core.git
 	branch = main
