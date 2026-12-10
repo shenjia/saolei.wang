@@ -1335,7 +1335,7 @@ body #video_view .video_cell .playable {
   cursor: default;
 }
 .page_slider .ps_jump_input {
-  width: 64px;
+  /* 宽度由 JSX 按最大页码位数 +1 位内联给出（ch = monospace 数字宽，+14px = 左右 padding 12 + 边框 2） */
   box-sizing: border-box;
   background: #272620;
   border: 1px solid #656355;
