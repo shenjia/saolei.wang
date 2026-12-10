@@ -3734,7 +3734,10 @@ button.msg_reply_link {
   /* legacy 只给了 .table thead td 的 5px 20px，<th> 一直裸奔零内边距（表头互相贴住） */
   padding: 5px 20px;
 }
-.table.team_table td em {
+.table.team_table td > em {
+  /* td > em：只命中审核数/日期（td 直接子级）；军衔 em 在 .title 里，
+     若用后代选择器 (0,2,1) 会压过 legacy 裸类分级色 .marshal/.general (0,1,0)
+     （2026-12-10 生产实证：MAR/GEN/GGEN 全变亮灰，grand 因 body 前缀规则幸免） */
   color: #b1b1a4;
 }
 .table.team_table td.user .title {
