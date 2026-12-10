@@ -1307,7 +1307,10 @@ body #video_view .video_cell .playable {
   content: "";
   position: absolute;
   left: 50%;
-  bottom: -4px;
+  /* 三角从 padding-box 底起（top:100%）：金色三角盖住 1px 底边框后向外伸出，
+     与边框无缝衔接。原 bottom:-4px 会把三角顶端探进气泡内部 2px（2026-12-10 张老师
+     截图抓出「小三角重叠在边框上」），bottom 量法从这里起算必然内探，禁用 */
+  top: 100%;
   margin-left: -3px;
   border: 3px solid transparent;
   border-top-color: #fdc61a;
