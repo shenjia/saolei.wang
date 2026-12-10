@@ -176,21 +176,42 @@ function withPage(base: string, page: number | undefined, extra?: Record<string,
  *  写进**请求头**传给下游 getLocale()：必须用 NextResponse.next({ request: { headers } })
  *  （proxy 文档「Adding request headers」）——next({ headers }) 是发给客户端的，下游读不到。
  *  入参是调用方原本要返回的响应；只在带合法 ?lang= 时才换成带请求头的新响应。 */
+const LANG_COOKIE = "saolei_lang";
+
+/** 语言判定与传播（2026-12-10 张老师定 cookie 方案）：
+ *  ① ?lang= 合法 → 写 cookie（一年）+ 设请求头（本次请求即生效）
+ *  ② 无 ?lang= → 读 cookie → 设请求头（站内任何跳转/新开页都不丢语言）
+ *  ③ EN_DOMAIN_ACTIVE=1（域名启用）：?lang=en 301 到 minesweepers.cn；cookie 停用
+ *    （语言由域名决定，跨域 cookie 不互通也不需要）
+ *  dev 恒走 ①②（调试语言优先） */
 function withDevLang(req: NextRequest, res: NextResponse): NextResponse {
   const lang = req.nextUrl.searchParams.get("lang");
-  if (!isLocale(lang)) return res;
-  // en 域名可用后（EN_DOMAIN_ACTIVE=1）：?lang=en 301 到 minesweepers.cn 同路径
-  // （2026-12-10 张老师定：备案期间菜单走同域 ?lang=en，域名启用即切此分支）。
-  // 张老师 2026-12-10 10:xx 补充口径：跳转目标域名写死 minesweepers.cn；?lang= 剔除。
-  if (process.env.NODE_ENV !== "development" && enDomainActiveFromEnv() && lang === "en") {
-    const url = new URL(req.nextUrl.toString());
-    url.searchParams.delete("lang");
-    url.hostname = "minesweepers.cn";
-    return NextResponse.redirect(url, 301);
+  const dev = process.env.NODE_ENV === "development";
+  const domainActive = !dev && enDomainActiveFromEnv();
+  if (isLocale(lang)) {
+    // en 域名可用后：?lang=en 301 到 minesweepers.cn 同路径（?lang= 剔除）
+    if (domainActive && lang === "en") {
+      const url = new URL(req.nextUrl.toString());
+      url.searchParams.delete("lang");
+      url.hostname = "minesweepers.cn";
+      return NextResponse.redirect(url, 301);
+    }
+    const headers = new Headers(req.headers);
+    headers.set(DEV_LANG_HEADER, lang);
+    const out = NextResponse.next({ request: { headers } });
+    out.cookies.set(LANG_COOKIE, lang, { path: "/", maxAge: 31536000, sameSite: "lax" });
+    return out;
   }
-  const reqHeaders = new Headers(req.headers);
-  reqHeaders.set(DEV_LANG_HEADER, lang);
-  return NextResponse.next({ request: { headers: reqHeaders } });
+  // 无 ?lang=：域名模式或 dev 无 cookie 时按 Host 判定（res 原样）；
+  // 备案期同域模式下读 cookie 传播语言
+  if (domainActive) return res;
+  const cookieLang = req.cookies.get(LANG_COOKIE)?.value;
+  if (isLocale(cookieLang)) {
+    const headers = new Headers(req.headers);
+    headers.set(DEV_LANG_HEADER, cookieLang);
+    return NextResponse.next({ request: { headers } });
+  }
+  return res;
 }
 
 /** 翻页 API 端点全集（与 config.matcher 显式列表一一对应；Set O(1) 查询） */
