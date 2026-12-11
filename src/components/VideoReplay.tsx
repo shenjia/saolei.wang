@@ -33,7 +33,7 @@
    全屏层与页面态配件 → VideoReplayFullscreen.tsx（next/dynamic），
    flop 兜底播放器 → ./FlopPlayer（next/dynamic，原静态 import 同步拆除）。 */
 
-import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { useT } from "./LocaleProvider";
 import { Board } from "./Board";
@@ -57,6 +57,21 @@ import {
 const FlopPlayer = dynamic(() => import("./FlopPlayer").then((m) => m.FlopPlayer));
 const ReplayFullscreen = dynamic(() => import("./VideoReplayFullscreen").then((m) => m.ReplayFullscreen));
 const BoardExtrasLazy = dynamic(() => import("./VideoReplayFullscreen").then((m) => m.BoardExtras));
+
+/* ⚠️ 懒挂组件必须挂在本边界之下（2026-12-11 dev 回放点击无反应修复，权威口径）：
+   上面的 dynamic 组件在 chunk 未就绪时渲染会 suspend，向上冒泡到最近的 Suspense
+   边界（Next 段级边界＝整页内容）。React 对「已展示内容重新 suspend」的处理是
+   隐藏子树＋**销毁全部 effect**、chunk 就绪后再恢复重挂——dev StrictMode 下恢复
+   时 effect 会走 setup→cleanup→setup 模拟卸载，cleanup（本文件卸载清理 effect）
+   会把**已起播的引擎 stop 掉**：表现为状态机停在 "playing"（state 保留）、光标
+   被移除、rAF 停转、控制条冻结在 0.00，且控制台零报错。竞态窗口＝起播链
+   （import+fetch ~50-100ms）先于 BoardExtras chunk 就绪完成——chunk 冷（首次
+   编译/网络慢）必中，chunk 热则可能幸免；生产无 StrictMode（恢复只 setup 不
+   cleanup）不受影响，故线上一直正常。
+   两层防线：①本文件所有懒挂渲染点都包 Suspense fallback={null}（边界在 Provider
+   子树内部，suspend 只隐藏懒组件本身，永不触及 Provider 的 effect）；②startEngine
+   起播时并行预取 VideoReplayFullscreen chunk（BoardExtras/ReplayFullscreen 同文件），
+   常规路径杜绝首渲染 suspend（顺带消除控制条闪现）。 */
 
 /* 旁观观看页仍从这里取声音开关写入口与共享类型（实现在 replay-shared） */
 export { setReplaySndForLive } from "./replay-shared";
@@ -241,8 +256,13 @@ export function VideoReplayProvider({
     loadingRef.current = true;
     setStatus("loading");
     try {
-      /* 拆包（2026-12-10）：解析器/引擎在懒 chunk，点播放/试玩才拉（首屏不载） */
-      const engMod = await import("./replay-engine");
+      /* 拆包（2026-12-10）：解析器/引擎在懒 chunk，点播放/试玩才拉（首屏不载）。
+         并行预取 VideoReplayFullscreen chunk（BoardExtras/ReplayFullscreen 同文件）：
+         「loading」态一提交 React 就会首渲染 BoardExtrasLazy，若彼时 chunk 未就绪
+         会 suspend → 触发整页 effect 销毁/恢复周期，dev StrictMode 恢复时会把已
+         起播的引擎模拟卸载掉（见文件头 2026-12-11 修复注释）；预取让常规路径
+         首渲染时 chunk 已就绪，杜绝 suspend（万一仍慢，Suspense 边界兜底） */
+      const [engMod] = await Promise.all([import("./replay-engine"), import("./VideoReplayFullscreen")]);
       if (dataRef.current === undefined) {
         const res = await fetch(dataUri);
         if (!res.ok) throw new FetchError(res.status);
@@ -524,7 +544,7 @@ export function VideoReplayProvider({
         {children}
         {/* 光标贴图定义（隐藏 svg defs，含 #cursor-arrow） */}
         <FlopSprites />
-        {flopUri && <FlopPlayer />}
+        <Suspense fallback={null}>{flopUri && <FlopPlayer />}</Suspense>
         {/* 播放失败提示（2026-10-16）：棋盘中央红色气泡（文件 404 等场景，
             flop 播放器拉同一 URL 也必失败，不再弹全屏播放器） */}
         {notice && <div className="replay_notice" role="alert">{notice}</div>}
@@ -532,32 +552,34 @@ export function VideoReplayProvider({
             十七期：复用练习页游戏界面（银框+计数条+笑脸），撤右栏评级；
             引擎启动时若已全屏，直接以全屏棋盘为宿主 */}
         {fullscreen && level && boardStr && (
-          <ReplayFullscreen
-            level={level}
-            boardId={boardId}
-            boardStr={boardStr}
-            minClicks={minClicks}
-            status={status}
-            replayData={replayData}
-            leftPressed={mouseButtons.left}
-            rightPressed={mouseButtons.right}
-            engineFace={face}
-            radarPoints={radarPoints}
-            radarOverall={radarOverall}
-            radarDists={radarDists}
-            radarPoolDesc={radarPoolDesc}
-            radarBppBucketPrefix={radarBppBucketPrefix}
-            noflag={noflag}
-            autoEnterPlay={autoPlay}
-            onAutoEnterDone={autoEnterDone}
-            onToggle={togglePlay}
-            onPause={pause}
-            onSeek={seek}
-            onResume={resume}
-            speed={speed}
-            onSpeed={setSpeed}
-            onExit={() => setFullscreen(false)}
-          />
+          <Suspense fallback={null}>
+            <ReplayFullscreen
+              level={level}
+              boardId={boardId}
+              boardStr={boardStr}
+              minClicks={minClicks}
+              status={status}
+              replayData={replayData}
+              leftPressed={mouseButtons.left}
+              rightPressed={mouseButtons.right}
+              engineFace={face}
+              radarPoints={radarPoints}
+              radarOverall={radarOverall}
+              radarDists={radarDists}
+              radarPoolDesc={radarPoolDesc}
+              radarBppBucketPrefix={radarBppBucketPrefix}
+              noflag={noflag}
+              autoEnterPlay={autoPlay}
+              onAutoEnterDone={autoEnterDone}
+              onToggle={togglePlay}
+              onPause={pause}
+              onSeek={seek}
+              onResume={resume}
+              speed={speed}
+              onSpeed={setSpeed}
+              onExit={() => setFullscreen(false)}
+            />
+          </Suspense>
         )}
       </ReplayStatsCtx.Provider>
     </ReplayCtx.Provider>
@@ -606,7 +628,11 @@ export function VideoReplayBoard({
         {/* 掉帧优化（2026-11-14）：面板/控制条/轨迹层/小鼠标全部拆进 BoardExtras
             （单独订阅高频 stats context）——回放中每 100ms 的 stats tick 不再
             重渲染本组件与 480 格 Board 的虚拟 DOM */}
-        {replaying && !ctx.fullscreen && <BoardExtrasLazy id={id} level={level} />}
+        {replaying && !ctx.fullscreen && (
+          <Suspense fallback={null}>
+            <BoardExtrasLazy id={id} level={level} />
+          </Suspense>
+        )}
         {!replaying && (
           <button
             type="button"
