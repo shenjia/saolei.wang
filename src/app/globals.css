@@ -6076,6 +6076,11 @@ body.en #daily_star .ranks .rank_line em {
   overflow-wrap: anywhere;
   word-break: break-all;
 }
+/* 无感言占位（2026-12-11 张老师定）：深灰「该玩家还没有准备好感言」，赞踩照常可投；
+   深灰用全站空态色 #75715e（同 .ranks .star_null） */
+#daily_star .star_speech_none {
+  color: #75715e;
+}
 /* en 版感言对话气泡居右对齐（2026-12-09 张老师定，截图反馈）；
    zh 版保持左对齐不动 */
 /* en 版每日一星（2026-12-09 张老师 20:03 定）：不显示玩家感言（含编辑按钮）——

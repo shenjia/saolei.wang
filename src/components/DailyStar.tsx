@@ -69,9 +69,15 @@ export async function DailyStar() {
   // 感言双渲染（2026-11-13 张老师定）：移动版放头像右侧排名下方（star_right 内），
   // 桌面版保持 star_body 下方通栏（九轮口径）；CSS 按 881/880 断点互斥显隐。
   // StarSpeechVote/DeleteButton 均无固定 id，双实例互不干扰（同时只有一份可见）。
-  const speechBlock = star.speech && (
+  // 无感言占位（2026-12-11 张老师定）：深灰「该玩家还没有准备好感言」，赞踩照常可投
+  // （voteStarSpeech 已放开空感言闸）；管理员「删除」仅在有感言时渲染（空态无可删）。
+  const speechBlock = (
     <>
-      “{star.speech}”
+      {star.speech ? (
+        <>“{star.speech}”</>
+      ) : (
+        <span className="star_speech_none">{t("该玩家还没有准备好感言")}</span>
+      )}
       <StarSpeechVote
         up={star.speechUp}
         down={star.speechDown}
@@ -79,7 +85,7 @@ export async function DailyStar() {
         showDown={star.isManager}
         loggedIn={!!session}
       />
-      {manager && <StarSpeechDeleteButton />}
+      {star.speech && manager && <StarSpeechDeleteButton />}
     </>
   );
   return (
@@ -192,22 +198,19 @@ export async function DailyStar() {
             )}
           </div>
           )}
-          {/* 移动版感言：头像右侧、排名下方（2026-11-13 张老师定；≤880 显示） */}
-          {star.speech && (
-            <p className="star_speech star_speech_mob">{speechBlock}</p>
-          )}
+          {/* 移动版感言：头像右侧、排名下方（2026-11-13 张老师定；≤880 显示）；
+              无感言也渲染（2026-12-11：深灰占位 + 赞踩照常） */}
+          <p className="star_speech star_speech_mob">{speechBlock}</p>
         </div>
       </div>
       {/* 感言（桌面版通栏，九轮）：已发表时显示在 star_body 下方通栏（头像下面）——
-          全角引号 + 亮灰，充分利用板块宽度；管理员旁附「删除」小链接。
+          全角引号 + 亮灰，充分利用板块宽度；无感言渲染深灰占位文案（赞踩照常可投）。
           预写制（2026-11-11）：来源=当选者 user.star_speech 的当日镜像，
           当选即直接提取展示，无需本人再手动发表。
           感言尾部赞/踩小链接（2026-10-27 张老师定，二轮收紧）：仅登录可投
           （未登录弹登录浮窗），服务端明细按人硬去重；默认空心+深灰数字，
           领先一方实心+亮灰，我投的赞绿/踩红；点击就地更新计数 */}
-      {star.speech && (
-        <p className="star_speech star_speech_desk">{speechBlock}</p>
-      )}
+      <p className="star_speech star_speech_desk">{speechBlock}</p>
     </div>
   );
 }
