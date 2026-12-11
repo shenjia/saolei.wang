@@ -728,6 +728,20 @@ model Distribution {
   int3bvs    String @map("int_3bvs") @db.VarChar(255)
   expTime    String @map("exp_time") @db.VarChar(255)
   exp3bvs    String @map("exp_3bvs") @db.VarChar(255)
+  // STNB / IOE 23 档阈值（2026-12-11 评级标准页筛选器新增）：列格式与 time/3bvs 相同
+  // （逗号分隔 23 个阈值，SSS→F 顺序），值为该指标原精度（STNB 1 位小数、IOE 3 位小数）。
+  // 数据源：STNB=user_stnb_best 落盘表（FL 全池）；IOE=video_metrics 聚合（参与条件与
+  // STNB 榜同款：v.status=20 + m.ioe>0 + 限界 + no_record=0 + u.status=0）。
+  // 「总计」= 三级齐全者三级最优之和（与 sum_3bvs、STNB 榜 total 同语义）。
+  // 旧快照行此 8 列为空串 → 页面按「无数据」处理，等每日 00:30 cron 插入新行后自然生效。
+  begStnb    String @default("") @map("beg_stnb") @db.VarChar(255)
+  begIoe     String @default("") @map("beg_ioe") @db.VarChar(255)
+  intStnb    String @default("") @map("int_stnb") @db.VarChar(255)
+  intIoe     String @default("") @map("int_ioe") @db.VarChar(255)
+  expStnb    String @default("") @map("exp_stnb") @db.VarChar(255)
+  expIoe     String @default("") @map("exp_ioe") @db.VarChar(255)
+  sumStnb    String @default("") @map("sum_stnb") @db.VarChar(255)
+  sumIoe     String @default("") @map("sum_ioe") @db.VarChar(255)
   createTime BigInt @default(0) @map("create_time") @db.BigInt
 
   @@map("distribution")

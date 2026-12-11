@@ -16734,6 +16734,32 @@ body #page.rating_page .rating_standard .rating_note {
   color: #b1b1a4;
   font-size: 13px;
 }
+/* 指标筛选 tab（Time/3BV/s/STNB/IOE，2026-12-11）：复用全站 .tabs 下划线式，
+   与标题同行（二轮反馈：tab 在标题右侧，不在说明文本下面） */
+body #page.rating_page .rating_head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 4px 12px;
+  margin-bottom: 14px;
+}
+body #page.rating_page .rating_head h1 {
+  margin: 0;
+}
+body #page.rating_page .rating_metric_tabs {
+  margin: 0;
+  border-bottom: none;
+}
+/* em 无原生手形（2026-12-11 张老师反馈：hover 要跟其他筛选器一样是手形 + 绿字） */
+body #page.rating_page .rating_metric_tabs li em {
+  cursor: pointer;
+}
+body #page.rating_page .rating_metric_tabs li em.active {
+  cursor: default;
+}
+body #page.rating_page .rating_metric_tabs li em:not(.active):hover {
+  color: #a6e22e;
+}
 .rating_table_wrap {
   margin-top: 18px;
   overflow-x: auto;
@@ -16771,14 +16797,12 @@ body #page.rating_page .rating_standard .rating_note {
 .rating_table .threshold_operator {
   color: #62625c;
 }
-.rating_table .time_number,
-.rating_table .bvs_number {
+.rating_table .threshold_number {
   color: #929288;
   font-weight: bold;
 }
 .rating_table tbody tr:hover .range_number,
-.rating_table tbody tr:hover .time_number,
-.rating_table tbody tr:hover .bvs_number {
+.rating_table tbody tr:hover .threshold_number {
   color: #d6d6cb;
 }
 .rating_table tbody tr:nth-child(even) {

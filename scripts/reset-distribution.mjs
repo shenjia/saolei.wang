@@ -5,6 +5,13 @@
 // B+ 前350 / B 前450 / B- 前550；第550名后 C+～F 十档按等比 ×1.25 递增瓜分。名次与比例算法由
 // src/lib/radar-standard.mjs 统一提供，页面判级与评级标准页共用同一顺序。
 //
+// STNB / IOE 23 档（2026-12-11 张老师定，评级标准页筛选器新增）：
+//   · STNB：读 user_stnb_best 落盘表（FL 全池，重建时已滤 u.status=0 / 限界 / 运气盘），
+//     每级按 stnb DESC 排序取名次值；IOE：聚合 video_metrics（参与条件与 STNB 榜完全同款：
+//     v.status=20 + m.ioe>0 + 限界 + no_record=0 + u.status=0），每用户每级取 MAX(ioe)。
+//   · 「总计」= 三级齐全者三级最优之和（与 sum_3bvs、STNB 榜 total 同语义）。
+//   · 阈值落 distribution 新列 beg/int/exp/sum × stnb/ioe（逗号分隔 23 值，原精度小数）。
+//
 // 旧 title 列仍按 2013 版 Distribution.php 重算，仅作历史参考；现行军衔不读它。
 //
 // 用法：
@@ -102,6 +109,74 @@ async function generateGradeDistribution(level, order) {
   return { total, ranks, thresholds: out };
 }
 
+// ---------- STNB / IOE 23 档（2026-12-11 评级标准页筛选器） ----------
+
+/** 越大越好型的 23 档阈值提取：值 DESC 排序后取各名次位的值。 */
+function thresholdsFromValues(values) {
+  const total = values.length;
+  const ranks = radarDistributionRanks(total);
+  const sorted = [...values].sort((a, b) => b - a);
+  return { total, ranks, thresholds: ranks.map((rank) => sorted[rank - 1]) };
+}
+
+/** 每用户每级最优值 -> 按级别产出 23 档（含总计=三级齐全之和）。 */
+function gradeColumnsFromBest(byUser, round) {
+  const out = {};
+  for (const lv of ["beg", "int", "exp"]) {
+    out[lv] = thresholdsFromValues(
+      [...byUser.values()].filter((rec) => rec[lv] != null).map((rec) => round(rec[lv]))
+    );
+  }
+  out.sum = thresholdsFromValues(
+    [...byUser.values()]
+      .filter((rec) => rec.beg != null && rec.int != null && rec.exp != null)
+      .map((rec) => round(rec.beg + rec.int + rec.exp))
+  );
+  return out;
+}
+
+/** STNB 最优值源：user_stnb_best 落盘表（FL 全池；重建时已滤 u.status=0/限界/运气盘）。 */
+async function loadStnbBest() {
+  const rows = await prisma.userStnbBest.findMany({ select: { user: true, level: true, stnb: true } });
+  const byUser = new Map();
+  for (const r of rows) {
+    if (r.stnb > 0) {
+      const uid = Number(r.user);
+      const rec = byUser.get(uid) ?? {};
+      rec[r.level] = r.stnb;
+      byUser.set(uid, rec);
+    }
+  }
+  return byUser;
+}
+
+/**
+ * IOE 最优值源：逐盘聚合 video_metrics，每用户每级取 MAX(ioe)。
+ * 参与条件与 STNB 榜完全同款（lib/userstnb.ts 口径）：v.status=20（过审胜局）+ m.ioe>0
+ * + board_3bv 限界（初10/中4/高4，config.MIN_3BV_FOR_3BVS）+ no_record=0（运气盘不记成绩）
+ * + u.status=0。STATUS=20 与限界数字为 config 常量镜像（本脚本是 .mjs 不引 TS，改动须两处同步）。
+ */
+async function loadIoeBest() {
+  const rows = await prisma.$queryRaw`
+    SELECT v.\`user\` AS uid, v.level AS level, MAX(m.ioe) AS ioe
+    FROM video_metrics m
+      JOIN video v ON v.id = m.id
+      JOIN video_info vi ON vi.id = m.id
+      JOIN user u ON u.id = v.\`user\` AND u.status = 0
+    WHERE v.status = 20 AND m.ioe > 0 AND vi.no_record = 0
+      AND vi.board_3bv >= CASE v.level WHEN 'beg' THEN 10 WHEN 'int' THEN 4 ELSE 4 END
+    GROUP BY v.\`user\`, v.level
+  `;
+  const byUser = new Map();
+  for (const r of rows) {
+    const uid = Number(r.uid);
+    const rec = byUser.get(uid) ?? {};
+    rec[r.level] = Number(r.ioe);
+    byUser.set(uid, rec);
+  }
+  return byUser;
+}
+
 // ---------- 主流程 ----------
 const title = await generateTitleDistribution();
 console.log(`\n排行总人数（sum_time>0）: ${title.total}`);
@@ -128,6 +203,23 @@ for (const level of LEVELS) {
     RADAR_GRADES.forEach((g, i) => {
       const value = (grade.thresholds[i] / 1000).toFixed(3);
       console.log(`  ${g.padEnd(3, " ")}  rank=${String(grade.ranks[i]).padStart(5, " ")}  threshold=${value}`);
+    });
+  }
+}
+
+// STNB / IOE 23 档：STNB 取 user_stnb_best（1 位小数），IOE 聚合 video_metrics（3 位小数）。
+for (const [metric, byUser, digits] of [
+  ["stnb", await loadStnbBest(), 1],
+  ["ioe", await loadIoeBest(), 3],
+]) {
+  const round = (v) => Math.round(v * 10 ** digits) / 10 ** digits;
+  const columns = gradeColumnsFromBest(byUser, round);
+  for (const level of LEVELS) {
+    const col = columns[level];
+    data[`${level}${metric === "stnb" ? "Stnb" : "Ioe"}`] = col.thresholds.join(",");
+    console.log(`\n${level}_${metric}（N=${col.total}，23 档名次边界）:`);
+    RADAR_GRADES.forEach((g, i) => {
+      console.log(`  ${g.padEnd(3, " ")}  rank=${String(col.ranks[i]).padStart(5, " ")}  threshold=${col.thresholds[i].toFixed(digits)}`);
     });
   }
 }

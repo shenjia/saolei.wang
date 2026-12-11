@@ -33,6 +33,19 @@ export interface RadarPoint {
 const RADAR_LEVELS: Level[] = ["sum", "exp", "int", "beg"];
 const RADAR_ORDERS: Order[] = ["time", "3bvs"];
 
+// 评级标准页筛选器指标（2026-12-11 张老师定）：time/3bvs 之外补 STNB/IOE 两个 23 档阈值列。
+// STNB 阈值源自 user_stnb_best（FL 全池），IOE 源自 video_metrics 聚合（参与条件与 STNB 榜同款），
+// 均由 scripts/reset-distribution.mjs 每日重算写进 distribution 的 beg/int/exp/sum × stnb/ioe 列；
+// 与个人主页实力雷达的 8 维（RADAR_ORDERS）无关——雷达不新增轴，只供评级标准页读。
+export type RatingMetric = Order | "stnb" | "ioe";
+const RATING_METRICS: RatingMetric[] = ["time", "3bvs", "stnb", "ioe"];
+const METRIC_FIELD: Record<RatingMetric, string> = {
+  time: "Time",
+  "3bvs": "3bvs",
+  stnb: "Stnb",
+  ioe: "Ioe",
+};
+
 const LEVEL_NAMES: Record<Level, string> = {
   beg: "初级",
   int: "中级",
@@ -47,15 +60,15 @@ const ORDER_NAMES: Record<Order, string> = {
 };
 
 // 每日 00:30 重算后无需重启：最新快照最多 5 分钟自动接替旧快照（双活各槽独立缓存亦然）。
+// key v4（2026-12-11）：评级标准页筛选器新增 stnb/ioe 列，旧 key 缓存值里没有这批键，换 key 强制重取。
 async function getDistributionImpl(): Promise<Record<string, number[]>> {
   const row = await prisma.distribution.findFirst({ orderBy: { id: "desc" } });
   const result: Record<string, number[]> = {};
   if (row) {
     const rec = row as unknown as Record<string, string>;
     for (const level of RADAR_LEVELS) {
-      for (const order of RADAR_ORDERS) {
-        const field = level + (order === "time" ? "Time" : "3bvs");
-        result[`${level}_${order}`] = (rec[field] ?? "")
+      for (const metric of RATING_METRICS) {
+        result[`${level}_${metric}`] = (rec[level + METRIC_FIELD[metric]] ?? "")
           .split(",")
           .filter((s) => s !== "")
           .map(Number);
@@ -65,7 +78,7 @@ async function getDistributionImpl(): Promise<Record<string, number[]>> {
   return result;
 }
 
-export const getRadarDistribution = unstable_cache(getDistributionImpl, ["radar-distribution-v2"], {
+export const getRadarDistribution = unstable_cache(getDistributionImpl, ["radar-distribution-v4"], {
   revalidate: 300,
 });
 
