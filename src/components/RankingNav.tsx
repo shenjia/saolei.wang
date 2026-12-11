@@ -34,7 +34,7 @@ import { NfToggle } from "./NfToggle";
 export type RankingView = "all" | "bv" | "stnb" | "ioe" | "grow" | "active" | "area" | "world";
 
 const TABS: { key: RankingView; label: string; href: string }[] = [
-  { key: "all", label: "雷界", href: "/ranking" },
+  { key: "all", label: "全国", href: "/ranking" },
   { key: "bv", label: "BV", href: "/ranking?view=bv" },
   { key: "stnb", label: "STNB", href: "/ranking?view=stnb" },
   { key: "ioe", label: "IOE", href: "/ranking?view=ioe" },

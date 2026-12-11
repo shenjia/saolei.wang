@@ -210,7 +210,7 @@ export const TITLE_THRESHOLDS: number[] = [
 // 值为 [前缀, 数字] 二元组；数字部分渲染时用 <em> 提亮（预备役无数字，第二段为整段文案）
 // 总司令（2026-10-19 改口径）：条件=雷界排行第一人，无数字段
 export const TITLE_CONDITIONS: Record<string, [string, string]> = {
-  总司令: ["雷界排行第一人", ""],
+  总司令: ["全国排行第一人", ""],
   大元帅: ["高级纪录 < ", "35秒"],
   元帅: ["高级纪录 < ", "40秒"],
   大将: ["高级纪录 < ", "42秒"],
@@ -273,7 +273,7 @@ export const TITLE_DISTRIBUTION: Record<string, number> = {
 //   雷帝=#FFCC00、雷圣=#e6db74（互换）、雷神=上尉绿 #9bbb59
 
 export const OLD_TITLES: { name: string; color: string; condition: string }[] = [
-  { name: "雷帝", color: "#FFCC00", condition: "雷界排行第一人" },
+  { name: "雷帝", color: "#FFCC00", condition: "全国排行第一人" },
   { name: "雷圣", color: "#e6db74", condition: "高级纪录 50 秒以内" },
   { name: "雷神", color: "#9bbb59", condition: "高级纪录 50～60 秒（GG）" },
   { name: "雷仙", color: "#FFCCCC", condition: "高级纪录 50～60 秒（mm）" },

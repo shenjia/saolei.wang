@@ -78,13 +78,13 @@ const ALL_RULES = [
 const NF_RULES = [
   <>
     <b>统计口径</b>：NF（无标）模式录像的历史最好成绩；一盘 NF 录像<i>审核通过</i>
-    时同时计入雷界排行与 NF 排行两套成绩，普通（flag）录像不计入 NF 排行。
+    时同时计入全国排行与 NF 排行两套成绩，普通（flag）录像不计入 NF 排行。
   </>,
   <>
     <b>总计成绩</b>：初级、中级、高级都有 NF 成绩才计算总计，否则不上总计榜。
   </>,
   <>
-    <b>排序规则</b>：与雷界排行相同（<i>8</i> 个排序维度；时间升序、3BV/s 降序；成绩相同时按用户
+    <b>排序规则</b>：与全国排行相同（<i>8</i> 个排序维度；时间升序、3BV/s 降序；成绩相同时按用户
     ID 排序）。
   </>,
   <>
@@ -352,10 +352,10 @@ export async function generateMetadata({
                   ? (sp.name ?? "").trim()
                     ? `地区排行（${areaDisplay((sp.name ?? "").trim())}）`
                     : "地区排行"
-                  : "雷界排行";
+                  : "全国排行";
   // 中文键→en 标题映射（title 不走词典模板——页面 title 需要专属英文名）
   const EN_TITLES: Record<string, string> = {
-    "雷界排行": "China Ranking",
+    "全国排行": "China Ranking",
     "BV排行": "BV Ranking",
     "STNB排行": "STNB Ranking",
     "IOE排行": "IOE Ranking",
@@ -818,7 +818,7 @@ export default async function RankingPage({
     <div id="page" className="main ranking_old">
       <div className="box ranking_box">
         <div className="page_head">
-          <HeadTitle zh="雷界排行" en="China Ranking" />
+          <HeadTitle zh="全国排行" en="China Ranking" />
           <RankingNav current="all" by={rankingBy} me={me} nf={nf} />
         </div>
         {/* key 含 page/view/by/hl：软导航（whereami 302 回跳）时强制重挂载，
@@ -842,7 +842,7 @@ export default async function RankingPage({
           footer：登录未入榜时板块内底部「如何加入排行？」（2026-10-15 从翻页控件右侧移入） */}
       <RankingRules
         // 标题不随 NF 变（2026-10-26 张老师要求：开启 NF 不改标题）；内容仍按 NF 切换
-        title={mainEn ? "China Ranking Rules" : "雷界排行规则"}
+        title={mainEn ? "China Ranking Rules" : "全国排行规则"}
         items={mainEn ? (nf ? NF_RULES_EN : ALL_RULES_EN) : nf ? NF_RULES : ALL_RULES}
         footer={myUid && !inRanking ? <JoinRankingHelp en={mainEn} /> : undefined}
       />

@@ -63,7 +63,7 @@ const FAQ_ITEMS: Record<string, FaqItem> = {
     ),
   },
   ranking: {
-    title: "怎样加入雷界排行榜",
+    title: "怎样加入全国排行榜",
     wide: true,
     body: (
       <>
@@ -140,7 +140,7 @@ const FAQ_ITEMS: Record<string, FaqItem> = {
 const FAQ_LINKS: { key: string; label: string; bbsId?: number; link?: string }[] = [
   { key: "why", label: "我们为什么玩扫雷？" },
   { key: "grow", label: "怎样提高我的扫雷水平？" },
-  { key: "ranking", label: "怎样加入雷界排行榜？" },
+  { key: "ranking", label: "怎样加入全国排行榜？" },
   { key: "word", label: "3BV、NF等术语是什么意思？", link: "/page/help/word" },
   { key: "video", label: "如何观看本网站的录像？" },
   { key: "bbs-283", label: "怎样调整屏幕分辨率？", bbsId: 283 },
