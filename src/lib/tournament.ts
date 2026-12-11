@@ -14,6 +14,7 @@ import { getVideosByIds, type VideoListItem } from "@/lib/queries";
 import { publishNews } from "@/lib/news";
 import { NEWS_TYPE } from "@/lib/config";
 import { dualTitles } from "@/lib/title-system";
+import { parseTourClients, type TourClient } from "@/lib/tour-clients";
 import {
   LEVELS,
   LEVEL_NAMES,
@@ -154,6 +155,8 @@ export interface TourRow {
   finishedCount: number;
   joined: boolean; // 当前登录用户是否已报名
   levels: Level[]; // 收录录像级别（张老师 2026-11-13：可多选，默认初中高都有）
+  /** 支持客户端（2026-12-11 张老师需求：规范软件名数组；[]=未设置前台不显示该行） */
+  clients: TourClient[];
   /** 自选窗口时长（小时，0=同期集体赛；>0=窗口赛，张老师 2026-11-19） */
   windowHours: number;
   /** 我的进行中窗口会话（窗口赛已手动开赛；null=未开赛/无窗口）。
@@ -297,6 +300,7 @@ export async function getTournamentPage(page: number, uid?: number, pageSize?: n
       finishedCount: 0, // 本页行填值见下方（只算当前页，不逐场扫全库）
       joined: mineSet.has(cid),
       levels: parseLevels(c.includeLevels),
+      clients: parseTourClients(c.clients),
       creatorId: Number(c.creatorId),
       creatorEnglishName: creatorMap.get(c.creatorId.toString())?.englishName ?? "",
       creatorSex: creatorMap.get(c.creatorId.toString())?.sex ?? 1,
@@ -2715,6 +2719,7 @@ export async function getTournamentDetail(
     finishedCount: finisherMap.get(id)?.length ?? 0,
     joined: !!joined,
     levels: levelSet.size ? LEVELS.filter((l) => levelSet.has(l)) : [...LEVELS],
+    clients: parseTourClients(c.clients),
     creatorId: Number(c.creatorId),
     creatorEnglishName: creator?.englishName ?? "",
     creatorSex: creator?.sex ?? 1,

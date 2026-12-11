@@ -1708,6 +1708,12 @@ model Tournament {
   scoreMode String @default("") @map("score_mode") @db.VarChar(20) // 成绩计算方式：""=未配置 / sum_topn=成绩加总（各级别最好N局） / target_diff=目标成绩求差（张老师 2026-11-13，后续可扩）
   scoreConfig String @default("") @map("score_config") @db.VarChar(200) // 计算方式参数 JSON：sum_topn={"beg":2,"int":2,"exp":2}；target_diff={"target":8.88}（time，秒）
   windowHours Int @default(0) @map("window_hours") // 自选窗口时长（小时，0=无窗口即同期集体赛；>0=玩家在 [start,end] 内任选窗口手动开赛，张老师 2026-11-19）
+  // 支持客户端（2026-12-11 张老师需求）：本比赛接受哪些客户端打的录像，后台表单多选、
+  // 前台详情页/列表页「比赛规则」下「支持软件」行展示图标。落库=逗号分隔的 video_info.software
+  // 规范软件名（Saolei.wang / 元扫雷 / Arbiter / Vienna，与录像软件列同一数据契约，图标映射见
+  // lib/tour-clients.ts）；""=未设置（前台不显示该行）。历史比赛由 scripts/backfill-tour-clients.ts
+  // 按收录录像实际出现的软件回填。
+  clients String @default("") @db.VarChar(60)
   createTime BigInt  @default(0) @map("create_time") @db.BigInt // 创建时刻 Unix 秒
   // 名次版本号（2026-11-28 全站 502 事故修复）：比赛录像集合/计分配置/判窗集合任一变化即 +1；
   // 落后于 rank_snap_rev＝快照过期，读到时惰性重建。写点只 bump 不算名次。

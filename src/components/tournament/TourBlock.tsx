@@ -37,6 +37,7 @@ import { fmtTourScore, TOUR_METRICS } from "@/lib/tour-metric";
 import { LEVEL_NAMES, LEVEL_SHORT } from "@/lib/config";
 import { AvatarCell } from "@/components/Cells";
 import { TitleBadge } from "@/components/TitleBadge";
+import { TOUR_CLIENT_META } from "@/lib/tour-clients";
 import { TourChart } from "./TourChart";
 
 /** 图表标尺小数位：3bv/crossings 整数，其余 3 位（2026-11-21 多数据项） */
@@ -226,6 +227,32 @@ export function TourBlock({
       </div>
 
       <p className="comp_rules">{t("比赛规则：")}{localizedText(locale, c.rules, c.rulesEn)}</p>
+
+      {/* 支持软件（2026-12-11 张老师需求）：规则行下方图标行——图标口径同录像列表
+          软件图标（16px 灰度，Vienna 像素风/Arbiter 压暗），hover 气泡显客户端名称
+          （英文站用国际全名）。未设置（clients 空）整行不显示。
+          列表页与详情页共用本组件，一处改动两页同效 */}
+      {c.clients.length > 0 && (
+        <p className="comp_rules comp_softs">
+          {t("支持软件：")}
+          {c.clients.map((k) => {
+            const m = TOUR_CLIENT_META[k];
+            if (!m) return null;
+            const name = locale === "en" ? m.nameEn : m.nameZh;
+            return (
+              <span
+                key={k}
+                className={"comp_sw_icon" + (m.pixel ? " sw--pixel" : "") + (m.dim ? " sw--dim" : "")}
+                data-tip={name}
+                aria-label={name}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={m.icon} alt={name} width={16} height={16} loading="lazy" />
+              </span>
+            );
+          })}
+        </p>
+      )}
     </div>
   );
 }

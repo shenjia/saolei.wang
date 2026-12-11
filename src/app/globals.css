@@ -19363,6 +19363,54 @@ body #header .nav li a.has_nav_bubble {
 .comp_meta b.comp_code_pending { color: #75715e; }
 /* 发起人行七轮 03:10 整块下线（张老师定「隐藏发起人」），.comp_creator 样式一并清除 */
 .comp_rules { margin: 8px 0 0; font-size: 13px; line-height: 20px; color: #b1b1a4; }
+/* 「支持软件」图标行（2026-12-11 张老师需求）：规则行下方，图标口径同录像列表软件图标
+   （16px 灰度、Vienna 像素风放大保硬边、Arbiter 白底压暗），hover 气泡显客户端名称——
+   暗底白字上方弹出（气泡朝上，口径同 .comp_tip / .video_table .sw_icon::after） */
+.comp_softs { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.comp_softs .comp_sw_icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  line-height: 1;
+  position: relative;
+  cursor: help;
+}
+.comp_softs .comp_sw_icon img {
+  width: 16px;
+  height: 16px;
+  display: block;
+  filter: grayscale(1);
+}
+.comp_softs .comp_sw_icon.sw--pixel img {
+  image-rendering: pixelated;
+}
+.comp_softs .comp_sw_icon.sw--dim img {
+  filter: grayscale(1) brightness(0.72);
+}
+.comp_softs .comp_sw_icon::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: 155%;
+  left: 50%;
+  transform: translateX(-50%);
+  background: #1e1f1c;
+  color: #f8f8f2;
+  border: 1px solid #49483e;
+  border-radius: 3px;
+  padding: 2px 8px;
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.1s;
+  z-index: 5;
+}
+.comp_softs .comp_sw_icon:hover::after {
+  opacity: 1;
+}
 
 /* 右栏：玩家卡片走标准 UserPanel（.user_card，与录像页同款，无本页私有样式）；
    统计/排名板块（三轮 16:40 定）标题与内 padding 与站内右栏板块一致——

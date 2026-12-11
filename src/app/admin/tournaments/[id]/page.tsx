@@ -25,6 +25,7 @@ import { AdminAction } from "@/components/admin/AdminAction";
 import { AdminCard, AdminPager, LevelTag, StatusTag } from "@/components/admin/Widgets";
 import { TourAddVideosDialog } from "@/components/admin/TourAddVideosDialog";
 import { AvatarCell, TitleBadge } from "@/components/Cells";
+import { TOUR_CLIENT_META, parseTourClients } from "@/lib/tour-clients";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "比赛详情 | 管理后台" };
@@ -271,6 +272,17 @@ export default async function AdminCompetitionDetailPage({
             }
             {info("起止时间", `${cstStr(Number(comp.startTime))} ~ ${cstStr(Number(comp.endTime))}（北京）`)}
             {info("比赛级别", levels.map((l) => LEVEL_NAMES[l]).join("、"))}
+            {/* 支持客户端（2026-12-11 张老师需求）：后台勾选/回填的展示行；未设置显示 — */}
+            {
+              info(
+                "支持软件",
+                (() => {
+                  const cl = parseTourClients(comp.clients);
+                  if (!cl.length) return "—";
+                  return cl.map((k) => TOUR_CLIENT_META[k].nameZh).join("、");
+                })()
+              )
+            }
             {info("成绩计算方式", scoreModeDesc(comp.scoreMode, comp.scoreConfig))}
 
             {info("总奖金", <span style={{ color: "#fdc61a" }}>¥{comp.prizeTotal.toLocaleString("en-US")}</span>)}

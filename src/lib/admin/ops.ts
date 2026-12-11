@@ -17,6 +17,7 @@ import { USER_ROLE, VIDEO_STATUS, VIDEO_LEVELS, isManager, NEWS_TYPE, countsInTo
 import { decodeLegacyEntities, formatDate } from "@/lib/format";
 import { CHINESE_NAME_RE, ENGLISH_NAME_RE, normalizeFullName } from "@/lib/register";
 import { COUNTRY_CN, isCountryCode } from "@/lib/countries";
+import { parseTourClients } from "@/lib/tour-clients";
 import { AVATAR_REVIEW_STATUS, isDefaultAvatar } from "@/lib/avatar";
 import { generateAvatarSizes } from "@/lib/small-avatar-gen";
 import { publishNews } from "@/lib/news";
@@ -81,6 +82,13 @@ function parseIncludeLevels(v: unknown): string {
   const raw = Array.isArray(v) ? v.map(String) : String(v ?? "").split(",");
   const picked = VALID.filter((k) => raw.map((s) => s.trim()).includes(k));
   return (picked.length ? picked : VALID).join(",");
+}
+
+/** 支持客户端参数解析（2026-12-11 张老师需求）：多选勾选（Saolei.wang/元扫雷/Arbiter/Vienna）。
+ *  非法键剔除、恒按注册表顺序落库；空=落 ""（前台「支持软件」行不显示）。
+ *  键=video_info.software 规范软件名，注册表见 lib/tour-clients.ts */
+function parseTourClientsParam(v: unknown): string {
+  return parseTourClients(v).join(",");
 }
 
 /** 比赛英文版字段（2026-12-10 张老师需求：英文站比赛页显示用）。
@@ -2050,6 +2058,7 @@ async function dispatch(
           alias: aliasSet,
           windowHours,
           includeLevels: parseIncludeLevels(p.levels),
+          clients: parseTourClientsParam(p.clients),
           scoreMode: sc?.mode ?? "",
           scoreConfig: sc?.config ?? "",
           createTime: BigInt(now()),
@@ -2145,6 +2154,9 @@ async function dispatch(
           ...(aliasUpdate !== undefined ? { alias: aliasUpdate } : {}),
           windowHours,
           includeLevels: parseIncludeLevels(p.levels),
+          // 支持客户端（2026-12-11）：参数缺省=保持原值不动（改版前的旧 bundle 提交不带
+          // 本键，落空串会把回填结果静默清空——同英文四列判例）；显式传入才更新
+          ...(p.clients !== undefined ? { clients: parseTourClientsParam(p.clients) } : {}),
           scoreMode: scEdit?.mode ?? "",
           scoreConfig: scEdit?.config ?? "",
           ...enEdit.values,

@@ -15,6 +15,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/components/Toast";
 import { TOUR_METRICS, TOUR_METRIC_KEYS, type TourMetricKey } from "@/lib/tour-metric";
+import { TOUR_CLIENTS, TOUR_CLIENT_META, type TourClient } from "@/lib/tour-clients";
 
 export interface TourFormRow {
   id: number;
@@ -38,6 +39,8 @@ export interface TourFormRow {
   prizeTotal: number;
   prizePlan: string;
   levels: string[]; // 收录录像级别（beg/int/exp 子集）
+  /** 支持客户端（2026-12-11 张老师需求；规范软件名子集，[] = 未设置前台不显示该行） */
+  clients: string[];
   scoreMode: string; // ""=未配置 / sum_topn / target_diff
   scoreConf: (Record<string, number> & { floor?: Record<string, number> }) | null; // 解析后的计算参数（未配置 null）
   scoreMetric?: string; // 计分数据项（2026-11-21 多数据项改造；旧配置缺省 time）
@@ -83,6 +86,8 @@ export function TournamentForm() {
   const [values, setValues] = useState({ ...EMPTY });
   // 收录录像级别（张老师 2026-11-13：可多选，默认初中高都有）
   const [levels, setLevels] = useState<string[]>([...ALL_LEVELS]);
+  // 支持客户端（张老师 2026-12-11：可多选，新建默认全勾——多数比赛四类客户端都收）
+  const [clients, setClients] = useState<string[]>([...TOUR_CLIENTS]);
   // 成绩计算方式（张老师 2026-11-13 四期：创建/编辑时配置，后续可扩更多方式）
   const [scoreMode, setScoreMode] = useState("");
   // 计分数据项与方向（张老师 2026-11-21 定：六项可选 + 越大/越小越好）
@@ -109,6 +114,9 @@ export function TournamentForm() {
       const next = s.includes(lv) ? s.filter((x) => x !== lv) : [...s, lv];
       return ALL_LEVELS.filter((a) => next.includes(a)); // 恒按初中高顺序存放
     });
+  // 支持客户端开关（恒按注册表顺序存放）
+  const toggleClient = (k: TourClient) =>
+    setClients((s) => (s.includes(k) ? s.filter((x) => x !== k) : TOUR_CLIENTS.filter((c) => s.includes(c) || c === k)));
 
   // 监听清单行「编辑」：回填记录
   useEffect(() => {
@@ -134,6 +142,8 @@ export function TournamentForm() {
         prizePlanEn: d.prizePlanEn ?? "",
       });
       setLevels(d.levels.length ? [...ALL_LEVELS].filter((a) => d.levels.includes(a)) : [...ALL_LEVELS]);
+      // 支持客户端回显（2026-12-11）：旧清单行事件不带键 → 归一成空数组（未勾选）
+      setClients(TOUR_CLIENTS.filter((c) => (d.clients ?? []).includes(c)));
       setScoreMode(d.scoreMode ?? "");
       setTimingMode(d.windowHours > 0 ? "per" : "all");
       setWindowHours(d.windowHours > 0 ? String(d.windowHours) : "2");
@@ -183,6 +193,7 @@ export function TournamentForm() {
     setEditing(null);
     setValues({ ...EMPTY, ...newDefaults() });
     setLevels([...ALL_LEVELS]);
+    setClients([...TOUR_CLIENTS]);
     setScoreMode("");
     setScoreMetric("time");
     setScoreDesc(false);
@@ -284,6 +295,7 @@ export function TournamentForm() {
         prizePlan: values.prizePlan,
         prizePlanEn: values.prizePlanEn,
         levels,
+        clients,
         scoreMode,
         scoreConfig,
         scoreMetric,
@@ -516,6 +528,23 @@ export function TournamentForm() {
             >
               <input type="checkbox" checked={levels.includes(lv)} onChange={() => toggleLevel(lv)} />
               {LEVEL_LABELS[lv]}
+            </label>
+          ))}
+        </div>
+      </div>
+
+      {/* 支持客户端（2026-12-11 张老师需求）：本比赛接受哪些客户端打的录像——
+          前台详情页/列表页「比赛规则」下「支持软件」行展示图标；全不勾=前台不显示该行 */}
+      <div style={labelStyle}>
+        支持客户端（可多选，前台展示为「支持软件」行；全不勾则前台不显示该行）
+        <div style={{ display: "flex", gap: 16 }}>
+          {TOUR_CLIENTS.map((k) => (
+            <label
+              key={k}
+              style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "#f8f8f2", cursor: "pointer" }}
+            >
+              <input type="checkbox" checked={clients.includes(k)} onChange={() => toggleClient(k)} />
+              {TOUR_CLIENT_META[k].nameZh}
             </label>
           ))}
         </div>

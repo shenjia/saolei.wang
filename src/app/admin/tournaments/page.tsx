@@ -12,6 +12,7 @@ import { AdminCard, AdminPager } from "@/components/admin/Widgets";
 import { TournamentForm } from "@/components/admin/TournamentForm";
 import { FinisherListPopover } from "@/components/admin/FinisherListPopover";
 import { MESSAGE_CONTENT_LIMIT } from "@/lib/message";
+import { parseTourClients } from "@/lib/tour-clients";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "比赛管理 | 管理后台" };
@@ -212,6 +213,8 @@ export default async function AdminCompetitionsPage({
                           prizeTotal: r.prizeTotal,
                           prizePlan: r.prizePlan,
                           levels: r.includeLevels.split(","),
+                          // 支持客户端（2026-12-11）：回填进编辑表单（空串→[] 未勾选）
+                          clients: parseTourClients(r.clients),
                           scoreMode: r.scoreMode,
                           scoreConf: parseScoreConfig(r.scoreMode, r.scoreConfig),
                           scoreMetric: parseScoreConfig(r.scoreMode, r.scoreConfig)?.metric ?? "time",
