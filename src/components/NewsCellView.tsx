@@ -117,8 +117,9 @@ export function NewsCellView({ news, title, classic, rank }: { news: NewsItem; t
     };
 
     evaluate();
-    // RO/fonts 回调 rAF 合帧（2026-12-11 性能修复）：本组件与行内 FitBadge 各挂一个
-    // RO，FitBadge toggling 改行宽会级联触发本 RO 再克隆整格重测——合帧每帧至多一次
+    // RO/fonts 回调 rAF 合帧（2026-12-11 性能修复）：FitBadge 的行级测量已于同日
+    // 整体撤下（张老师定「不测量」），本 RO 不再有 FitBadge toggling 级联——
+    // 合帧保留，防窗口缩放期连续克隆整格重测
     let raf = 0;
     const schedule = () => {
       if (raf) return;
