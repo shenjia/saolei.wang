@@ -74,7 +74,7 @@ import StaleDayGuard from "@/components/StaleDayGuard";
 import { ReviewEntry } from "@/components/ReviewEntry";
 import { PracticeEntryTip, UploadEntryTip } from "@/components/HomeEntryTips";
 import { getPracticeToday, getRankedToday, todayDayIdx } from "@/lib/practice";
-import { getSiteUpdates } from "@/lib/site-updates";
+import { getSiteUpdatesForNotice } from "@/lib/site-updates";
 import { getFeedSalts } from "@/lib/feedsalt";
 import { title as assessTitle, recordNewsExpTime } from "@/lib/assess";
 import { getThunderKingThreshold } from "@/lib/title-system";
@@ -180,8 +180,10 @@ export default async function HomePage() {
     // 按档直出（见上方 videoRows/videoTotalFetch），默认档参数与 getHomeVideoFeedPage/Count 等价
     videoRows,
     videoTotalFetch,
-    // 更新历史（2026-11-06 更新通告浮层；同日五轮张老师要求：未登录也弹，恒取）
-    getSiteUpdates(),
+    // 更新历史（2026-11-06 更新通告浮层；同日五轮张老师要求：未登录也弹，恒取）。
+    // 2026-12-11 张老师定：当日新登记条目不进弹窗，次日（+08:00）才放出——
+    // 后台可做一条放一条无需暂存；弹窗专用口径见 getSiteUpdatesForNotice
+    getSiteUpdatesForNotice(),
     // 头条板块（2026-12-12 dev 先行）：新闻流之上固定 9 席精选，盐同 news 联动实时化
     getHomeHeadlines(salts.news),
   ]);

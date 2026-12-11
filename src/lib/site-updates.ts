@@ -52,9 +52,10 @@ export async function getSiteUpdates(): Promise<SiteUpdateRow[]> {
     .map(({ id, date, content }) => ({ id, date, content }));
 }
 
-/** 按年分组（年份从新到旧，组内新在前），前台 /page/history 直接渲染用 */
+/** 按年分组（年份从新到旧，组内新在前），前台 /page/history 直接渲染用。
+ *  2026-12-11 张老师定：同弹窗吃公开口径（dropUnreached）——当日新登记条目次日才显示 */
 export async function getSiteUpdatesByYear(): Promise<[string, SiteUpdateRow[]][]> {
-  const rows = await getSiteUpdates();
+  const rows = dropUnreached(await getSiteUpdates());
   const years: [string, SiteUpdateRow[]][] = [];
   for (const row of rows) {
     const y = row.date.slice(0, row.date.indexOf("."));
@@ -66,4 +67,25 @@ export async function getSiteUpdatesByYear(): Promise<[string, SiteUpdateRow[]][
     bucket[1].push(row);
   }
   return years;
+}
+
+/** 公开口径过滤（2026-12-11 张老师定）：日期「未到达」的条目（date ≥ 今日，含当日
+ *  新登记与预写未来日期）不对外展示，到次日（+08:00 切天）才放出——后台可当日
+ *  做一条放一条，无需另行暂存。适用面：首页更新弹窗（getSiteUpdatesForNotice）+
+ *  footer 更新历史页 /page/history（getSiteUpdatesByYear）；后台 /admin/updates
+ *  不受影响，仍实时可见全部条目。非法日期串（后台校验层已挡，防御性兜底）保守放行。 */
+function dropUnreached(rows: SiteUpdateRow[]): SiteUpdateRow[] {
+  // 今日「Y.M.D」展示串（+08:00 切天，与 practice_daily.todayDayIdx 同式）
+  const d = new Date(Date.now() + 28_800_000);
+  const today = (d.getUTCFullYear() * 10000) + (d.getUTCMonth() + 1) * 100 + d.getUTCDate();
+  return rows.filter((r) => {
+    const p = parseSiteUpdateDate(r.date);
+    if (!p) return true;
+    return p[0] * 10000 + p[1] * 100 + p[2] < today;
+  });
+}
+
+/** 首页弹窗口径：公开口径（见 dropUnreached） */
+export async function getSiteUpdatesForNotice(): Promise<SiteUpdateRow[]> {
+  return dropUnreached(await getSiteUpdates());
 }
