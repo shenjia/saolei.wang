@@ -34,15 +34,20 @@
 // 同源；末点=今日实时活跃值；未登录不渲染图表）。
 
 import Link from "next/link";
+import { cookies } from "next/headers";
 import {
   getHomeHeadlines,
-  getHomeNews,
-  getHomeNewsCount,
-  getHomeVideoFeedCount,
-  getHomeVideoFeedPage,
+  getHomeNewsFeed,
   getHotVideos,
   getRareVideos,
   getNewbies,
+  getNews,
+  getNewsCount,
+  getVideoFeedPage,
+  getVideoFeedCount,
+  getVideoFeedFolloweePage,
+  type NewsItem,
+  type VideoListItem,
 } from "@/lib/queries";
 import { getPoolCounts } from "@/lib/admin/data";
 import { getSession } from "@/lib/auth";
@@ -74,8 +79,22 @@ import { getFeedSalts } from "@/lib/feedsalt";
 import { title as assessTitle, recordNewsExpTime } from "@/lib/assess";
 import { getThunderKingThreshold } from "@/lib/title-system";
 import { getI18n } from "@/lib/i18n/server";
+import { STAGE_KEYS, type FeedStage } from "@/lib/stage";
+import {
+  parseHomeFilterPref,
+  HOME_FILTER_COOKIE_NEWS,
+  HOME_FILTER_COOKIE_VIDEO,
+} from "@/components/homeFilterPref";
 
 export const dynamic = "force-dynamic";
+
+/** 筛选记忆档合法性校验（2026-12-11 二轮：筛选档落 cookie，SSR 直出）：lv ∈ STAGE_KEYS；
+ *  fol 需登录态（登出后 cookie 残留回「全部」）。当前观看者体系专属档（如军衔 gen 对
+ *  人神界观看者）服务端校验不了——由组件挂载 effect 按体系回退（罕见路径，非每载抖动） */
+function validateHomeStage(lv: string, logged: boolean): string {
+  if (lv === "fol") return logged ? "fol" : "";
+  return (STAGE_KEYS as string[]).includes(lv) ? lv : "";
+}
 
 export default async function HomePage() {
   const { t } = await getI18n();
@@ -96,8 +115,51 @@ export default async function HomePage() {
   // 访客（未登录）盐为空串，键空间与预热体系完全一致，路径零变化。
   const salts = await getFeedSalts();
 
+  // 筛选记忆档（2026-12-11 二轮）：点选筛选档落 cookie（homeFilterPref.ts），SSR 按
+  // cookie 档直出数据与选中态——替代一轮的 localStorage 挂载后应用方案（先「全部」后
+  // 记忆档的二次拉取抖动）。各档行/计数查询全走服务端既有缓存键（stage/nf/fol 已入键，
+  // 见 queries.ts fetchHomeNewsStageCached / feed-dedup-v5 / news-count-v13），访客零重建成本。
+  const ck = await cookies();
+  const newsPref = parseHomeFilterPref(ck.get(HOME_FILTER_COOKIE_NEWS)?.value);
+  const videoPref = parseHomeFilterPref(ck.get(HOME_FILTER_COOKIE_VIDEO)?.value);
+  const newsLv = validateHomeStage(newsPref.lv, !!session);
+  const videoLv = validateHomeStage(videoPref.lv, !!session);
+  // 「关注」档不作为 stage 参数（关注流=全部类型聚合，与 /api/news/more follow 分支同口径）
+  const newsStage: FeedStage = newsLv === "fol" ? "" : (newsLv as FeedStage);
+  const videoStage: FeedStage = videoLv === "fol" ? "" : (videoLv as FeedStage);
+  const newsRows: Promise<NewsItem[]> =
+    newsLv === "fol" && session
+      ? getNews({ followeeOf: session.uid, limit: HOME_NEWS_NUMBER })
+      : getHomeNewsFeed(salts.news, newsStage);
+  const newsTotalFetch =
+    newsLv === "fol" && session
+      ? getNewsCount({ followeeOf: session.uid })
+      : getNewsCount({ home: true, stage: newsStage, ...(salts.news ? { salt: salts.news } : {}) });
+  const videoRows: Promise<VideoListItem[]> =
+    videoLv === "fol" && session
+      ? getVideoFeedFolloweePage({
+          followeeOf: session.uid,
+          page: 1,
+          base: HOME_VIDEO_NUMBER,
+          limit: HOME_VIDEO_NUMBER,
+          nf: videoPref.nf,
+        })
+      : getVideoFeedPage({
+          level: "all",
+          page: 1,
+          base: HOME_VIDEO_NUMBER,
+          limit: HOME_VIDEO_NUMBER,
+          nf: videoPref.nf,
+          stage: videoStage,
+          salt: salts.video,
+        });
+  const videoTotalFetch =
+    videoLv === "fol" && session
+      ? getVideoFeedCount({ followeeOf: session.uid, nf: videoPref.nf })
+      : getVideoFeedCount({ level: "all", nf: videoPref.nf, stage: videoStage, salt: salts.video });
+
   const [news, newbies, hot, rare, newsTotal, videos, videoTotal, updates, headlines] = await Promise.all([
-    getHomeNews(salts.news),
+    newsRows,
     getNewbies(salts.news),
     // 热门录像（2026-10-20 张老师要求：替换原「排行前十」板块，数据源原 /video 右栏同款；
     // 2026-10-22 张老师要求：10 → 9，少占一个位置；
@@ -109,14 +171,15 @@ export default async function HomePage() {
     // 稀有地图（2026-12-11 张老师定，dev 先行）：所在级别 3BV 出现概率 < 0.01% 的录像，最多 5 条；
     // 口径见 queries.ts getRareVideos
     getRareVideos(),
-    // 首页新闻流总数（仅 NEWS_HOME_TYPES 口径；注册/头像/发帖/评论动态不进首页）
-    getHomeNewsCount(salts.news),
+    // 首页新闻流总数（仅 NEWS_HOME_TYPES 口径；按记忆档 stage/fol 口径取数，见上方 newsTotalFetch）
+    newsTotalFetch,
     // 首页「最新录像」发现流（2026-10-23 起走去重口径：首页 feed 与 /api/video/more
     // feedPage 分支共用 getVideoFeedPage 的 (用户,级别) 配额 + 纪录盘保位；翻页 API 同源）
     // 首页参数收敛在 getHomeVideoFeedPage/getHomeVideoFeedCount 零参包装（queries.ts 单点维护）
-    // 2026-11-09：登录态传盐实时化（访客空盐=原键）
-    getHomeVideoFeedPage(salts.video),
-    getHomeVideoFeedCount(salts.video),
+    // 2026-11-09：登录态传盐实时化（访客空盐=原键）；2026-12-11 记忆档：nf/stage/fol
+    // 按档直出（见上方 videoRows/videoTotalFetch），默认档参数与 getHomeVideoFeedPage/Count 等价
+    videoRows,
+    videoTotalFetch,
     // 更新历史（2026-11-06 更新通告浮层；同日五轮张老师要求：未登录也弹，恒取）
     getSiteUpdates(),
     // 头条板块（2026-12-12 dev 先行）：新闻流之上固定 9 席精选，盐同 news 联动实时化
@@ -232,6 +295,7 @@ export default async function HomePage() {
             titleClassName="gray"
             homeOnly
             initial={feed}
+            initialLevel={newsLv}
             pageSize={HOME_NEWS_NUMBER}
             initialHasMore={news.length === HOME_NEWS_NUMBER}
             initialTotal={newsTotal}
@@ -239,11 +303,13 @@ export default async function HomePage() {
           />
         </div>
         <div id="video" className="box">
-          <FitNamesScope selector="#video td.name"><VideoFeed
+          <FitNamesScope selector="#video td.name">          <VideoFeed
             key={videoFeedKey}
             title={t("录像")}
             titleClassName="gray"
             initial={videos}
+            initialLevel={videoLv}
+            initialNf={videoPref.nf}
             pageSize={HOME_VIDEO_NUMBER}
             initialHasMore={videos.length === HOME_VIDEO_NUMBER}
             initialTotal={videoTotal}

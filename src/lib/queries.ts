@@ -365,6 +365,30 @@ export async function getNewbies(salt = "", limit = HOME_NEWBIE_NUMBER): Promise
   return fetchNewbiesCached(salt, limit);
 }
 
+// 首页新闻流**阶段档**行查询缓存（2026-12-11 张老师需求「筛选记忆」二轮：筛选档落 cookie
+// 后 SSR 直出记忆档数据，行查询必须走缓存——stage 档原只被 /api/news/more 直查消费，
+// 搬进首页 SSR 后每请求直查不可接受）。键空间 = 盐 × stage 六档，有界；
+// tag "home-news" 随审核收口一并失效；「全部」档仍走 fetchHomeNewsCached（v5 合并口径）。
+const fetchHomeNewsStageCached = singleFlight(
+  unstable_cache(
+    async (salt: string, stage: FeedStage, limit: number) => getNews({ limit, home: true, stage }),
+    ["home-news-stage-v1"],
+    { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
+  )
+);
+
+/** 首页新闻流行查询（阶段档入口）：stage="" 走原「全部」缓存（同人合并 v5 口径），
+ *  其余档走 fetchHomeNewsStageCached；fol 关注档不在此（每观看者键空间无界，SSR 直查，
+ *  与 /api/news/more 关注分支同成本）。page.tsx 首页 SSR 专用 */
+export async function getHomeNewsFeed(
+  salt: string,
+  stage: FeedStage,
+  limit = HOME_NEWS_NUMBER
+): Promise<NewsItem[]> {
+  if (!stage) return getHomeNews(salt, limit);
+  return fetchHomeNewsStageCached(salt, stage, limit);
+}
+
 // 入伍新兵随动态流水位同步刷新（2026-10-13 定：不单独走实时，复用 news 盐零探测成本）
 const fetchNewbiesCached = singleFlight(
   unstable_cache(

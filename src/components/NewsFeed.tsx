@@ -7,9 +7,10 @@
 //   军衔体系观看者：全部/将帅/校尉/士兵；人神界观看者：全部/神界/人界
 //   （tabs 随观看者体系即时切换；按作者行内快照分档，口径见 lib/stage.ts）；
 //   用户主页保持原等级/类型 tabs 不变。
-// 2026-12-11 张老师需求：首页（homeOnly）记住用户上次所选筛选档（localStorage，
-// 见 homeFilterPref.ts），下次进首页挂载后自动应用；档位按当前观看者体系校验，
-// 切体系后不属当前 tabs 的档回落「全部」。用户主页不参与记忆。
+// 2026-12-11 张老师需求：首页（homeOnly）记住用户上次所选筛选档（cookie 存储，
+// 见 homeFilterPref.ts），SSR 按 cookie 档直出数据与选中态（二轮改造：一轮的
+// localStorage 挂载后应用有「先全部后记忆档」二次拉取抖动，已废弃）；挂载后
+// 仅在观看者切换称号体系导致档位失效时回退「全部」。用户主页不参与记忆。
 
 "use client";
 
@@ -23,7 +24,7 @@ import { useTitleSystem } from "./TitleSystemProvider";
 import { useT as useTR, useLocale as useLocale0 } from "./LocaleProvider";
 import { LEVEL_SHORT } from "@/lib/config";
 import { STAGE_TABS_M, STAGE_TABS_C } from "@/lib/stage";
-import { readHomeFilter, writeHomeFilter } from "./homeFilterPref";
+import { writeHomeFilter } from "./homeFilterPref";
 
 export interface NewsFeedItem {
   news: NewsItem;
@@ -64,6 +65,7 @@ export function NewsFeed({
   titleClassName,
   homeOnly,
   viewerId,
+  initialLevel,
 }: {
   initial: NewsFeedItem[];
   userId?: number;
@@ -79,13 +81,15 @@ export function NewsFeed({
   homeOnly?: boolean;
   /** 观看者 id（2026-11-18 关注系统）：>0 时首页 tabs 追加「关注」（时间线聚合） */
   viewerId?: number;
+  /** 记忆筛选档（2026-12-11 二轮）：SSR 按 cookie 档直出（page.tsx 已校验合法性） */
+  initialLevel?: string;
 }) {
   const [items, setItems] = useState(initial);
   const [cursor, setCursor] = useState(initial.length ? initial[initial.length - 1].news.id : 0);
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [total, setTotal] = useState(initialTotal);
   const [loading, setLoading] = useState(false);
-  const [level, setLevel] = useState("");
+  const [level, setLevel] = useState(initialLevel ?? "");
   const [switching, setSwitching] = useState(false);
   const [batchStep, setBatchStep] = useState(0); // 递增批量序号（驱动按钮文案，2026-10-14；切筛选重置）
   // 观看者称号体系（2026-10-29）：首页阶段 tabs 跟随切换（与 TitleBadge 同源同机制）
@@ -267,19 +271,16 @@ export function NewsFeed({
   // 观看者切换称号体系后（如军衔→人神界），当前选中阶段可能不在新 tabs 里
   // （如「将帅」），回「全部」重新加载（2026-10-29 阶段筛选随体系切换）；
   // 「关注」tab（fol）不受体系切换影响，保留。
-  // 2026-12-11 筛选偏好记忆：同一 effect 挂载时也跑——读 localStorage 上次所选
-  // 档，属当前体系 tabs（登录态含「关注」）则自动应用；不属则回落「全部」
-  // （原切体系回「全部」逻辑并入此处的 else 分支，口径不变）
+  // 2026-12-11 二轮：记忆档已由 SSR 按 cookie 直出（initialLevel），挂载首跑不动档——
+  // 仅当 system 与挂载时捕获值不同（观看者真切体系，含跨会话换体系用户的水合翻转）
+  // 才做体系校验回退。不能直接在挂载首跑按体系校验：useSyncExternalStore 水合期间
+  // system 可能仍是服务端默认值，误判「SSR 档不属当前体系」会把正确档刷回「全部」。
+  const sysAtMount = useRef(system);
   useEffect(() => {
-    if (!homeOnly) return;
+    if (!homeOnly || system === sysAtMount.current) return;
     const validKeys: string[] = (system === "c" ? STAGE_TABS_C : STAGE_TABS_M).map((t) => t.key);
     if ((viewerId ?? 0) > 0) validKeys.push("fol");
-    const saved = readHomeFilter("news").lv;
-    if (saved && validKeys.includes(saved)) {
-      if (saved !== level) switchLevel(saved);
-    } else if (level && !validKeys.includes(level)) {
-      switchLevel("");
-    }
+    if (level && !validKeys.includes(level)) switchLevel("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [system, homeOnly]);
 
@@ -317,7 +318,7 @@ export function NewsFeed({
         href="#"
         onClick={(e) => {
           e.preventDefault();
-          // 筛选偏好记忆（2026-12-11）：首页口径点选即落 localStorage，下次进首页自动应用
+          // 筛选偏好记忆（2026-12-11）：首页口径点选即落 cookie，SSR 按档直出
           if (homeOnly) writeHomeFilter("news", t.key);
           switchLevel(t.key);
         }}

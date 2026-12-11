@@ -9,9 +9,10 @@
 // 2026-10-29 张老师定：级别 tabs 整体替换为「阶段筛选」（随观看者称号体系切换：
 // 军衔 全部/将帅/校尉/士兵；人神界 全部/神界/人界；按录像行内快照分档，
 // 口径见 lib/stage.ts）。
-// 2026-12-11 张老师需求：记住用户上次所选筛选（阶段档 + NF 开关，localStorage，
-// 见 homeFilterPref.ts），下次进首页挂载后自动应用；档位按当前观看者体系校验，
-// 切体系后不属当前 tabs 的档回落「全部」（NF 态保留）。
+// 2026-12-11 张老师需求：记住用户上次所选筛选（阶段档 + NF 开关，cookie 存储，
+// 见 homeFilterPref.ts），SSR 按 cookie 档直出数据与选中态（二轮改造：一轮的
+// localStorage 挂载后应用有「先全部后记忆档」二次拉取抖动，已废弃）；挂载后
+// 仅在观看者切换称号体系导致档位失效时回退「全部」（NF 态保留）。
 
 "use client";
 
@@ -25,7 +26,7 @@ import { captureViewportAnchor, restoreViewportAnchor } from "./useNoJump";
 import { useTitleSystem } from "./TitleSystemProvider";
 import { useT as useTR } from "./LocaleProvider";
 import { STAGE_TABS_M, STAGE_TABS_C } from "@/lib/stage";
-import { readHomeFilter, writeHomeFilter } from "./homeFilterPref";
+import { writeHomeFilter } from "./homeFilterPref";
 
 export function VideoFeed({
   initial,
@@ -35,6 +36,8 @@ export function VideoFeed({
   title,
   titleClassName,
   viewerId,
+  initialLevel,
+  initialNf,
 }: {
   initial: VideoListItem[];
   pageSize: number;
@@ -47,16 +50,20 @@ export function VideoFeed({
   titleClassName?: string;
   /** 观看者 id（2026-11-18 关注系统）：>0 时 tabs 追加「关注」（全量不去重） */
   viewerId?: number;
+  /** 记忆筛选档（2026-12-11 二轮）：SSR 按 cookie 档直出（page.tsx 已校验合法性） */
+  initialLevel?: string;
+  /** 记忆 NF 开关（2026-12-11 二轮，与 initialLevel 同源 cookie） */
+  initialNf?: boolean;
 }) {
   const [items, setItems] = useState(initial);
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [total, setTotal] = useState(initialTotal);
   const [loading, setLoading] = useState(false);
-  const [level, setLevel] = useState("");
+  const [level, setLevel] = useState(initialLevel ?? "");
   const [switching, setSwitching] = useState(false);
   const [batchStep, setBatchStep] = useState(0); // 递增批量序号（切筛选重置）
   // NF 筛选开关（2026-10-20）：默认关；开启只显示 NF 录像（与切筛选同通道重拉）
-  const [nf, setNf] = useState(false);
+  const [nf, setNf] = useState(initialNf === true);
   // 观看者称号体系（2026-10-29）：阶段 tabs 跟随切换（与 TitleBadge 同源同机制）
   const { system } = useTitleSystem();
 
@@ -214,18 +221,15 @@ export function VideoFeed({
 
   // 观看者切换称号体系后，当前选中阶段可能不在新 tabs 里（如「将帅」→人神界），回「全部」；
   // 「关注」tab（fol）不受体系切换影响，保留。
-  // 2026-12-11 筛选偏好记忆：同一 effect 挂载时也跑——读 localStorage 上次所选
-  // （阶段档 + NF 开关），档位属当前体系 tabs（登录态含「关注」）则自动应用；
-  // 不属则回落「全部」（NF 态保留）（原切体系回「全部」逻辑并入 else 分支，口径不变）
+  // 2026-12-11 二轮：记忆档已由 SSR 按 cookie 直出（initialLevel/initialNf），挂载首跑
+  // 不动档——仅当 system 与挂载时捕获值不同（观看者真切体系）才做体系校验回退
+  // （不能挂载即按体系校验：useSyncExternalStore 水合期间 system 可能仍是默认值，会误回退）
+  const sysAtMount = useRef(system);
   useEffect(() => {
+    if (system === sysAtMount.current) return;
     const validKeys: string[] = (system === "c" ? STAGE_TABS_C : STAGE_TABS_M).map((t) => t.key);
     if ((viewerId ?? 0) > 0) validKeys.push("fol");
-    const saved = readHomeFilter("video");
-    if (saved.lv && validKeys.includes(saved.lv)) {
-      if (saved.lv !== level || saved.nf !== nf) switchFeed(saved.lv, saved.nf);
-    } else if (level && !validKeys.includes(level)) {
-      switchFeed("", nf);
-    }
+    if (level && !validKeys.includes(level)) switchFeed("", nf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [system]);
 
@@ -245,7 +249,7 @@ export function VideoFeed({
         href="#"
         onClick={(e) => {
           e.preventDefault();
-          // 筛选偏好记忆（2026-12-11）：点选即落 localStorage，下次进首页自动应用
+          // 筛选偏好记忆（2026-12-11）：点选即落 cookie，SSR 按档直出
           writeHomeFilter("video", t.key, nf);
           switchFeed(t.key, nf);
         }}
@@ -268,7 +272,7 @@ export function VideoFeed({
           <NfToggle
             active={nf}
             onToggle={(next) => {
-              // 筛选偏好记忆（2026-12-11）：NF 开关与阶段档同存一处，一并落 localStorage
+              // 筛选偏好记忆（2026-12-11）：NF 开关与阶段档同存一处，一并落 cookie
               writeHomeFilter("video", level, next);
               switchFeed(level, next);
             }}
