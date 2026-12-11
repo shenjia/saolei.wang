@@ -840,14 +840,14 @@ export interface HeadlineCompInfo {
   shortNameEn: string;
 }
 
-/** 头条③行（比赛最佳记录刷新）渲染数据 */
+/** 头条③行（比赛记录刷新）渲染数据 */
 export interface HeadlineTourRow {
   comp: HeadlineCompInfo;
   player: { uid: number; name: string; englishName: string; sex: number; title: string; classic: { name: string; color: string } | null };
-  /** 比赛总分（score 域：time=毫秒，其余 ×1000） */
+  /** 该玩家比赛总分（排名快照口径，score 域：time=毫秒，其余 ×1000） */
   score: number;
   metric: TourMetricKey;
-  /** 成绩确立时刻＝该比赛最新一次「更新成绩」动态（type=4）时刻；无则退比赛结束时刻 */
+  /** 排序时刻＝该玩家最后一次「更新成绩」动态（type=4）时刻，钳 ≤ 比赛结束时刻 */
   createTime: number;
 }
 
@@ -860,15 +860,13 @@ export interface HeadlineTourStartRow {
   createTime: number;
 }
 
-/** 头条⑥行（比赛结束，2026-12-12 张老师比赛分类口径）渲染数据：已结束比赛，行内说明冠军与完赛人数 */
+/** 头条⑥行（比赛结束，2026-12-12 张老师比赛分类口径）渲染数据：已结束比赛，行内说明冠军 */
 export interface HeadlineTourEndRow {
   comp: HeadlineCompInfo;
   /** 第 1 名（排名快照口径，与③同源）；无参赛成绩的比赛不出⑥行 */
   player: { uid: number; name: string; englishName: string; sex: number; title: string; classic: { name: string; color: string } | null };
   /** 排序时刻=比赛结束时刻 */
   createTime: number;
-  /** 完赛人数（type6 已完赛动态条数，2026-12-12 张老师口径「结束！ X 人完赛，冠军：」） */
-  finishCount: number;
 }
 
 export type HeadlineRow =
@@ -889,12 +887,12 @@ function headlineScore(rank: number, createTimeSec: number, now: number): number
 }
 
 /** ③⑤⑥ 路候选（张老师 2026-12-12 头条比赛分类口径）：
- *  ③各比赛最佳比赛记录刷新（排名快照口径第 1 名，getTourRanking 同源现算，每赛一条）
+ *  ③各比赛记录刷新（12-12 四轮定：每赛最近三条，type4 按玩家去重取最新；
+ *    成绩=该玩家排名快照总分，getTourRanking 同源现算）
  *  ⑤比赛启动报名（未结束比赛：报名中/进行中，行时刻取对应赛事动态）
- *  ⑥比赛结束（已结束比赛 + 第 1 名是谁 + 完赛人数）。
- *  候选不设时间窗口（张老师 12-12 三轮定「有 20 场比赛比赛档就该有 9 条」——
+ *  ⑥比赛结束（已结束比赛 + 冠军是谁；12-12 四轮定完赛人数不上头条）。
  *  90 天窗口在独立列表下成了人为限制，历史金羊杯 17 届全被裁掉），take 50 兜底。
- *  ③行时刻口径（12-12 张老师指正毛盾判例）：=冠军本人最后一次「更新成绩」动态时刻
+ *  ③行时刻口径（12-12 张老师指正毛盾判例）：=该玩家本人最后一次「更新成绩」动态时刻
  *  （全赛最新 type4 会取到别人的时刻——毛盾的行显示了赵爽截止前 4 分钟的刷新时刻），
  *  且钳 ≤ 比赛结束时刻（金羊杯 10-21 补插批次判例）。 */
 async function getHeadlineCompRows(
@@ -910,16 +908,16 @@ async function getHeadlineCompRows(
     select: { id: true, alias: true, name: true, nameEn: true, shortName: true, shortNameEn: true, startTime: true, endTime: true, createTime: true, scoreMode: true, scoreConfig: true },
   });
   if (!comps.length) return { tour: [], start: [], end: [] };
-  // 各赛相关动态一把拉回 JS 分组：1=报名开始 3=正式开始 4=更新成绩 6=已完赛
+  // 各赛相关动态一把拉回 JS 分组：1=报名开始 3=正式开始 4=更新成绩
   const evs = await prisma.tournamentEvent.findMany({
-    where: { tournamentId: { in: comps.map((c) => c.id) }, type: { in: [1, 3, 4, 6] } },
+    where: { tournamentId: { in: comps.map((c) => c.id) }, type: { in: [1, 3, 4] } },
     select: { tournamentId: true, type: true, createTime: true, userId: true },
   });
   const signUpAt = new Map<number, number>(); // type1 最新时刻
   const startAt = new Map<number, number>(); // type3 最新时刻
-  const scoreAt = new Map<number, number>(); // type4 最新时刻
-  const playerScoreAt = new Map<number, Map<number, number>>(); // type4 按 (赛,玩家) 最新时刻（③行冠军本人口径）
-  const finishCount = new Map<number, number>(); // type6 条数=完赛人数
+  // type4 按 (赛→玩家→最新时刻)：③路「最近三条刷新」按玩家去重（同玩家连刷只留最新一条，
+  // 否则同一行内容重复刷屏），每赛最多出 3 条（张老师 12-12 四轮定）
+  const scoreUpdates = new Map<number, Map<number, number>>();
   for (const e of evs) {
     const cid = N(e.tournamentId);
     const ct = N(e.createTime);
@@ -927,14 +925,11 @@ async function getHeadlineCompRows(
       if (!signUpAt.has(cid) || ct > (signUpAt.get(cid) ?? 0)) signUpAt.set(cid, ct);
     } else if (e.type === 3) {
       if (!startAt.has(cid) || ct > (startAt.get(cid) ?? 0)) startAt.set(cid, ct);
-    } else if (e.type === 4) {
-      if (!scoreAt.has(cid) || ct > (scoreAt.get(cid) ?? 0)) scoreAt.set(cid, ct);
-      const uid = N(e.userId);
-      let m = playerScoreAt.get(cid);
-      if (!m) playerScoreAt.set(cid, (m = new Map()));
-      if (!m.has(uid) || ct > (m.get(uid) ?? 0)) m.set(uid, ct);
     } else {
-      finishCount.set(cid, (finishCount.get(cid) ?? 0) + 1);
+      let m = scoreUpdates.get(cid);
+      if (!m) scoreUpdates.set(cid, (m = new Map()));
+      const uid = N(e.userId);
+      if (!m.has(uid) || ct > (m.get(uid) ?? 0)) m.set(uid, ct);
     }
   }
   const out: {
@@ -955,23 +950,42 @@ async function getHeadlineCompRows(
       };
       const ended = N(c.endTime) <= now;
       try {
-        const top = (await getTourRanking(cid, 1))[0];
-        if (top) {
-          const player = { uid: top.uid, name: top.name, englishName: top.englishName, sex: top.sex, title: top.title, classic: top.classic };
-          // ③ 最佳比赛记录刷新行：时刻=冠军本人最后一次成绩动态，钳 ≤ 结束时刻
+        // limit=null 不截断（计算成本与 limit 无关，重活在 loadTourScoreInput/computePlayerScores）：
+        // ③路要按玩家取各自总分，⑥路取冠军，一次拿全
+        const ranking = await getTourRanking(cid, null);
+        if (ranking.length) {
           const conf = parseScoreConfig(c.scoreMode, c.scoreConfig);
-          const champAt = playerScoreAt.get(cid)?.get(top.uid) ?? scoreAt.get(cid) ?? N(c.endTime);
-          out.tour.push({
-            row: {
-              comp,
-              player,
-              score: top.time,
-              metric: conf?.metric ?? "time",
-              createTime: Math.min(champAt, N(c.endTime)),
-            },
-          });
-          // ⑥ 比赛结束行（要说明第 1 名是谁+完赛人数——无成绩的比赛不出）
-          if (ended) out.end.push({ row: { comp, player, createTime: N(c.endTime), finishCount: finishCount.get(cid) ?? 0 } });
+          const metric = conf?.metric ?? "time";
+          const byUid = new Map(ranking.map((r) => [r.uid, r]));
+          // ③ 记录刷新行（张老师 12-12 四轮定）：每赛最近三条（按玩家去重，取最新动态），
+          // 成绩=该玩家排名快照总分；快照里查不到的丢弃（录像不在窗口/被级别过滤等极端态）
+          const updates = [...(scoreUpdates.get(cid) ?? new Map<number, number>())]
+            .sort((a, b) => b[1] - a[1])
+            .slice(0, 3);
+          for (const [uid, ct] of updates) {
+            const rr = byUid.get(uid);
+            if (!rr) continue;
+            out.tour.push({
+              row: {
+                comp,
+                player: { uid: rr.uid, name: rr.name, englishName: rr.englishName, sex: rr.sex, title: rr.title, classic: rr.classic },
+                score: rr.time,
+                metric,
+                createTime: Math.min(ct, N(c.endTime)), // 钳 ≤ 结束时刻（金羊杯 10-21 补插批次判例）
+              },
+            });
+          }
+          // ⑥ 比赛结束行（要说明冠军是谁——无参赛成绩的比赛不出）
+          const top = ranking[0];
+          if (ended) {
+            out.end.push({
+              row: {
+                comp,
+                player: { uid: top.uid, name: top.name, englishName: top.englishName, sex: top.sex, title: top.title, classic: top.classic },
+                createTime: N(c.endTime),
+              },
+            });
+          }
         }
         // ⑤ 启动报名行（未结束比赛才有「报名中/进行中」语义）
         if (!ended) {
@@ -1134,10 +1148,12 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; compRows: 
  *        改独立列表（③⑤⑥按动态时刻倒序前 9），结构变必须升键；
  *    v12：2026-12-12 张老师三轮（毛盾判例/9 条指正）——③行时刻改冠军本人最后一次成绩动态
  *        （钳 ≤ endTime）、比赛候选去 90 天窗口、⑥行带完赛人数、同刻⑥压③ tie-break，
- *        行集/结构变必须升键 */
+ *        行集/结构变必须升键；
+ *    v13：2026-12-12 张老师四轮——③行改每赛最近三条（type4 按玩家去重）、⑥行去完赛人数
+ *        （文案「已结束！冠军：」），行集/结构变必须升键 */
 // singleFlight：头条多类查询（多路聚合，miss 窗内单条 2~4s）并发挤兑防护
 const fetchHomeHeadlines = singleFlight(
-  unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v12"], {
+  unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v13"], {
     revalidate: REVALIDATE_HOME_CACHE,
     tags: ["home-news"],
   })

@@ -2,14 +2,14 @@
 // 想清楚了再加」，原①TOP20 成绩 video 行渲染随 queries.ts 一并移除，完整实现在 d4a7d6ab 历史）：
 // 固定 9 席精选，候选统一动态排序竞争席位（张老师定：不做固定席位混排）。
 // 筛选器二轮口径（12-12 张老师指正「比赛档恒空」）：全部=统一动态排序 9 席；纪录=池内 news 行
-// （①②④）；比赛=独立列表（③最佳记录刷新/⑤启动报名/⑥结束行按动态时刻倒序前 9，
+// （①②④）；比赛=独立列表（③记录刷新/⑤启动报名/⑥结束行按动态时刻倒序前 9，
 // 见 queries.ts getHomeHeadlines.compRows——比赛行按衰减必然掉出统一池，共享池下比赛档恒空）。
 // tabs 布局二轮（同日指正）：标题+tabs 同排（全站 .news_head 形态，同首页新闻板块），
 // 底线只随 tabs 内容宽——不再独立成行撑满。
 // 行渲染：news 行与新闻流完全同款（NewsCellView，BV 极值/SUB 标签/概率气泡全保留）；
-// ③tour 行「刷新了？？？的赛事记录 YYY」（？？？=比赛简称带链接，YYY=总分）；
+// ③tour 行「刷新了？？？的赛事纪录 YYY」（？？？=比赛简称带链接，YYY=玩家总分）；
 // ⑤start 行「比赛 全称 报名进行中/正在举行」（张老师口径：点击比赛全称到详情页）；
-// ⑥end 行「比赛 全称 已结束，第一名 XXX」（张老师口径：要说明第一名是谁）。
+// ⑥end 行「{比赛全称} 已结束！冠军：XXX」（四轮张老师口径：去「比赛」开头/去完赛人数/金色）。
 // news 行不参与 24h 合并计数（recordTimes24h 恒 0）；
 // 标题尾问号 = 热门录像同款 star_help + data-tip 规则气泡（朝下弹出、允许多行）。
 
@@ -57,8 +57,9 @@ export async function HeadlinesBoard({
         <RelTime time={ct} max={TIME_YEAR} format="Y-n-j" />
       </td>
     );
-    // ③行文案（张老师 2026-12-12 定）：「XXX 刷新了？？？的赛事记录 YYY」
-    // ？？？=比赛简称带链接（title 全称）；YYY=比赛总分按计分项格式化，同样可点
+    // ③行文案（张老师 2026-12-12 四轮定）：「XXX 刷新了？？？的赛事纪录 YYY」
+    // ？？？=比赛简称带链接（title 全称）；YYY=该玩家比赛总分按计分项格式化，同样可点；
+    // 「的赛事纪录」色 #939387（张老师指定）
     if (row.kind === "tour") {
       return (
         <tr key={`t${tour.comp.id}-${rank}`}>
@@ -70,7 +71,7 @@ export async function HeadlinesBoard({
             <Link href={link} target="_blank" prefetch={false} className="score news_article news_finish_comp" title={fullName}>
               {localizedText(locale, tour.comp.shortName, tour.comp.shortNameEn)}
             </Link>
-            {t("的赛事记录")}{" "}
+            <span className="comp_record_word">{t("的赛事纪录")}</span>{" "}
             <Link href={link} target="_blank" prefetch={false} className="score record_score">
               {fmtTourScore(row.tour.metric, row.tour.score)}
             </Link>
@@ -96,9 +97,9 @@ export async function HeadlinesBoard({
         </tr>
       );
     }
-    // ⑥行（比赛结束，2026-12-12 张老师口径）：「结束！ X 人完赛，冠军：XXX」
-    // 三轮改版（张老师定）：去开头「比赛」二字；比赛全称与人名字体同款（.avatar_link）；
-    // 文案「结束！{n} 人完赛，冠军：」金色（同官方事件 .comp_ev_official）
+    // ⑥行（比赛结束，2026-12-12 张老师口径）：「{比赛全称} 已结束！冠军：XXX」
+    // 四轮改版（张老师定）：去开头「比赛」二字；比赛全称与人名字体同款（.avatar_link）；
+    // 去完赛人数（不上头条）；文案「已结束！冠军：」金色（同官方事件 .comp_ev_official）
     return (
       <tr key={`e${tour.comp.id}-${rank}`}>
         <td>
@@ -106,7 +107,7 @@ export async function HeadlinesBoard({
           <Link href={link} target="_blank" prefetch={false} className="avatar_link" title={fullName}>
             {fullName}
           </Link>
-          <b className="comp_ev_official">{t("结束！{n} 人完赛，冠军：", { n: row.tour.finishCount })}</b>
+          <b className="comp_ev_official">{t("已结束！冠军：")}</b>
           <AvatarCell id={row.tour.player.uid} name={row.tour.player.name} englishName={row.tour.player.englishName} sex={row.tour.player.sex} className="author" gender="small" link />
           <FitBadge title={meta.title} classic={meta.classic} link hideName={locale === "en"} />
         </td>
@@ -135,7 +136,7 @@ export async function HeadlinesBoard({
       <span
         className="star_help"
         data-tip={t(
-          "筛选器可按「纪录 / 比赛」分档查看：纪录=各级别时间 / 3BV/s / STNB 进入全站 TOP200 的新纪录、刷新全站 3BV 最大或最小界限的录像、SUB 大关（SUB100~SUB30）高级时间纪录；比赛=比赛报名/进行中、比赛结束（含冠军与完赛人数）与各比赛最佳比赛记录刷新，按动态时间倒序独立列出。全部档下所有符合头条标准的候选一起按“TOP质量系数（1.4 − 0.2·lg(TOP排名)，限 0.7~1.4）÷ 动态天数^1.2”排序取前 9 条：质量越高，停留时间越长。"
+          "筛选器可按「纪录 / 比赛」分档查看：纪录=各级别时间 / 3BV/s / STNB 进入全站 TOP200 的新纪录、刷新全站 3BV 最大或最小界限的录像、SUB 大关（SUB100~SUB30）高级时间纪录；比赛=比赛报名/进行中、比赛结束（含冠军）与各比赛最近三条比赛记录刷新，按动态时间倒序独立列出。全部档下所有符合头条标准的候选一起按“TOP质量系数（1.4 − 0.2·lg(TOP排名)，限 0.7~1.4）÷ 动态天数^1.2”排序取前 9 条：质量越高，停留时间越长。"
         )}
       >
         <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">

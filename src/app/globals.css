@@ -5759,6 +5759,10 @@ body #page.ranking_old .ranking_box {
   font-size: 16px;
   font-weight: bold;
 }
+/* ③行「的赛事纪录」（2026-12-12 四轮张老师定）：#939387（legacy 正文灰，非链接非成绩位） */
+#headlines .comp_record_word {
+  color: #939387;
+}
 #headlines .score {
   color: #fdc61a;
   font-size: 16px;
@@ -8252,7 +8256,10 @@ body #page {
 }
 /* 头条板块（2026-12-12）：标题+tabs 同排复用 .news_head，h2 同 h1 清 legacy 边距
    （否则 flex-end 对齐时底线/文字错位，与当年 h1 同一坑） */
-.news_head h2 {
+/* 头条板块（2026-12-12）：标题+tabs 同排复用 .news_head，h2 同 h1 清 legacy 边距。
+   ⚠️ 必须带 #headlines 前缀——#headlines h2 { margin: 0 0 19.5px } 是 ID 选择器，
+   单 .news_head h2 压不住（实测标题被 19.5px 下边距抬离 tabs 底线，23:02 张老师指正） */
+#headlines .news_head h2 {
   margin: 0;
 }
 .news_head h1.gray {
