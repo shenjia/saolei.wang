@@ -635,21 +635,26 @@ function newsTimesMap(rows: { id: bigint; times?: bigint | null }[]): Map<number
   );
 }
 
-// ---------- 首页头条板块（2026-12-12 四类新口径；12-11 张老师定「TOP 成绩先下掉，想清楚了再加」，
+// ---------- 首页头条板块（2026-12-12 四类新口径 + 全部/纪录/比赛筛选器；
+//            12-11 张老师定「TOP 成绩先下掉，想清楚了再加」，
 //            原①TOP20 成绩 video 路整体移除——完整实现在 d4a7d6ab 历史，加回时从那里取） ----------
 //
-// 新闻流之上的固定 9 席精选（不翻页），四类候选两路汇聚：
+// 新闻流之上的固定 9 席精选（不翻页），候选两路汇聚后统一动态排序（张老师定：
+// 不做固定席位混排，所有符合头条标准的候选一起按动态排序竞争 9 席；前端筛选器
+// 全部/纪录/比赛只是对这 9 席按类别显隐，见 HeadlinesTabs）：
 // news 路（①②④，候选集＝当前首页新闻口径可见行的子集，newsFeedSqlParts({home:true}) 全套：
 //   类型白名单 + 首创行/exp_time/ranked 闸 + 3BV/s 500 名闸 + 同人合并隐藏）：
 //   ① 各级别时间 / 3BV/s / STNB 进入全站 TOP200 的新纪录（cr 与第 200 名阈值比）；
 //   ② 各级别刷新全站 3BV 最大或最小界限的录像（vi.board_3bv 达当前极值，board_3bv 才是口径表）；
 //   ④ 刷出整数 SUB 标签（限 100 以内）的高级时间纪录（subMilestone 同口径跨档：or ≥ g 且 cr < g）；
-// tour 路（③）：各比赛的最佳比赛记录＝排名快照口径第 1 名（getTourRanking 同源现算），
-//   同比赛只留最好成绩一条（每场只取冠军）。
+// comp 路（③⑤⑥，getHeadlineCompRows）：
+//   ③ 各比赛的最佳比赛记录刷新（排名快照口径第 1 名，getTourRanking 同源现算）；
+//   ⑤ 比赛启动报名（未结束比赛的报名中/进行中行）；
+//   ⑥ 比赛结束（已结束比赛 + 第 1 名是谁）。
 // 排序＝TOP 质量系数（1.4 − 0.2·lg(TOP排名)，限 0.7~1.4）÷ 动态天数^1.2 重力衰减。
 // TOP 排名取法（张老师定）：时间/3BV/s/STNB 按玩家榜（user_scores / user_stnb_best）严格更优数+1；
-//   ②BV 界限刷新与③比赛第 1 名顶格 1.4；④SUB 标签按 SUB 档秒值当排名。同一条行多维度命中取系数最大者；
-//   同人同级别只留综合分最高的一条（③行无级别，同人留一条）。
+//   ②BV 界限刷新与③⑤⑥比赛三类行顶格 1.4；④SUB 标签按 SUB 档秒值当排名。同一条行多维度命中取系数最大者；
+//   同人同级别只留综合分最高的一条（③行无级别按同人留一条；⑤⑥行主体是比赛，每赛一条）。
 // 阈值/排名底表走 gate 5min 缓存 + JS 二分（替代逐行相关子查询）；改口径必须升 home-headlines 缓存键版本。
 /** 头条收录名次阈值（张老师 2026-12-12 四类口径）：TOP200 新纪录 */
 const HEADLINE_RANK_NEW = 200;
@@ -822,9 +827,19 @@ async function loadRankTables(): Promise<RankTables> {
 
 // ---------------- 行类型与打分 ----------------
 
-/** 头条③行（比赛第 1 名）渲染数据 */
+/** 头条比赛行共用的比赛简介（③⑤⑥ 三路同构） */
+export interface HeadlineCompInfo {
+  id: number;
+  alias: string;
+  name: string;
+  nameEn: string;
+  shortName: string;
+  shortNameEn: string;
+}
+
+/** 头条③行（比赛最佳记录刷新）渲染数据 */
 export interface HeadlineTourRow {
-  comp: { id: number; alias: string; name: string; nameEn: string; shortName: string; shortNameEn: string };
+  comp: HeadlineCompInfo;
   player: { uid: number; name: string; englishName: string; sex: number; title: string; classic: { name: string; color: string } | null };
   /** 比赛总分（score 域：time=毫秒，其余 ×1000） */
   score: number;
@@ -833,9 +848,29 @@ export interface HeadlineTourRow {
   createTime: number;
 }
 
+/** 头条⑤行（比赛启动报名，2026-12-12 张老师比赛分类口径）渲染数据：未结束比赛 */
+export interface HeadlineTourStartRow {
+  comp: HeadlineCompInfo;
+  /** signup=报名中（未开赛）；ongoing=进行中（已开赛未结束） */
+  phase: "signup" | "ongoing";
+  /** 排序时刻：报名中=报名开始（type1 动态，无则比赛创建时刻）；进行中=正式开始（type3 动态，无则 startTime） */
+  createTime: number;
+}
+
+/** 头条⑥行（比赛结束，2026-12-12 张老师比赛分类口径）渲染数据：已结束比赛，行内说明第 1 名 */
+export interface HeadlineTourEndRow {
+  comp: HeadlineCompInfo;
+  /** 第 1 名（排名快照口径，与③同源）；无参赛成绩的比赛不出⑥行 */
+  player: { uid: number; name: string; englishName: string; sex: number; title: string; classic: { name: string; color: string } | null };
+  /** 排序时刻=比赛结束时刻 */
+  createTime: number;
+}
+
 export type HeadlineRow =
   | { kind: "news"; score: number; news: NewsItem }
-  | { kind: "tour"; score: number; tour: HeadlineTourRow };
+  | { kind: "tour"; score: number; tour: HeadlineTourRow }
+  | { kind: "tourStart"; score: number; tour: HeadlineTourStartRow }
+  | { kind: "tourEnd"; score: number; tour: HeadlineTourEndRow };
 
 /** TOP 质量系数（张老师 2026-12-12 定）：1.4 − 0.2·lg(TOP排名)，限 0.7~1.4 */
 function headlineCoef(rank: number): number {
@@ -843,55 +878,99 @@ function headlineCoef(rank: number): number {
 }
 
 function headlineScore(rank: number, createTimeSec: number, now: number): number {
-  return headlineCoef(rank) / Math.pow((now - createTimeSec) / 86400 + 1, HOT_VIDEO_GRAVITY);
+  // 年龄钳制 ≥0：行时刻在未来（测试数据/钟差）时底数为负，Math.pow(负数,1.2)=NaN 会把行挤出排序
+  const age = Math.max(0, (now - createTimeSec) / 86400);
+  return headlineCoef(rank) / Math.pow(age + 1, HOT_VIDEO_GRAVITY);
 }
 
-/** ③ 路：各比赛最佳比赛记录=排名快照口径第 1 名（getTourRanking 同源现算，limit=1）。
- *  只取近 90 天内结束的比赛（更早的行按重力衰减进不了前 9，省掉历史比赛的全量算分） */
-async function getHeadlineTourRows(): Promise<{ row: HeadlineTourRow }[]> {
-  const since = Math.floor(Date.now() / 1000) - 90 * 86400;
+/** ③⑤⑥ 路候选（张老师 2026-12-12 头条比赛分类口径，全部参与统一动态排序）：
+ *  ③各比赛最佳比赛记录刷新（排名快照口径第 1 名，getTourRanking 同源现算，每赛一条）
+ *  ⑤比赛启动报名（未结束比赛：报名中/进行中，行时刻取对应赛事动态）
+ *  ⑥比赛结束（已结束比赛 + 第 1 名是谁）。
+ *  候选=endTime 在近 90 天内（含未结束）的比赛——更早的行按重力衰减（÷天数^1.2）
+ *  数学上进不了前 9，此窗口只裁掉衰减后必然归零的候选，不是人为收录限制
+ *  （张老师定「所有比赛都参与动态排序」）。三类行 TOP 质量系数均顶格 1.4。 */
+async function getHeadlineCompRows(
+  now: number
+): Promise<{
+  tour: { row: HeadlineTourRow }[];
+  start: { row: HeadlineTourStartRow }[];
+  end: { row: HeadlineTourEndRow }[];
+}> {
+  const since = now - 90 * 86400;
   const comps = await prisma.tournament.findMany({
     where: { endTime: { gte: since } },
-    orderBy: { endTime: "desc" },
-    take: 15,
-    select: { id: true, alias: true, name: true, nameEn: true, shortName: true, shortNameEn: true, endTime: true, scoreMode: true, scoreConfig: true },
+    orderBy: { endTime: "desc" }, // 未结束的排前，再接已结束的近 90 天
+    take: 25,
+    select: { id: true, alias: true, name: true, nameEn: true, shortName: true, shortNameEn: true, startTime: true, endTime: true, createTime: true, scoreMode: true, scoreConfig: true },
   });
-  if (!comps.length) return [];
-  const rows = await Promise.all(
-    comps.map(async (c): Promise<{ row: HeadlineTourRow } | null> => {
+  if (!comps.length) return { tour: [], start: [], end: [] };
+  // 各赛相关动态最新时刻一把拉回 JS 分组：1=报名开始 3=正式开始 4=更新成绩
+  const evs = await prisma.tournamentEvent.findMany({
+    where: { tournamentId: { in: comps.map((c) => c.id) }, type: { in: [1, 3, 4] } },
+    select: { tournamentId: true, type: true, createTime: true },
+  });
+  const signUpAt = new Map<number, number>(); // type1 最新时刻
+  const startAt = new Map<number, number>(); // type3 最新时刻
+  const scoreAt = new Map<number, number>(); // type4 最新时刻
+  for (const e of evs) {
+    const cid = N(e.tournamentId);
+    const ct = N(e.createTime);
+    const m = e.type === 1 ? signUpAt : e.type === 3 ? startAt : scoreAt;
+    if (!m.has(cid) || ct > (m.get(cid) ?? 0)) m.set(cid, ct);
+  }
+  const out: {
+    tour: { row: HeadlineTourRow }[];
+    start: { row: HeadlineTourStartRow }[];
+    end: { row: HeadlineTourEndRow }[];
+  } = { tour: [], start: [], end: [] };
+  await Promise.all(
+    comps.map(async (c) => {
+      const cid = Number(c.id);
+      const comp: HeadlineCompInfo = {
+        id: cid,
+        alias: c.alias ?? "",
+        name: c.name,
+        nameEn: c.nameEn ?? "",
+        shortName: c.shortName,
+        shortNameEn: c.shortNameEn ?? "",
+      };
+      const ended = N(c.endTime) <= now;
       try {
-        const top = (await getTourRanking(Number(c.id), 1))[0];
-        if (!top) return null;
-        // 成绩确立时刻=该比赛最新一次「更新成绩」动态（type=4）；无则退比赛结束时刻
-        const ev = await prisma.tournamentEvent.groupBy({
-          by: ["tournamentId"],
-          where: { tournamentId: c.id, type: 4 },
-          _max: { createTime: true },
-        });
-        const conf = parseScoreConfig(c.scoreMode, c.scoreConfig);
-        return {
-          row: {
-            comp: {
-              id: Number(c.id),
-              alias: c.alias ?? "",
-              name: c.name,
-              nameEn: c.nameEn ?? "",
-              shortName: c.shortName,
-              shortNameEn: c.shortNameEn ?? "",
+        const top = (await getTourRanking(cid, 1))[0];
+        if (top) {
+          const player = { uid: top.uid, name: top.name, englishName: top.englishName, sex: top.sex, title: top.title, classic: top.classic };
+          // ③ 最佳比赛记录刷新行
+          const conf = parseScoreConfig(c.scoreMode, c.scoreConfig);
+          out.tour.push({
+            row: {
+              comp,
+              player,
+              score: top.time,
+              metric: conf?.metric ?? "time",
+              createTime: scoreAt.get(cid) ?? N(c.endTime),
             },
-            player: { uid: top.uid, name: top.name, englishName: top.englishName, sex: top.sex, title: top.title, classic: top.classic },
-            score: top.time,
-            metric: conf?.metric ?? "time",
-            createTime: ev[0]?._max.createTime ? N(ev[0]._max.createTime) : N(c.endTime),
-          },
-        };
+          });
+          // ⑥ 比赛结束行（要说明第 1 名是谁——无成绩的比赛不出）
+          if (ended) out.end.push({ row: { comp, player, createTime: N(c.endTime) } });
+        }
+        // ⑤ 启动报名行（未结束比赛才有「报名中/进行中」语义）
+        if (!ended) {
+          const ongoing = now >= N(c.startTime);
+          out.start.push({
+            row: {
+              comp,
+              phase: ongoing ? "ongoing" : "signup",
+              createTime: ongoing ? (startAt.get(cid) ?? N(c.startTime)) : (signUpAt.get(cid) ?? N(c.createTime)),
+            },
+          });
+        }
       } catch (e) {
-        console.warn("[headlines] tour row 失败", String(c.id), e);
-        return null;
+        console.warn("[headlines] comp row 失败", String(cid), e);
       }
     })
   );
-  return rows.filter((x): x is { row: HeadlineTourRow } => x !== null);
+  return out;
 }
 
 /** 两路候选 → 统一 TOP 质量系数打分 → 同人同级别去重（③行无级别按同人去重）→ 综合分序前 9 */
@@ -920,7 +999,7 @@ async function getHomeHeadlinesImpl(): Promise<HeadlineRow[]> {
     }[]>(newsSql, ...base.params, ...hc.params),
     loadRankTables(),
   ]);
-  const tourRows = await getHeadlineTourRows();
+  const { tour: tourRows, start: startRows, end: endRows } = await getHeadlineCompRows(now);
 
   // 统一打分 + 去重池：key=uid:level（③行 level 缺失→uid:tour，同人多比赛留综合分最高一条）
   const pool = new Map<string, { score: number; row: HeadlineRow }>();
@@ -956,8 +1035,15 @@ async function getHomeHeadlinesImpl(): Promise<HeadlineRow[]> {
       news: { id: N(r.id) } as unknown as NewsItem, // 占位，getNews 后回填
     });
   }
+  // ③ 同人多比赛留综合分最高一条（行主体=玩家）；⑤⑥ 每赛一条（行主体=比赛，key=赛 id）
   for (const t of tourRows) {
     push(`${t.row.player.uid}:tour`, 1, t.row.createTime, { kind: "tour", score: 0, tour: t.row });
+  }
+  for (const s of startRows) {
+    push(`tstart:${s.row.comp.id}`, 1, s.row.createTime, { kind: "tourStart", score: 0, tour: s.row });
+  }
+  for (const e of endRows) {
+    push(`tend:${e.row.comp.id}`, 1, e.row.createTime, { kind: "tourEnd", score: 0, tour: e.row });
   }
 
   const sorted = [...pool.values()].sort((a, b) => b.score - a.score).slice(0, HOME_HEADLINE_NUMBER);
@@ -1005,10 +1091,12 @@ async function getHomeHeadlinesImpl(): Promise<HeadlineRow[]> {
  *    v7：2026-12-12 候选池白名单撤 STAR(54)/NEWBIE(10)（头条四类实际不受影响，保险升键）；
  *    v8：2026-12-12 五类新口径（①TOP20 成绩 video 路 ②TOP200 新纪录 ③BV 界限 ④比赛第 1 名
  *        ⑤SUB 大关 + TOP 质量系数），行集/结构全变必须升键；
- *    v9：2026-12-11 张老师定「TOP 成绩先下掉」——①video 路整体移除（四类），行集/结构变升键 */
-// singleFlight：头条五类查询（多路聚合，miss 窗内单条 2~4s）并发挤兑防护
+ *    v9：2026-12-11 张老师定「TOP 成绩先下掉」——①video 路整体移除（四类），行集/结构变升键；
+ *    v10：2026-12-12 头条筛选器（全部/纪录/比赛）——比赛路扩为三类行（③刷新 ⑤启动报名
+ *        ⑥结束+第 1 名），行集/结构变必须升键 */
+// singleFlight：头条多类查询（多路聚合，miss 窗内单条 2~4s）并发挤兑防护
 const fetchHomeHeadlines = singleFlight(
-  unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v9"], {
+  unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v10"], {
     revalidate: REVALIDATE_HOME_CACHE,
     tags: ["home-news"],
   })

@@ -222,6 +222,8 @@ export default async function HomePage() {
         classic: n.authorTitles?.c ?? null,
       };
     }
+    // ⑤启动报名行无玩家主体（空称号）；③刷新行/⑥结束行玩家=第 1 名，同 getTourRanking 评定源
+    if (r.kind === "tourStart") return { title: "", classic: null };
     return { title: r.tour.player.title, classic: r.tour.player.classic };
   });
 
