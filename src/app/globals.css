@@ -8450,8 +8450,8 @@ body #page.ranking_old .page_head {
       min-width: 0;
     }
     /* 地区内页 head_dense 深档：标题带「（地区名）」比其他榜多 ~120px（最长
-       「中国香港」need 682 vs 62% 版式最窄 headW 662，缺 20px）——tab 内距再收
-       8→6（省 24）+ 搜索框输入宽 120→106（省 14），共省 38px、留 18px 富余 */
+       「中国香港」need 682 vs 62% 版式最窄 headW 662）——tab 内距再收 8→6（省 24）。
+       （搜索框输入宽原在此收 120→106，2026-12-11 基础宽已缩到 70px，覆盖删除） */
     body #page.ranking_old.main .page_head.head_dense .ranking_tabs a,
     body #page.ranking_old.main .page_head.head_dense .ranking_tabs span {
       padding: 9px 6px;
@@ -8463,9 +8463,6 @@ body #page.ranking_old .page_head {
     }
     body #page.ranking_old.main .page_head.head_dense .ranking_nav {
       gap: 8px;
-    }
-    body #page.ranking_old.main .page_head.head_dense .goto_form .goto_search input {
-      width: 106px;
     }
   }
   /* 无搜索框的页：仅极窄才收紧（地区总榜双栏左轨页头 520）；
@@ -8507,7 +8504,7 @@ body #page.ranking_old .page_head {
   border: 0;
   background: none;
   padding: 4px 0;
-  width: 120px;
+  width: 70px; /* 恰放下 5 个汉字（placeholder「姓名或ID」/ en「Name / ID」），2026-12-11 张老师要求缩短——给 tab 行腾宽度，英文版不再折行 */
   color: #f8f8f2;
   font-size: 14px;
 }
