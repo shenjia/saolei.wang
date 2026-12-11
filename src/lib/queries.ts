@@ -52,8 +52,9 @@ import {
 } from "./config";
 import { publishNews } from "./news";
 import { rebuildUserRanksOnce } from "./userrank";
-import { parseScoreConfig } from "./tournament";
+import { parseScoreConfig, getTourRanking } from "./tournament";
 import type { TourMetricKey } from "./tour-metric";
+import { subMilestone } from "./sub-milestone";
 import { decodeLegacyEntities, scoreTime, videoCommentNotice } from "./format";
 import { liftExpiredBans } from "./ban";
 import { AVATAR_UPLOAD_PREFIX } from "./avatar";
@@ -561,23 +562,28 @@ function newsTimesMap(rows: { id: bigint; times?: bigint | null }[]): Map<number
   );
 }
 
-// ---------- 首页头条板块（2026-12-12 张老师定，dev 先行） ----------
+// ---------- 首页头条板块（2026-12-12 五类新口径，张老师定） ----------
 //
-// 新闻流之上的固定 9 席精选（不翻页）。候选集＝**当前首页新闻口径可见行**的子集
-// （newsFeedSqlParts({home:true}) 全套：类型白名单 + 首创行/exp_time/ranked 闸 + 3BV/s 500 名闸 +
-// 同人合并隐藏——被新闻流合并掉的行头条同样不收，用户视角一致），再按以下任一条件命中：
-// ① 各级别 TOP30 好成绩：时间（user_scores.*_time 升序第 30 名）、3BV/s（*_3bvs 降序第 30 名）、
-//    STNB（user_stnb_best 按级别 stnb 降序第 30 名）——动态新成绩 ≥/≤ 对应阈值；
-// ② 各级别全站 3BV 最大/最小的录像（video JOIN video_info 现算极值，board_3bv 才是口径表）；
-// ③ SUB50 玩家（当前高级最好成绩 <50s）的破纪录动态；
-// ④ 刷出 SUB 标签的高级时间纪录（subMilestone 同口径：or ≥ g 且 cr < g，g∈{30..60 步5, 70..100 步10}）。
-// 排序＝热门录像同款质量系数（√(STNB/100) 限 0.7~1.4，无 metrics 兜底 STNB=100）
-// 除以动态天数^1.2 重力衰减——越新、质量越高越占优；同人同级别只留综合分最高的一条。
-// 值一律走 ? 参数；改口径必须升 home-headlines 缓存键版本。
-/** 头条收录名次阈值（各级别前 N 名） */
-const HEADLINE_RANK = 30;
-/** SUB50 玩家门槛（高级最好成绩毫秒） */
-const HEADLINE_SUB50_MS = 50000;
+// 新闻流之上的固定 9 席精选（不翻页），五类候选三路汇聚：
+// news 路（②③⑤，候选集＝当前首页新闻口径可见行的子集，newsFeedSqlParts({home:true}) 全套：
+//   类型白名单 + 首创行/exp_time/ranked 闸 + 3BV/s 500 名闸 + 同人合并隐藏）：
+//   ② 各级别时间 / 3BV/s / STNB 进入全站 TOP200 的新纪录（cr 与第 200 名阈值比）；
+//   ③ 各级别刷新全站 3BV 最大或最小界限的录像（vi.board_3bv 达当前极值，board_3bv 才是口径表）；
+//   ⑤ 刷出整数 SUB 标签（限 100 以内）的高级时间纪录（subMilestone 同口径跨档：or ≥ g 且 cr < g）；
+// video 路（①，不要求破 PB——候选池扩到录像表）：
+//   ① 各级别时间 / 3BV/s / STNB / IOE 进入全站 TOP20 的成绩（vi.real_time / vm.bvs×1000 /
+//     vm.stnb / vm.ioe 与第 20 名阈值比）；
+// tour 路（④）：各比赛的最佳比赛记录＝排名快照口径第 1 名（getTourRanking 同源现算），
+//   同比赛只留最好成绩一条（每场只取冠军）。
+// 排序＝TOP 质量系数（1.4 − 0.2·lg(TOP排名)，限 0.7~1.4）÷ 动态天数^1.2 重力衰减。
+// TOP 排名取法（张老师定）：时间/3BV/s/STNB 按玩家榜（user_scores / user_stnb_best）严格更优数+1，
+//   IOE 无玩家落盘表按录像维度；③BV 界限刷新与④比赛第 1 名顶格 1.4；
+//   ⑤SUB 标签按 SUB 档秒值当排名。同一条行多维度命中取系数最大者；
+//   同人同级别只留综合分最高的一条（④行无级别，同人留一条）。
+// 阈值/排名底表走 gate 5min 缓存 + JS 二分（替代逐行相关子查询）；改口径必须升 home-headlines 缓存键版本。
+/** 头条收录名次阈值（张老师 2026-12-12 五类口径）：①TOP20 成绩 ②TOP200 新纪录 */
+const HEADLINE_RANK_TOP = 20;
+const HEADLINE_RANK_NEW = 200;
 /** SUB 大关档位（subMilestone 同款：60 以下每 5s、以上每 10s），降序排列 */
 const HEADLINE_SUB_GATES = [100, 90, 80, 70, 60, 55, 50, 45, 40, 35, 30];
 
@@ -588,176 +594,484 @@ function newsOrNumSql(a: string): string {
 }
 
 interface HeadlineGate {
-  /** 各级别时间第 30 名（毫秒，升序第 30；新成绩 ≤ 阈值入选） */
-  time: { beg: number; int: number; exp: number };
-  /** 各级别 3BV/s 第 30 名（score 域 ×1000，降序第 30；新成绩 ≥ 阈值入选） */
-  bvs: { beg: number; int: number; exp: number };
-  /** 各级别 STNB 第 30 名（user_stnb_best 降序第 30；录像 stnb ≥ 阈值入选） */
-  stnb: { beg: number; int: number; exp: number };
-  /** 各级别 IOE 第 30 名（2026-12-12 张老师定 TOP30 增加 IOE：IOE 无玩家维度落盘表，
-   *  按录像维度 video_metrics.ioe 降序第 30 名；录像 ioe ≥ 阈值入选） */
-  ioe: { beg: number; int: number; exp: number };
+  /** 各级别时间第 20 名（毫秒）——①TOP20 成绩闸（video 路） */
+  time20: { beg: number; int: number; exp: number };
+  /** 各级别时间第 200 名（毫秒）——②TOP200 新纪录闸（news 路） */
+  time200: { beg: number; int: number; exp: number };
+  /** 各级别 3BV/s 第 20/200 名（score 域 ×1000，降序；新成绩 ≥ 阈值入选） */
+  bvs20: { beg: number; int: number; exp: number };
+  bvs200: { beg: number; int: number; exp: number };
+  /** 各级别 STNB 第 20/200 名（user_stnb_best 降序；录像 stnb ≥ 阈值入选） */
+  stnb20: { beg: number; int: number; exp: number };
+  stnb200: { beg: number; int: number; exp: number };
+  /** 各级别 IOE 第 20 名（IOE 无玩家维度落盘表，按录像维度 video_metrics.ioe 降序） */
+  ioe20: { beg: number; int: number; exp: number };
   /** 各级别全站 3BV 最大/最小（video JOIN video_info，board_3bv 口径） */
   bvMax: { beg: number; int: number; exp: number };
   bvMin: { beg: number; int: number; exp: number };
 }
 
+type GateTri = { beg: number; int: number; exp: number };
+
+/** 玩家榜第 N 名（user_scores 单列 skip 取值）；N 超过在榜行数时 findFirst 返回 null → 0 */
+function gateTriPick(beg: number | null | undefined, int: number | null | undefined, exp: number | null | undefined): GateTri {
+  return { beg: beg ?? 0, int: int ?? 0, exp: exp ?? 0 };
+}
+
 async function headlineGateImpl(): Promise<HeadlineGate> {
-  const skip = HEADLINE_RANK - 1;
-  const [tB, tI, tE, bB, bI, bE, sB, sI, sE, bv, ioeRows] = await Promise.all([
-    prisma.userScores.findFirst({ where: { begTime: { gt: 0 } }, orderBy: { begTime: "asc" }, skip, select: { begTime: true } }),
-    prisma.userScores.findFirst({ where: { intTime: { gt: 0 } }, orderBy: { intTime: "asc" }, skip, select: { intTime: true } }),
-    prisma.userScores.findFirst({ where: { expTime: { gt: 0 } }, orderBy: { expTime: "asc" }, skip, select: { expTime: true } }),
-    prisma.userScores.findFirst({ where: { beg3bvs: { gt: 0 } }, orderBy: { beg3bvs: "desc" }, skip, select: { beg3bvs: true } }),
-    prisma.userScores.findFirst({ where: { int3bvs: { gt: 0 } }, orderBy: { int3bvs: "desc" }, skip, select: { int3bvs: true } }),
-    prisma.userScores.findFirst({ where: { exp3bvs: { gt: 0 } }, orderBy: { exp3bvs: "desc" }, skip, select: { exp3bvs: true } }),
-    prisma.userStnbBest.findFirst({ where: { level: "beg", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip, select: { stnb: true } }),
-    prisma.userStnbBest.findFirst({ where: { level: "int", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip, select: { stnb: true } }),
-    prisma.userStnbBest.findFirst({ where: { level: "exp", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip, select: { stnb: true } }),
-    prisma.$queryRawUnsafe<{ level: string; mx: bigint; mn: bigint }[]>(
-      `SELECT v.level, MAX(vi.board_3bv) AS mx, MIN(vi.board_3bv) AS mn
+  const s20 = HEADLINE_RANK_TOP - 1;
+  const s200 = HEADLINE_RANK_NEW - 1;
+  const [t20B, t20I, t20E, t2B, t2I, t2E, b20B, b20I, b20E, b2B, b2I, b2E, s20B, s20I, s20E, s2B, s2I, s2E, bv, ioeRows] =
+    await Promise.all([
+      prisma.userScores.findFirst({ where: { begTime: { gt: 0 } }, orderBy: { begTime: "asc" }, skip: s20, select: { begTime: true } }),
+      prisma.userScores.findFirst({ where: { intTime: { gt: 0 } }, orderBy: { intTime: "asc" }, skip: s20, select: { intTime: true } }),
+      prisma.userScores.findFirst({ where: { expTime: { gt: 0 } }, orderBy: { expTime: "asc" }, skip: s20, select: { expTime: true } }),
+      prisma.userScores.findFirst({ where: { begTime: { gt: 0 } }, orderBy: { begTime: "asc" }, skip: s200, select: { begTime: true } }),
+      prisma.userScores.findFirst({ where: { intTime: { gt: 0 } }, orderBy: { intTime: "asc" }, skip: s200, select: { intTime: true } }),
+      prisma.userScores.findFirst({ where: { expTime: { gt: 0 } }, orderBy: { expTime: "asc" }, skip: s200, select: { expTime: true } }),
+      prisma.userScores.findFirst({ where: { beg3bvs: { gt: 0 } }, orderBy: { beg3bvs: "desc" }, skip: s20, select: { beg3bvs: true } }),
+      prisma.userScores.findFirst({ where: { int3bvs: { gt: 0 } }, orderBy: { int3bvs: "desc" }, skip: s20, select: { int3bvs: true } }),
+      prisma.userScores.findFirst({ where: { exp3bvs: { gt: 0 } }, orderBy: { exp3bvs: "desc" }, skip: s20, select: { exp3bvs: true } }),
+      prisma.userScores.findFirst({ where: { beg3bvs: { gt: 0 } }, orderBy: { beg3bvs: "desc" }, skip: s200, select: { beg3bvs: true } }),
+      prisma.userScores.findFirst({ where: { int3bvs: { gt: 0 } }, orderBy: { int3bvs: "desc" }, skip: s200, select: { int3bvs: true } }),
+      prisma.userScores.findFirst({ where: { exp3bvs: { gt: 0 } }, orderBy: { exp3bvs: "desc" }, skip: s200, select: { exp3bvs: true } }),
+      prisma.userStnbBest.findFirst({ where: { level: "beg", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s20, select: { stnb: true } }),
+      prisma.userStnbBest.findFirst({ where: { level: "int", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s20, select: { stnb: true } }),
+      prisma.userStnbBest.findFirst({ where: { level: "exp", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s20, select: { stnb: true } }),
+      prisma.userStnbBest.findFirst({ where: { level: "beg", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s200, select: { stnb: true } }),
+      prisma.userStnbBest.findFirst({ where: { level: "int", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s200, select: { stnb: true } }),
+      prisma.userStnbBest.findFirst({ where: { level: "exp", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s200, select: { stnb: true } }),
+      prisma.$queryRawUnsafe<{ level: string; mx: bigint; mn: bigint }[]>(
+        `SELECT v.level, MAX(vi.board_3bv) AS mx, MIN(vi.board_3bv) AS mn
        FROM video v JOIN video_info vi ON vi.id = v.id
        WHERE v.status <> ${VIDEO_STATUS.BANNED} AND v.level IN ('beg','int','exp') GROUP BY v.level`
-    ),
-    // IOE 第 30 名（2026-12-12 TOP30 增加 IOE）：录像维度 video_metrics.ioe 按级别降序
-    prisma.$queryRawUnsafe<{ level: string; ioe: number }[]>(
-      `SELECT t.level, t.ioe FROM (
+      ),
+      // IOE 第 20 名：录像维度 video_metrics.ioe 按级别降序
+      prisma.$queryRawUnsafe<{ level: string; ioe: number }[]>(
+        `SELECT t.level, t.ioe FROM (
          SELECT v.level AS level, vm.ioe AS ioe,
            ROW_NUMBER() OVER (PARTITION BY v.level ORDER BY vm.ioe DESC) AS rn
          FROM video v JOIN video_metrics vm ON vm.id = v.id
          WHERE v.status <> ${VIDEO_STATUS.BANNED} AND v.level IN ('beg','int','exp') AND vm.ioe > 0
-       ) t WHERE t.rn = ${HEADLINE_RANK}`
-    ),
-  ]);
+       ) t WHERE t.rn = ${HEADLINE_RANK_TOP}`
+      ),
+    ]);
   const mx = new Map(bv.map((r) => [r.level, N(r.mx)]));
   const mn = new Map(bv.map((r) => [r.level, N(r.mn)]));
   const ioe = new Map(ioeRows.map((r) => [r.level, r.ioe]));
+  const ioeTri = (): GateTri => ({ beg: ioe.get("beg") ?? 0, int: ioe.get("int") ?? 0, exp: ioe.get("exp") ?? 0 });
   return {
-    time: { beg: tB?.begTime ?? 0, int: tI?.intTime ?? 0, exp: tE?.expTime ?? 0 },
-    bvs: { beg: bB?.beg3bvs ?? 0, int: bI?.int3bvs ?? 0, exp: bE?.exp3bvs ?? 0 },
-    stnb: { beg: sB?.stnb ?? 0, int: sI?.stnb ?? 0, exp: sE?.stnb ?? 0 },
-    ioe: { beg: ioe.get("beg") ?? 0, int: ioe.get("int") ?? 0, exp: ioe.get("exp") ?? 0 },
+    time20: gateTriPick(t20B?.begTime, t20I?.intTime, t20E?.expTime),
+    time200: gateTriPick(t2B?.begTime, t2I?.intTime, t2E?.expTime),
+    bvs20: gateTriPick(b20B?.beg3bvs, b20I?.int3bvs, b20E?.exp3bvs),
+    bvs200: gateTriPick(b2B?.beg3bvs, b2I?.int3bvs, b2E?.exp3bvs),
+    stnb20: gateTriPick(s20B?.stnb, s20I?.stnb, s20E?.stnb),
+    stnb200: gateTriPick(s2B?.stnb, s2I?.stnb, s2E?.stnb),
+    ioe20: ioeTri(),
     bvMax: { beg: mx.get("beg") ?? 0, int: mx.get("int") ?? 0, exp: mx.get("exp") ?? 0 },
     bvMin: { beg: mn.get("beg") ?? 0, int: mn.get("int") ?? 0, exp: mn.get("exp") ?? 0 },
   };
 }
 
 /** 5 分钟缓存（排行/极值随录像库自动跟随）
- *  v2（2026-12-12）：TOP30 增加 IOE 阈值，旧键缓存无 ioe 必须换键 */
-const fetchHeadlineGate = unstable_cache(headlineGateImpl, ["home-headlines-gate-v2"], {
+ *  v3（2026-12-12）：五类新口径——阈值 30→20/200 双档，旧键缓存结构不同必须换键 */
+const fetchHeadlineGate = unstable_cache(headlineGateImpl, ["home-headlines-gate-v3"], {
   revalidate: REVALIDATE_HOME_CACHE,
 });
 
 const HOME_HEADLINE_NUMBER = 9;
 
-/** 头条候选条件（一条大 OR）+ 参数：阈值序 time30(beg/int/exp) → bvs30 → stnb30 → ioe30 →
- *  bvMax(beg/int/exp) → bvMin(beg/int/exp) → SUB50 */
+/** 头条 news 路候选条件（②③⑤，一条大 OR）+ 参数：
+ *  阈值序 time200(beg/int/exp) → bvs200 → stnb200 → bvMax → bvMin（各 beg/int/exp） */
 function headlineCondSql(g: HeadlineGate): { cond: string; params: number[] } {
   const od = newsFieldSql("n", "od");
   const lv = newsFieldSql("n", "lv");
   const cr = newsCrSql("n");
   const orv = newsOrNumSql("n");
   const t20 = `n.type = ${NEWS_TYPE.PERSON_RECORD}`;
-  const perLvCr = (cmp: ">=" | "<=", vals: { beg: number; int: number; exp: number }) =>
+  const perLvCr = (cmp: ">=" | "<=", vals: GateTri) =>
     `( (${lv} = '"beg"' AND ${cr} ${cmp} ?) OR (${lv} = '"int"' AND ${cr} ${cmp} ?) OR (${lv} = '"exp"' AND ${cr} ${cmp} ?) )`;
   const perLv = (expr: () => string) =>
     `( (v.level = 'beg' AND ${expr()}) OR (v.level = 'int' AND ${expr()}) OR (v.level = 'exp' AND ${expr()}) )`;
-  // ④ SUB 大关（2026-12-11 修正）：or/cr 在 details 里是毫秒，必须 ×1000 再与秒档比
+  // ⑤ SUB 大关（2026-12-11 修正）：or/cr 在 details 里是毫秒，必须 ×1000 再与秒档比
   // （首版漏乘 1000，`cr(毫秒) < 100(秒)` 恒假，条件从未命中过任何行）。
-  // 语义=subMilestone 同口径「跨过至少一道大关」：存在 g 使 or ≥ g×1000 且 cr < g×1000
-  // （g 降序枚举，or 跨过的最深档即 TS 升序首中档），只要有一档命中即入选。
+  // 语义=subMilestone 同口径「跨过至少一道大关」：存在 g 使 or ≥ g×1000 且 cr < g×1000，
+  // 只要有一档命中即入选（限 100 以内=档位表本身就是 30~100）。
   const subCrossed = HEADLINE_SUB_GATES.map((gt) => `(${cr} < ${gt * 1000} AND ${orv} >= ${gt * 1000})`).join(" OR ");
-  // IOE 阈值防御：某级别样本不足 30（gate.ioe.x=0）时传不可能值挡住（ioe 原精度 ~1-4）
-  const ioeP = (v: number) => (v > 0 ? v : 99999);
   const cond =
-    `(${t20} AND ${od} = '"time"' AND ${perLvCr("<=", g.time)}` +
-    ` OR ${t20} AND ${od} = '"3bvs"' AND ${perLvCr(">=", g.bvs)}` +
+    // ② 各级别时间 / 3BV/s / STNB 进全站 TOP200 的新纪录
+    `(${t20} AND ${od} = '"time"' AND ${perLvCr("<=", g.time200)}` +
+    ` OR ${t20} AND ${od} = '"3bvs"' AND ${perLvCr(">=", g.bvs200)}` +
     ` OR ${t20} AND ${perLv(() => "vm.stnb >= ?")}` +
-    ` OR ${t20} AND ${perLv(() => "vm.ioe >= ?")}` +
+    // ③ 各级别刷新全站 3BV 最大/最小界限（达到当前极值即本档界限保持者=最后刷新者）
     ` OR ${t20} AND ${perLv(() => "vi.board_3bv >= ?")}` +
     ` OR ${t20} AND ${perLv(() => "vi.board_3bv <= ?")}` +
-    ` OR (${t20} AND us.exp_time > 0 AND us.exp_time < ?)` +
+    // ⑤ 整数 SUB 标签的高级时间纪录（限 100 以内）
     ` OR (${t20} AND ${od} = '"time"' AND ${lv} = '"exp"' AND (${subCrossed})))`;
   return {
     cond,
     params: [
-      g.time.beg, g.time.int, g.time.exp,
-      g.bvs.beg, g.bvs.int, g.bvs.exp,
-      g.stnb.beg, g.stnb.int, g.stnb.exp,
-      ioeP(g.ioe.beg), ioeP(g.ioe.int), ioeP(g.ioe.exp),
+      g.time200.beg, g.time200.int, g.time200.exp,
+      g.bvs200.beg, g.bvs200.int, g.bvs200.exp,
+      g.stnb200.beg, g.stnb200.int, g.stnb200.exp,
       g.bvMax.beg, g.bvMax.int, g.bvMax.exp,
       g.bvMin.beg, g.bvMin.int, g.bvMin.exp,
-      HEADLINE_SUB50_MS,
     ],
   };
 }
 
-/** 头条综合分（同热门录像质量系数与重力衰减，去掉点击/评论项） */
-function headlineScoreSql(): string {
-  return (
-    `LEAST(GREATEST(SQRT(COALESCE(NULLIF(vm.stnb, 0), ${HOT_VIDEO_STNB_REF}) / ${HOT_VIDEO_STNB_REF}), ${HOT_VIDEO_QUALITY_MIN}), 1.4)` +
-    ` / POW((UNIX_TIMESTAMP() - n.create_time) / 86400 + 1, ${HOT_VIDEO_GRAVITY})`
-  );
+// ---------------- 排名底表（JS 二分算精确排名，替代逐行相关子查询） ----------------
+
+/** TOP 排名底表：玩家榜（user_scores / user_stnb_best）+ IOE 录像行集，各维度降序数组。
+ *  排名语义=严格更优计数+1（该成绩能插进榜单的名次）；IOE 行集只拉 ≥ 第 20 名阈值的行——
+ *  候选行 ioe 命中时比它好的行必然全部在集内，集内排名=全站排名 */
+interface RankTables {
+  time: Record<"beg" | "int" | "exp", number[]>; // 毫秒，降序
+  bvs: Record<"beg" | "int" | "exp", number[]>; // score 域 ×1000，降序
+  stnb: Record<"beg" | "int" | "exp", number[]>; // 原值，降序
+  ioe: Record<"beg" | "int" | "exp", number[]>; // 原值，降序（≥ioe20 行集）
 }
 
-async function getHomeHeadlinesImpl(): Promise<NewsItem[]> {
+/** 降序数组中「严格大于 v 的个数」+1 = 排名（并列者排名=前面人数+1） */
+function rankInDesc(arr: number[], v: number): number {
+  let lo = 0;
+  let hi = arr.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (arr[mid] > v) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo + 1;
+}
+
+const HEADLINE_LEVEL_KEYS = ["beg", "int", "exp"] as const;
+type HeadlineLvKey = (typeof HEADLINE_LEVEL_KEYS)[number];
+
+async function loadRankTables(g: HeadlineGate): Promise<RankTables> {
+  const [us, usb, ioeB, ioeI, ioeE] = await Promise.all([
+    prisma.userScores.findMany({
+      where: {
+        OR: [
+          { begTime: { gt: 0 } }, { intTime: { gt: 0 } }, { expTime: { gt: 0 } },
+          { beg3bvs: { gt: 0 } }, { int3bvs: { gt: 0 } }, { exp3bvs: { gt: 0 } },
+        ],
+      },
+      select: { begTime: true, intTime: true, expTime: true, beg3bvs: true, int3bvs: true, exp3bvs: true },
+    }),
+    prisma.userStnbBest.findMany({ where: { stnb: { gt: 0 } }, select: { level: true, stnb: true } }),
+    // IOE 行集：阈值防御——ioe20=0（样本不足）时空集（候选行 ioe 条件同样不可能命中）
+    g.ioe20.beg > 0
+      ? prisma.$queryRawUnsafe<{ ioe: number }[]>(
+          `SELECT vm.ioe FROM video v JOIN video_metrics vm ON vm.id = v.id
+           WHERE v.status <> ${VIDEO_STATUS.BANNED} AND v.level = 'beg' AND vm.ioe >= ?`, g.ioe20.beg)
+      : Promise.resolve([] as { ioe: number }[]),
+    g.ioe20.int > 0
+      ? prisma.$queryRawUnsafe<{ ioe: number }[]>(
+          `SELECT vm.ioe FROM video v JOIN video_metrics vm ON vm.id = v.id
+           WHERE v.status <> ${VIDEO_STATUS.BANNED} AND v.level = 'int' AND vm.ioe >= ?`, g.ioe20.int)
+      : Promise.resolve([] as { ioe: number }[]),
+    g.ioe20.exp > 0
+      ? prisma.$queryRawUnsafe<{ ioe: number }[]>(
+          `SELECT vm.ioe FROM video v JOIN video_metrics vm ON vm.id = v.id
+           WHERE v.status <> ${VIDEO_STATUS.BANNED} AND v.level = 'exp' AND vm.ioe >= ?`, g.ioe20.exp)
+      : Promise.resolve([] as { ioe: number }[]),
+  ]);
+  const t: RankTables = {
+    time: { beg: [], int: [], exp: [] },
+    bvs: { beg: [], int: [], exp: [] },
+    stnb: { beg: [], int: [], exp: [] },
+    ioe: { beg: [], int: [], exp: [] },
+  };
+  for (const r of us) {
+    if ((r.begTime ?? 0) > 0) t.time.beg.push(r.begTime as number);
+    if ((r.intTime ?? 0) > 0) t.time.int.push(r.intTime as number);
+    if ((r.expTime ?? 0) > 0) t.time.exp.push(r.expTime as number);
+    if ((r.beg3bvs ?? 0) > 0) t.bvs.beg.push(r.beg3bvs as number);
+    if ((r.int3bvs ?? 0) > 0) t.bvs.int.push(r.int3bvs as number);
+    if ((r.exp3bvs ?? 0) > 0) t.bvs.exp.push(r.exp3bvs as number);
+  }
+  for (const r of usb) {
+    const k = r.level as HeadlineLvKey;
+    if (k === "beg" || k === "int" || k === "exp") t.stnb[k].push(r.stnb);
+  }
+  t.ioe.beg = ioeB.map((r) => r.ioe);
+  t.ioe.int = ioeI.map((r) => r.ioe);
+  t.ioe.exp = ioeE.map((r) => r.ioe);
+  for (const key of ["time", "bvs", "stnb", "ioe"] as const) {
+    for (const lv of HEADLINE_LEVEL_KEYS) t[key][lv].sort((a, b) => b - a);
+  }
+  return t;
+}
+
+// ---------------- 行类型与打分 ----------------
+
+/** 头条①行（video 路 TOP20 成绩）渲染数据 */
+export interface HeadlineVideoRow {
+  videoId: number;
+  player: { uid: number; name: string; englishName: string; sex: number };
+  /** 玩家当前高级最好成绩（毫秒，0=无）——page 侧 assessTitle 评军衔用 */
+  expTime: number;
+  level: HeadlineLvKey;
+  /** 命中的最优维度（多维度命中取 TOP 排名最小者） */
+  dim: "time" | "3bvs" | "stnb" | "ioe";
+  /** 该维度全站 TOP 排名（质量系数输入） */
+  rank: number;
+  /** 成绩值：time=毫秒 / 3bvs=score 域 ×1000 / stnb、ioe=原值 */
+  value: number;
+  createTime: number;
+}
+
+/** 头条④行（比赛第 1 名）渲染数据 */
+export interface HeadlineTourRow {
+  comp: { id: number; alias: string; name: string; nameEn: string; shortName: string; shortNameEn: string };
+  player: { uid: number; name: string; englishName: string; sex: number; title: string; classic: { name: string; color: string } | null };
+  /** 比赛总分（score 域：time=毫秒，其余 ×1000） */
+  score: number;
+  metric: TourMetricKey;
+  /** 成绩确立时刻＝该比赛最新一次「更新成绩」动态（type=4）时刻；无则退比赛结束时刻 */
+  createTime: number;
+}
+
+export type HeadlineRow =
+  | { kind: "news"; score: number; news: NewsItem }
+  | { kind: "video"; score: number; video: HeadlineVideoRow }
+  | { kind: "tour"; score: number; tour: HeadlineTourRow };
+
+/** TOP 质量系数（张老师 2026-12-12 定）：1.4 − 0.2·lg(TOP排名)，限 0.7~1.4 */
+function headlineCoef(rank: number): number {
+  return Math.min(1.4, Math.max(0.7, 1.4 - 0.2 * Math.log10(Math.max(1, rank))));
+}
+
+function headlineScore(rank: number, createTimeSec: number, now: number): number {
+  return headlineCoef(rank) / Math.pow((now - createTimeSec) / 86400 + 1, HOT_VIDEO_GRAVITY);
+}
+
+/** ① 路：video 表直扫 TOP20 达标录像（不要求破 PB），JOIN user（status=0 在榜玩家）带出作者。
+ *  vm.bvs 是实际值域 → ×1000 转 score 域再与玩家榜阈值/排名底表比 */
+async function getHeadlineVideoRows(
+  g: HeadlineGate,
+  ranks: RankTables
+): Promise<{ row: HeadlineVideoRow; rank: number }[]> {
+  const rows = await prisma.$queryRawUnsafe<{
+    id: bigint; uid: bigint; lv: string; rt: number; bvs: number; sn: number; ioe: number;
+    ct: bigint; et: number; name: string; en: string | null; sex: number;
+  }[]>(
+    `SELECT v.id, v.user AS uid, v.level AS lv, vi.real_time AS rt, vm.bvs, vm.stnb AS sn, vm.ioe,
+            v.create_time AS ct, us.exp_time AS et, u.chinese_name AS name, u.english_name AS en, u.sex
+     FROM video v
+     JOIN video_info vi ON vi.id = v.id
+     JOIN video_metrics vm ON vm.id = v.id
+     JOIN user_scores us ON us.id = v.user
+     JOIN user u ON u.id = v.user AND u.status = 0
+     WHERE v.status <> ${VIDEO_STATUS.BANNED} AND v.level IN ('beg','int','exp')
+       AND ( (v.level = 'beg' AND (vi.real_time <= ? OR vm.bvs * 1000 >= ? OR vm.stnb >= ? OR vm.ioe >= ?))
+          OR (v.level = 'int' AND (vi.real_time <= ? OR vm.bvs * 1000 >= ? OR vm.stnb >= ? OR vm.ioe >= ?))
+          OR (v.level = 'exp' AND (vi.real_time <= ? OR vm.bvs * 1000 >= ? OR vm.stnb >= ? OR vm.ioe >= ?)) )
+     ORDER BY v.create_time DESC LIMIT 400`,
+    g.time20.beg, g.bvs20.beg, g.stnb20.beg, g.ioe20.beg,
+    g.time20.int, g.bvs20.int, g.stnb20.int, g.ioe20.int,
+    g.time20.exp, g.bvs20.exp, g.stnb20.exp, g.ioe20.exp
+  );
+  const out: { row: HeadlineVideoRow; rank: number }[] = [];
+  for (const r of rows) {
+    const lv = r.lv as HeadlineLvKey;
+    if (lv !== "beg" && lv !== "int" && lv !== "exp") continue;
+    // 多维度命中取 TOP 排名最小（系数最大）者
+    const dims: { dim: HeadlineVideoRow["dim"]; rank: number; value: number }[] = [
+      { dim: "time", rank: rankInDesc(ranks.time[lv], r.rt), value: r.rt },
+      { dim: "3bvs", rank: rankInDesc(ranks.bvs[lv], r.bvs * 1000), value: r.bvs * 1000 },
+      { dim: "stnb", rank: rankInDesc(ranks.stnb[lv], r.sn), value: r.sn },
+    ];
+    if (r.ioe > 0 && g.ioe20[lv] > 0 && r.ioe >= g.ioe20[lv]) {
+      dims.push({ dim: "ioe", rank: rankInDesc(ranks.ioe[lv], r.ioe), value: r.ioe });
+    }
+    const best = dims.reduce((a, b) => (b.rank < a.rank ? b : a));
+    out.push({
+      row: {
+        videoId: N(r.id),
+        player: { uid: N(r.uid), name: r.name, englishName: r.en ?? "", sex: r.sex },
+        expTime: r.et ?? 0,
+        level: lv,
+        dim: best.dim,
+        rank: best.rank,
+        value: best.value,
+        createTime: N(r.ct),
+      },
+      rank: best.rank,
+    });
+  }
+  return out;
+}
+
+/** ④ 路：各比赛最佳比赛记录=排名快照口径第 1 名（getTourRanking 同源现算，limit=1）。
+ *  只取近 90 天内结束的比赛（更早的行按重力衰减进不了前 9，省掉历史比赛的全量算分） */
+async function getHeadlineTourRows(): Promise<{ row: HeadlineTourRow }[]> {
+  const since = Math.floor(Date.now() / 1000) - 90 * 86400;
+  const comps = await prisma.tournament.findMany({
+    where: { endTime: { gte: since } },
+    orderBy: { endTime: "desc" },
+    take: 15,
+    select: { id: true, alias: true, name: true, nameEn: true, shortName: true, shortNameEn: true, endTime: true, scoreMode: true, scoreConfig: true },
+  });
+  if (!comps.length) return [];
+  const rows = await Promise.all(
+    comps.map(async (c): Promise<{ row: HeadlineTourRow } | null> => {
+      try {
+        const top = (await getTourRanking(Number(c.id), 1))[0];
+        if (!top) return null;
+        // 成绩确立时刻=该比赛最新一次「更新成绩」动态（type=4）；无则退比赛结束时刻
+        const ev = await prisma.tournamentEvent.groupBy({
+          by: ["tournamentId"],
+          where: { tournamentId: c.id, type: 4 },
+          _max: { createTime: true },
+        });
+        const conf = parseScoreConfig(c.scoreMode, c.scoreConfig);
+        return {
+          row: {
+            comp: {
+              id: Number(c.id),
+              alias: c.alias ?? "",
+              name: c.name,
+              nameEn: c.nameEn ?? "",
+              shortName: c.shortName,
+              shortNameEn: c.shortNameEn ?? "",
+            },
+            player: { uid: top.uid, name: top.name, englishName: top.englishName, sex: top.sex, title: top.title, classic: top.classic },
+            score: top.time,
+            metric: conf?.metric ?? "time",
+            createTime: ev[0]?._max.createTime ? N(ev[0]._max.createTime) : N(c.endTime),
+          },
+        };
+      } catch (e) {
+        console.warn("[headlines] tour row 失败", String(c.id), e);
+        return null;
+      }
+    })
+  );
+  return rows.filter((x): x is { row: HeadlineTourRow } => x !== null);
+}
+
+/** 三路候选 → 统一 TOP 质量系数打分 → 同人同级别去重（④行无级别按同人去重）→ 综合分序前 9 */
+async function getHomeHeadlinesImpl(): Promise<HeadlineRow[]> {
   const [gate500, gate] = await Promise.all([getHomeBvsGate(), fetchHeadlineGate()]);
   const base = newsFeedSqlParts({ home: true }, gate500);
   const hc = headlineCondSql(gate);
-  // v/vi/vm 按关联录像带出级别 / board_3bv / stnb；us 判 SUB50 玩家（当前高级最好成绩）。
-  // ⚠️ level 列在 video 表不在 video_info（vi 只有 board_3bv/real_time）
-  const from =
-    "news n LEFT JOIN video_info vi ON vi.id = n.reference" +
-    " LEFT JOIN video v ON v.id = n.reference" +
-    " LEFT JOIN video_metrics vm ON vm.id = n.reference" +
-    " LEFT JOIN user_scores us ON us.id = n.`user`";
-  const score = headlineScoreSql();
-  const sqlText =
-    `SELECT t.id, t.lv, t.bv FROM (` +
-    ` SELECT n.id AS id, n.create_time AS ct, v.level AS lv, vi.board_3bv AS bv, ${score} AS score,` +
-    ` ROW_NUMBER() OVER (PARTITION BY n.\`user\`, v.level ORDER BY ${score} DESC, n.create_time DESC, n.id DESC) AS rn` +
-    ` FROM ${from} WHERE (${base.conds.join(" AND ")}) AND ${hc.cond}` +
-    `) t WHERE t.rn = 1 ORDER BY t.score DESC, t.ct DESC, t.id DESC LIMIT ${HOME_HEADLINE_NUMBER}`;
-  const rows = await prisma.$queryRawUnsafe<{ id: bigint; lv: string | null; bv: bigint | null }[]>(
-    sqlText, ...base.params, ...hc.params
-  );
-  if (!rows.length) return [];
-  const items = await getNews({ limit: rows.length, ids: rows.map((r) => r.id) });
-  // getNews ids 路径按 (create_time,id) 序返回，按综合分顺序重排；
-  // BV 极值行（2026-12-12 张老师定）按门极值在 JS 侧复判打标（与 SQL ②③ 分支同阈值），
-  // 渲染层据 bvExtreme 换形态「刷新了 最大高级BV纪录 275」；board_3bv 缺失/0 不标
-  const byId = new Map(items.map((it) => [N(it.id), it]));
-  return rows
-    .map((r) => {
-      const it = byId.get(N(r.id));
-      if (!it) return null;
-      const bv = r.bv === null ? 0 : N(r.bv);
-      if (bv > 0 && (r.lv === "beg" || r.lv === "int" || r.lv === "exp")) {
-        if (bv >= gate.bvMax[r.lv]) {
+  const now = Math.floor(Date.now() / 1000);
+  // news 路（②③⑤）：SQL 带出 od/cr/or（details JSON 提取，同渲染层口径）+ lv/bv/sn，
+  // 去重挪到 JS 统一做（新系数 SQL 内算不了）
+  const od = newsFieldSql("n", "od");
+  const cr = newsCrSql("n");
+  const orv = newsOrNumSql("n");
+  const newsSql =
+    `SELECT n.id AS id, n.\`user\` AS uid, n.create_time AS ct, v.level AS lv, vi.board_3bv AS bv,` +
+    ` vm.stnb AS sn, ${od} AS od, ${cr} AS cr, ${orv} AS orv` +
+    ` FROM news n LEFT JOIN video_info vi ON vi.id = n.reference` +
+    ` LEFT JOIN video v ON v.id = n.reference` +
+    ` LEFT JOIN video_metrics vm ON vm.id = n.reference` +
+    ` WHERE (${base.conds.join(" AND ")}) AND ${hc.cond}` +
+    ` ORDER BY n.create_time DESC, n.id DESC LIMIT 400`;
+  const [newsRows, ranks] = await Promise.all([
+    prisma.$queryRawUnsafe<{
+      id: bigint; uid: bigint; ct: bigint; lv: string | null; bv: bigint | null;
+      sn: number | null; od: string | null; cr: number | null; orv: number | null;
+    }[]>(newsSql, ...base.params, ...hc.params),
+    loadRankTables(gate),
+  ]);
+  const [videoRows, tourRows] = await Promise.all([getHeadlineVideoRows(gate, ranks), getHeadlineTourRows()]);
+
+  // 统一打分 + 去重池：key=uid:level（④行 level 缺失→uid:tour，同人多比赛留综合分最高一条）
+  const pool = new Map<string, { score: number; row: HeadlineRow }>();
+  const push = (key: string, rank: number, ct: number, row: HeadlineRow) => {
+    const score = headlineScore(rank, ct, now);
+    const prev = pool.get(key);
+    if (!prev || score > prev.score) pool.set(key, { score, row });
+  };
+
+  for (const r of newsRows) {
+    const lvKey = (r.lv ?? null) as HeadlineLvKey | null;
+    const validLv = lvKey === "beg" || lvKey === "int" || lvKey === "exp" ? lvKey : null;
+    // raw SQL 的 CAST(... AS SIGNED) 运行时是 bigint（$queryRawUnsafe 整型默认 BigInt），必须 Number() 归一
+    const crV = r.cr == null ? 0 : Number(r.cr);
+    const orvV = r.orv == null ? 0 : Number(r.orv);
+    const odV = (r.od ?? "").replace(/"/g, "");
+    // 多条件命中取 TOP 排名最小者；BV 界限刷新顶格 1.4（rank=1）
+    let rank = Number.POSITIVE_INFINITY;
+    if (odV === "time" && validLv) rank = Math.min(rank, rankInDesc(ranks.time[validLv], crV));
+    if (odV === "3bvs" && validLv) rank = Math.min(rank, rankInDesc(ranks.bvs[validLv], crV));
+    const snV = r.sn ?? 0;
+    if (snV > 0 && validLv && gate.stnb200[validLv] > 0 && snV >= gate.stnb200[validLv]) {
+      rank = Math.min(rank, rankInDesc(ranks.stnb[validLv], snV));
+    }
+    const bv = r.bv === null ? 0 : N(r.bv);
+    if (bv > 0 && validLv && (bv >= gate.bvMax[validLv] || bv <= gate.bvMin[validLv])) rank = 1;
+    const subG = subMilestone(odV, r.lv ?? undefined, orvV, crV);
+    if (subG) rank = Math.min(rank, subG); // ⑤SUB 档秒值当排名（张老师定）
+    if (!Number.isFinite(rank)) continue;
+    push(`${N(r.uid)}:${validLv ?? "none"}`, rank, N(r.ct), {
+      kind: "news",
+      score: 0,
+      news: { id: N(r.id) } as unknown as NewsItem, // 占位，getNews 后回填
+    });
+  }
+  for (const v of videoRows) {
+    push(`${v.row.player.uid}:${v.row.level}`, v.rank, v.row.createTime, { kind: "video", score: 0, video: v.row });
+  }
+  for (const t of tourRows) {
+    push(`${t.row.player.uid}:tour`, 1, t.row.createTime, { kind: "tour", score: 0, tour: t.row });
+  }
+
+  const sorted = [...pool.values()].sort((a, b) => b.score - a.score).slice(0, HOME_HEADLINE_NUMBER);
+  // news 行回填完整 NewsItem（作者/详情/称号），BV 极值行打标（渲染层换形态「刷新了 最大高级BV纪录 275」）
+  const newsIds = sorted
+    .filter((s) => s.row.kind === "news")
+    .map((s) => BigInt((s.row as { news: { id: number } }).news.id));
+  if (newsIds.length) {
+    const items = await getNews({ limit: newsIds.length, ids: newsIds });
+    const byId = new Map(items.map((it) => [N(it.id), it]));
+    for (const s of sorted) {
+      if (s.row.kind !== "news") continue;
+      const nid = s.row.news.id;
+      const it = byId.get(nid);
+      if (!it) continue;
+      // BV 极值复判：阈值与 SQL ③ 分支同源（gate.bvMax/bvMin）
+      const meta = newsRows.find((r) => N(r.id) === nid);
+      const bv = meta && meta.bv !== null ? N(meta.bv) : 0;
+      const lvKey = (meta?.lv ?? null) as HeadlineLvKey | null;
+      if (bv > 0 && lvKey && (lvKey === "beg" || lvKey === "int" || lvKey === "exp")) {
+        if (bv >= gate.bvMax[lvKey]) {
           it.bvExtreme = "max";
           it.bvValue = bv;
-        } else if (bv <= gate.bvMin[r.lv]) {
+        } else if (bv <= gate.bvMin[lvKey]) {
           it.bvExtreme = "min";
           it.bvValue = bv;
         }
       }
-      return it;
-    })
-    .filter((x): x is NewsItem => !!x);
+      s.row = { kind: "news", score: s.score, news: it };
+    }
+  }
+  // getNews 空回填防御（脏 id）：没拿到完整 NewsItem 的 news 行丢弃
+  return sorted
+    .filter((s) => s.row.kind !== "news" || !!(s.row as { news: NewsItem }).news.author)
+    .map((s) => {
+      s.row.score = s.score;
+      return s.row;
+    });
 }
 
 /** 头条缓存：盐进键（同 getHomeNews 模式，参数即键成分），tag "home-news" 随审核收口一并失效
  *  （v2：2026-12-11 修 SUB 大关条件毫秒/秒单位 bug；v3：2026-12-12 行集带出 lv/bv 供 BV 极值形态渲染；
  *    v4：2026-12-12 TOP30 增加 IOE，收录范围变了必须升键版本；
  *    v5：2026-12-12 pagesize 8→10；v6：2026-12-12 pagesize 10→9，行集变了必须升键版本；
- *    v7：2026-12-12 候选池白名单撤 STAR(54)/NEWBIE(10)（头条四类实际不受影响，保险升键） */
-const fetchHomeHeadlines = unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v7"], {
+ *    v7：2026-12-12 候选池白名单撤 STAR(54)/NEWBIE(10)（头条四类实际不受影响，保险升键）；
+ *    v8：2026-12-12 五类新口径（①TOP20 成绩 video 路 ②TOP200 新纪录 ③BV 界限 ④比赛第 1 名
+ *        ⑤SUB 大关 + TOP 质量系数），行集/结构全变必须升键 */
+const fetchHomeHeadlines = unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v8"], {
   revalidate: REVALIDATE_HOME_CACHE,
   tags: ["home-news"],
 });
 
-/** 首页头条板块（2026-12-12 dev 先行）：新闻流之上固定 9 席精选，不翻页 */
-export async function getHomeHeadlines(salt = ""): Promise<NewsItem[]> {
+/** 首页头条板块（2026-12-12 五类口径）：新闻流之上固定 9 席精选，不翻页 */
+export async function getHomeHeadlines(salt = ""): Promise<HeadlineRow[]> {
   return fetchHomeHeadlines(salt);
 }
 registerPreheat("home-headlines", REVALIDATE_HOME_CACHE, () => getHomeHeadlines());

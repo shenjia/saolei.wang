@@ -72,7 +72,7 @@ import { getPracticeToday, getRankedToday, todayDayIdx } from "@/lib/practice";
 import { getSiteUpdates } from "@/lib/site-updates";
 import { getFeedSalts } from "@/lib/feedsalt";
 import { title as assessTitle, recordNewsExpTime } from "@/lib/assess";
-import { getThunderKingThreshold } from "@/lib/title-system";
+import { getThunderKingThreshold, dualTitles } from "@/lib/title-system";
 import { getI18n } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
@@ -145,10 +145,39 @@ export default async function HomePage() {
   // （访客路径审核联动依旧依赖它）。
   const newsFeedKey = news.map((n) => String(n.id)).join("-");
   const videoFeedKey = videos.map((v) => `${v.id}:${v.status}`).join("-");
-  // 头条行军衔：与新闻流同口径（recordNewsExpTime 按行内快照+本盘 real_time 取有效评定时间）
-  const headlineTitles = headlines.map((n) =>
-    assessTitle(recordNewsExpTime(n.expTime, n.details, n.videoRealTime), kingTh)
+  // 头条行称号双体系（2026-12-12 张老师定，与新闻流同适配）：news 行与新闻流同口径
+  // （recordNewsExpTime 按行内快照+本盘 real_time 取有效评定时间，classic 走 getNews 的
+  // authorTitles）；video 行（①TOP20 成绩）按玩家当前高级最好成绩评定（video 路只收
+  // u.status=0 在榜玩家 → ranked 恒 true），classic 用 dualTitles 同输入批量评定；
+  // tour 行（④比赛第 1 名）带 getTourRanking 的 dualTitles 评定值
+  const videoClassicPairs = await dualTitles(
+    headlines
+      .filter((r) => r.kind === "video")
+      .map((r) => ({
+        userId: r.kind === "video" ? r.video.player.uid : 0,
+        expTime: r.kind === "video" ? r.video.expTime : 0,
+        ranked: true,
+        sex: r.kind === "video" ? (r.video.player.sex ?? 1) : 1,
+      }))
   );
+  const videoClassicById = new Map(
+    headlines
+      .filter((r) => r.kind === "video")
+      .map((r, i) => [r.kind === "video" ? r.video.player.uid : 0, videoClassicPairs[i]?.c ?? null])
+  );
+  const headlineMeta = headlines.map((r) => {
+    if (r.kind === "news") {
+      const n = r.news;
+      return {
+        title: assessTitle(recordNewsExpTime(n.expTime, n.details, n.videoRealTime), kingTh),
+        classic: n.authorTitles?.c ?? null,
+      };
+    }
+    if (r.kind === "video") {
+      return { title: assessTitle(r.video.expTime, kingTh), classic: videoClassicById.get(r.video.player.uid) ?? null };
+    }
+    return { title: r.tour.player.title, classic: r.tour.player.classic };
+  });
 
   // 待审录像分池计数（2026-10-22 张老师要求：仅管理员登录态查一次；
   // 2026-11-09 张老师要求拆免核定/需核定双池——免核定可首页一键过，见 ReviewEntry；
@@ -212,7 +241,7 @@ export default async function HomePage() {
         {isMgr && <ReviewEntry mobile exempt={poolCounts.exempt} need={poolCounts.need} />}
         {/* 头条板块（2026-12-12 dev 先行）：新闻之上固定 9 席精选，不翻页；
             标题尾问号 = 热门录像同款规则气泡 */}
-        <HeadlinesBoard items={headlines} titles={headlineTitles} />
+        <HeadlinesBoard items={headlines} metas={headlineMeta} />
         <div id="news" className="box">
           {/* 2026-12-12 张老师定：新闻标题改亮灰次级样式（同「录像」h1.gray），
               金色 26px 大标题让位给上方头条板块 */}
