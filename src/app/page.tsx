@@ -72,7 +72,7 @@ import { getPracticeToday, getRankedToday, todayDayIdx } from "@/lib/practice";
 import { getSiteUpdates } from "@/lib/site-updates";
 import { getFeedSalts } from "@/lib/feedsalt";
 import { title as assessTitle, recordNewsExpTime } from "@/lib/assess";
-import { getThunderKingThreshold, dualTitles } from "@/lib/title-system";
+import { getThunderKingThreshold } from "@/lib/title-system";
 import { getI18n } from "@/lib/i18n/server";
 
 export const dynamic = "force-dynamic";
@@ -147,24 +147,8 @@ export default async function HomePage() {
   const videoFeedKey = videos.map((v) => `${v.id}:${v.status}`).join("-");
   // 头条行称号双体系（2026-12-12 张老师定，与新闻流同适配）：news 行与新闻流同口径
   // （recordNewsExpTime 按行内快照+本盘 real_time 取有效评定时间，classic 走 getNews 的
-  // authorTitles）；video 行（①TOP20 成绩）按玩家当前高级最好成绩评定（video 路只收
-  // u.status=0 在榜玩家 → ranked 恒 true），classic 用 dualTitles 同输入批量评定；
-  // tour 行（④比赛第 1 名）带 getTourRanking 的 dualTitles 评定值
-  const videoClassicPairs = await dualTitles(
-    headlines
-      .filter((r) => r.kind === "video")
-      .map((r) => ({
-        userId: r.kind === "video" ? r.video.player.uid : 0,
-        expTime: r.kind === "video" ? r.video.expTime : 0,
-        ranked: true,
-        sex: r.kind === "video" ? (r.video.player.sex ?? 1) : 1,
-      }))
-  );
-  const videoClassicById = new Map(
-    headlines
-      .filter((r) => r.kind === "video")
-      .map((r, i) => [r.kind === "video" ? r.video.player.uid : 0, videoClassicPairs[i]?.c ?? null])
-  );
+  // authorTitles）；tour 行（比赛第 1 名）带 getTourRanking 的 dualTitles 评定值。
+  // （原①video 行军衔评定随 2026-12-11「TOP 成绩先下掉」一并移除，加回时从 d4a7d6ab 取）
   const headlineMeta = headlines.map((r) => {
     if (r.kind === "news") {
       const n = r.news;
@@ -172,9 +156,6 @@ export default async function HomePage() {
         title: assessTitle(recordNewsExpTime(n.expTime, n.details, n.videoRealTime), kingTh),
         classic: n.authorTitles?.c ?? null,
       };
-    }
-    if (r.kind === "video") {
-      return { title: assessTitle(r.video.expTime, kingTh), classic: videoClassicById.get(r.video.player.uid) ?? null };
     }
     return { title: r.tour.player.title, classic: r.tour.player.classic };
   });
