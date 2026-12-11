@@ -377,6 +377,19 @@ export async function uploadVideo(
       await tx.videoStat.create({
         data: { id: video.id, clicks: 0, downloads: 0, comments: 0, createTime: nowSec, updateTime: nowSec },
       });
+      // 头条 gate 全站 3BV 极值落盘（2026-12-12 张老师定）：新录像在 status<>BANNED
+      // 口径下突破该级别上下限时扩边，只扩不缩；与 getHeadlineBvExtremes 空表自愈播种
+      // 共用同一份 3 行小表，替换原先每 5 分钟一次的 video JOIN video_info 全表聚合。
+      // 口径注意：不按 LEVEL_MIN_3BV 钳、不跳运气盘（gate 原 SQL 同样不跳），故取
+      // parsed.bbbv 原值；待审上传即计入，保证头条 BV 极值行与新闻流可见性一致。
+      await tx.$executeRaw`
+        INSERT INTO headline_bv_extreme (level, min_3bv, max_3bv, update_time)
+        VALUES (${level}, ${parsed.bbbv ?? 0}, ${parsed.bbbv ?? 0}, ${nowSec})
+        ON DUPLICATE KEY UPDATE
+          min_3bv = LEAST(min_3bv, VALUES(min_3bv)),
+          max_3bv = GREATEST(max_3bv, VALUES(max_3bv)),
+          update_time = VALUES(update_time)
+      `;
       // user_stat 录像计数（2026-10-26 补）：上传即 status=10 待审，按前台可见性
       // 口径（status<>0 计数）立即 +1；后续审核通过/屏蔽由 review.ts 按差值调整
       await tx.userStat.upsert({

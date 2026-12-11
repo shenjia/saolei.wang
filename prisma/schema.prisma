@@ -606,6 +606,21 @@ model Level3bvRange {
   @@map("level_3bv_range")
 }
 
+// 头条 gate 用的全站 3BV 极值（2026-12-12 张老师定「3BV极值应落库」）：
+// 口径 = 所有 status<>BANNED 录像（含待审、运气盘），不按 LEVEL_MIN_3BV 钳制，
+// 与落库前 headlineGateImpl 的 MAX/MIN(vi.board_3bv) 严格一致；3 行小表，读取亚毫秒。
+// 只扩不缩：上传事务内 UPSERT 扩边（review.ts 的 level_3bv_range 扩边是「已通过+钳制」
+// 的收集墙口径，不能复用）；屏蔽极值录像不回缩，最多少一条头条 BV 极值行，属可接受语义。
+// 首次部署空表由 getHeadlineBvExtremes 自愈现算一次并播种（同 getLevel3bvRanges 模式）。
+model HeadlineBvExtreme {
+  level      String @id @db.Char(3)
+  min3bv     Int    @map("min_3bv") @db.Int
+  max3bv     Int    @map("max_3bv") @db.Int
+  updateTime BigInt @default(0) @map("update_time") @db.BigInt
+
+  @@map("headline_bv_extreme")
+}
+
 // 录像成绩榜（初级/中级/高级 × flag/NF 共 6 张）
 model VideoScoresBeg {
   id         BigInt @id @default(autoincrement()) @db.BigInt

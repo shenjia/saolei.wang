@@ -689,6 +689,30 @@ function gateTriPick(beg: number | null | undefined, int: number | null | undefi
   return { beg: beg ?? 0, int: int ?? 0, exp: exp ?? 0 };
 }
 
+/** 头条 gate 的全站 3BV 极值：读 3 行落盘表（2026-12-12 张老师「3BV极值应落库」）。
+ *  空表时现算一次并播种，兼容生产首次部署（同 getLevel3bvRanges 自愈）。
+ *  口径＝status<>BANNED 全部录像、不钳 LEVEL_MIN_3BV、含运气盘/待审，
+ *  与落库前 headlineGateImpl 内的 MAX/MIN(vi.board_3bv) 严格一致。 */
+async function getHeadlineBvExtremes(): Promise<{ level: string; mx: number; mn: number }[]> {
+  const rows = await prisma.headlineBvExtreme.findMany();
+  if (rows.length) return rows.map((r) => ({ level: r.level, mx: r.max3bv, mn: r.min3bv }));
+  // 空表自愈：仅首次部署跑一次全表聚合，之后 5 分钟 gate 重建只读小表
+  const agg = await prisma.$queryRawUnsafe<{ level: string; mx: bigint; mn: bigint }[]>(
+    `SELECT v.level, MAX(vi.board_3bv) AS mx, MIN(vi.board_3bv) AS mn
+     FROM video v JOIN video_info vi ON vi.id = v.id
+     WHERE v.status <> ${VIDEO_STATUS.BANNED} AND v.level IN ('beg','int','exp') GROUP BY v.level`
+  );
+  const now = BigInt(Math.floor(Date.now() / 1000));
+  for (const a of agg) {
+    await prisma.headlineBvExtreme.upsert({
+      where: { level: a.level },
+      create: { level: a.level, min3bv: N(a.mn), max3bv: N(a.mx), updateTime: now },
+      update: {},
+    });
+  }
+  return agg.map((a) => ({ level: a.level, mx: N(a.mx), mn: N(a.mn) }));
+}
+
 async function headlineGateImpl(): Promise<HeadlineGate> {
   const s200 = HEADLINE_RANK_NEW - 1;
   const [t2B, t2I, t2E, b2B, b2I, b2E, s2B, s2I, s2E, bv] = await Promise.all([
@@ -701,14 +725,10 @@ async function headlineGateImpl(): Promise<HeadlineGate> {
     prisma.userStnbBest.findFirst({ where: { level: "beg", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s200, select: { stnb: true } }),
     prisma.userStnbBest.findFirst({ where: { level: "int", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s200, select: { stnb: true } }),
     prisma.userStnbBest.findFirst({ where: { level: "exp", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s200, select: { stnb: true } }),
-    prisma.$queryRawUnsafe<{ level: string; mx: bigint; mn: bigint }[]>(
-      `SELECT v.level, MAX(vi.board_3bv) AS mx, MIN(vi.board_3bv) AS mn
-       FROM video v JOIN video_info vi ON vi.id = v.id
-       WHERE v.status <> ${VIDEO_STATUS.BANNED} AND v.level IN ('beg','int','exp') GROUP BY v.level`
-    ),
+    getHeadlineBvExtremes(),
   ]);
-  const mx = new Map(bv.map((r) => [r.level, N(r.mx)]));
-  const mn = new Map(bv.map((r) => [r.level, N(r.mn)]));
+  const mx = new Map(bv.map((r) => [r.level, r.mx]));
+  const mn = new Map(bv.map((r) => [r.level, r.mn]));
   return {
     time200: gateTriPick(t2B?.begTime, t2I?.intTime, t2E?.expTime),
     bvs200: gateTriPick(b2B?.beg3bvs, b2I?.int3bvs, b2E?.exp3bvs),
@@ -2964,10 +2984,15 @@ async function getRareVideosImpl(): Promise<VideoListItem[]> {
   return getVideosByIds(scored.slice(0, HOME_RARE_VIDEO_NUMBER).map((s) => s.id));
 }
 
-// 2026-12-11 v1：首版（概率 < 0.01% 全量候选，稀有倍数×质量系数÷天数^1.2）
+// 2026-12-12 v2（张老师「值集回查加索引」实测后的降载）：生产 EXPLAIN 实证稀有值
+// 并集覆盖 board_3bv 值域 237/254，改走 video_info_board_3bv_real_time_idx 驱动
+// 反而 cost 384478 > 原 193858（覆盖索引范围扫 37.6 万行），video 侧 FORCE INDEX
+// 亦 232343 > 原值——「加索引」无收益，故改降频：5 分钟 → 1 小时，并随审核收口
+// tag "home-news" 即时打脏（形态同 BV 收集 3600s + tags）。预热 TTL 同步 3600。
 const fetchRareVideos = singleFlight(
-  unstable_cache(getRareVideosImpl, ["rare-videos-v1"], {
-    revalidate: REVALIDATE_HOME_CACHE,
+  unstable_cache(getRareVideosImpl, ["rare-videos-v2"], {
+    revalidate: 3600,
+    tags: ["home-news"],
   })
 );
 
@@ -2975,7 +3000,7 @@ const fetchRareVideos = singleFlight(
 export async function getRareVideos(): Promise<VideoListItem[]> {
   return fetchRareVideos();
 }
-registerPreheat("rare-videos", REVALIDATE_HOME_CACHE, () => getRareVideos());
+registerPreheat("rare-videos", 3600, () => getRareVideos());
 
 // （2026-10-20 张老师要求 /video 列表改通栏、右栏「统计」板块下线——
 //  getVideoBoxStats 与 VideoBoxStats 接口已随板块一并删除，无调用方）
