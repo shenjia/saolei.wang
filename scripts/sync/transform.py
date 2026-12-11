@@ -22,25 +22,17 @@ TZ8 = timedelta(hours=8)
 BATCH = 2000
 NEWS_BASELINE = 1382487826  # 本地 news 最大 create_time
 
-# 外国人（名字为外文中译、纪事/发帖均为英文）强制 area=「海外」：
-# 不参与地区排行、主页/玩家卡片不显示全国名（2026-10-15 张老师要求）。
-# 全量 upsert 会按旧库 Player_Area 覆盖 user.area，必须在转换层写死，
-# 否则手工 UPDATE 会被下一次同步冲回（如 Michal Szoplik 旧库登记为「北京」）。
-OVERSEAS_USER_IDS = frozenset({
-    4841,   # 卡米尔 Kamil Muranski（旧库「澳门」）
-    5045,   # 奥利弗 Oliver
-    6234,   # 罗根 Rogen（旧库「澳门」）
-    24189,  # 迈克尔 Michal Szoplik（旧库「北京」）
-    24743,  # 托马斯 Thomas Kolar（旧库「北京」）
-    27167,  # 舒尔茨 Shu Er Ci（旧库「Peking」）
-    27631,  # 德米特里 Dmitry Lidyaev（旧库「北京」）
-    27924,  # 塔纳托恩 Thanathorn（泰国人，旧库「台湾」）
-    30320,  # 敖睿弼 Ruben Ibarra（旧库「Beijing」）
-    30986,  # 马尔特 Malte Schulz（旧库「Macau」）
-    34212,  # 傑西 Jesse（论坛自述来自美国，旧库「北京」）
-    34214,  # 马尔特舒尔茨（Malte Schulz 重复注册，旧库「Beijing」）
-    35260,  # 阿扎罗夫 Aleksandr Azarov（旧库「北京」）
-})
+# 海外玩家（外国人）判定以 DB 事实为准，不在代码里维护 id 名单（2026-12-11 张老师要求）：
+# - 判定依据 = user.area='海外'（个人页/卡片/地区榜口径，src 侧 AREA_OVERSEAS 同源）
+#   或 user.country 有值且≠'CN'（显示用国籍，2026-12-10 英文版注册新增）。
+# - 全量 upsert 曾按旧库 Player_Area 覆盖 user.area（如 Michal Szoplik 旧库登记「北京」），
+#   现改为「已有行的『海外』不被冲回」自保护（见 user INSERT 的 area=IF(...)）。
+# - country 不在 user upsert 列集，落库值天然不被同步覆盖。
+# - 存量海外名单（2026-12-11 已按证据落库 country，仅存档于项目记忆，不入仓库）：
+#   9 人有码 PL/PL/AT/TH/RU/RU/DE/DE/US（4841 卡米尔·波兰、24189 迈克尔=世界榜 Kiraa96·波兰、
+#   24743 托马斯·奥地利、27924 塔纳托恩·泰国、27631 德米特里·俄罗斯、35260 阿扎罗夫·俄罗斯、
+#   30986/34214 马尔特舒尔茨·德国、34212 傑西·美国）；4 人无证据 country 留空
+#   （5045 奥利弗、6234 罗根、27167 舒尔茨、30320 敖睿弼）——area='海外' 兜底判定。
 
 my = pymysql.connect(host="127.0.0.1", user="root", database="saolei",
                      charset="utf8mb4", autocommit=False)
@@ -166,7 +158,7 @@ for p in players:
     # 否则其录像/评论/帖子在新站变成无主引用（曾致 2844 条录像显示不出上传者）
     u_rows.append((pid, (p[C["cn"]] or "")[:12], (p[C["en"]] or "")[:32],
                    1 if p[C["sex"]] else 0, "1" if p[C["image"]] else "0",
-                   "海外" if pid in OVERSEAS_USER_IDS else (p[C["area"]] or "")[:12],
+                   (p[C["area"]] or "")[:12],
                    0 if p[C["live"]] else -1, reg, 0, ux(p[C["login"]])))
     y, m = p[C["year"]] or 0, p[C["month"]] or 0
     bday = 0
@@ -218,10 +210,12 @@ for r in ua_rows:
 # 注意：ON DUPLICATE 刻意**不含 status** —— 已存在行的封禁状态由新站自己管
 # （否则旧站 IsLive=1 会把新站后台手动封禁的账号刷回正常）。旧站「新停用」的老账号
 # 用 scripts/sync/backfill-banned-users.py 重跑即可回填 status=-1（单向：只封不解）。
+# 注意2：area 更新带「海外」自保护（2026-12-11 起）——已有行的 area='海外' 不被旧库
+# 值冲回（旧库把外国人登记成「北京/澳门」等），海外判定以 DB 事实为准，代码无 id 名单。
 flush("""INSERT INTO user (id,chinese_name,english_name,sex,avatar,area,status,create_time,update_time,last_login_time)
        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE
        chinese_name=VALUES(chinese_name),english_name=VALUES(english_name),sex=VALUES(sex),
-       avatar=VALUES(avatar),area=VALUES(area),
+       avatar=VALUES(avatar),area=IF(user.area='海外','海外',VALUES(area)),
        last_login_time=GREATEST(last_login_time,VALUES(last_login_time))""", u_rows, "user")
 flush("""INSERT INTO user_info (id,qq,nickname,birthday,mouse,pad,self_intro,interest,create_time,update_time)
        VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE
