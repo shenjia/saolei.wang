@@ -15833,6 +15833,12 @@ body #page .word_terms .desc {
 .confirm_ops.centered {
   justify-content: center;
 }
+/* 居中按钮文字不折行（2026-12-11 张老师定「按钮拉长以避免文字折行」）：英文版
+   「Follow him」「Don't show again today」此前被 360px 弹窗挤到两行——nowrap 让
+   按钮按文字自然拉长；配 LiveFollowPrompt 的 wide: isEn 弹窗加宽档共同兜住 */
+.confirm_ops.centered .button {
+  white-space: nowrap;
+}
 .confirm_ops.centered .button:first-child {
   order: 2;
 }
@@ -20906,6 +20912,10 @@ body.en .fit_scope_hidden .title em {
   font-size: 24px;
   font-weight: bold;
   line-height: 30px;
+}
+/* 英文版第二行：徽章 + 军衔全称（2026-12-11 张老师定）——落玩家名行下面独立一行 */
+.confirm_dialog .live_follow_rank_sub {
+  margin-top: 10px;
 }
 /* 提示文案：姓名行下面，视觉对齐标准 .confirm_desc（灰 #b1b1a4 / 14px / 22px 行高） */
 .confirm_dialog .live_follow_tip {

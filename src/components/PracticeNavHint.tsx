@@ -35,7 +35,7 @@
 
 import Link from "next/link";
 import { useCallback, useSyncExternalStore } from "react";
-import { useT } from "./LocaleProvider";
+import { useT, useLocale } from "./LocaleProvider";
 
 const POLL_MS = 10_000;
 
@@ -152,13 +152,18 @@ export function usePracticeLive(enabled = true, active?: () => boolean): boolean
 }
 
 /** 「X人正在练习」气泡文案的分色片段（导航「练习」与首页「开始练习」共用）：
- *  数字亮灰 .bt_num，其余文字继承气泡默认深灰。 */
+ *  数字亮灰 .bt_num，其余文字继承气泡默认深灰。
+ *  英文站文案「X players are playing」（2026-12-11 张老师定 practicing→playing；
+ *  单人用单数键）——键带前导空格，zh 走原键原样回落，中文站逐字节不变。 */
 export function PracticeCountText({ count }: { count: number }) {
   const t = useT();
+  const isEn = useLocale() === "en";
   return (
     <>
       <b className="bt_num">{count}</b>
-      {t(" 人正在练习")}
+      {isEn
+        ? t(count === 1 ? " player is playing" : " players are playing")
+        : t(" 人正在练习")}
     </>
   );
 }

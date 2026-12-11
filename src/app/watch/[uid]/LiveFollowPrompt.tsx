@@ -127,15 +127,29 @@ export function LiveFollowPrompt({
           <div className="live_follow_rank">
             <span className="live_follow_player">{name}</span>
             <span className={`gender ${sex ? "male" : "female"}`} title={sex ? tr("男") : tr("女")} />
-            <RankBadge title={title} size={28} />
-            <span className="live_follow_rank_name" style={{ color: titleColor }}>{titleAbbr ?? title}</span>
+            {/* 中文站维持原一行（名 ♂ 徽章 军衔名）；英文站（2026-12-11 张老师定）：
+                徽章+军衔全称落玩家名下一行（.live_follow_rank_sub）——全称 Second
+                Lieutenant 式三词较长，与姓名同行放不下 */}
+            {!isEn && (
+              <span className="live_follow_rank_name" style={{ color: titleColor }}>{titleAbbr ?? title}</span>
+            )}
           </div>
+          {isEn && (
+            <div className="live_follow_rank live_follow_rank_sub">
+              <RankBadge title={title} size={28} />
+              <span className="live_follow_rank_name" style={{ color: titleColor }}>{tr(title)}</span>
+            </div>
+          )}
           <p className="live_follow_tip">{tr("关注后，{he}进行练习时系统会通知你。", { he })}</p>
         </div>
       ),
       confirmText: sex ? tr("关注他") : tr("关注她"),
       cancelText: tr("今天不再提示"),
       centerActions: true,
+      /* 英文版弹窗加宽（2026-12-11 张老师定「按钮拉长避免文字折行」）：420px 档，
+         「Don't show again today」与「Follow him/him」一排放得下（wide 只对 en 生效，
+         中文站 360px 档不变） */
+      wide: isEn,
       /* 取消键 hover 玫瑰红（22:53 张老师定），与右下角练习提醒「今日不再提醒」同色 */
       cancelHoverRose: true,
     });
