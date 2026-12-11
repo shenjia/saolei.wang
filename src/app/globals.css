@@ -5954,7 +5954,7 @@ body #page.ranking_old .ranking_box {
   display: flex;
   align-items: center;
   flex-wrap: nowrap;
-  font-size: 14px;
+  font-size: 16px;
   line-height: 22px;
   margin: 0 0 2px; /* 十四轮：清 legacy p 默认上边距 8.4px——姓名与头像顶对齐的关键 */
 }
@@ -5965,7 +5965,9 @@ body #page.ranking_old .ranking_box {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  font-size: var(--star-name-px, 14px); /* 2026-12-09 张老师定：默认同首页侧栏玩家名 14px，放不下才缩 */
+  /* 2026-12-11 张老师定：人名字号参照左侧头条/新闻行（.avatar_link 16px），
+     放不下才由 StarNameRow 逐 px 缩（下限 10px，经 --star-name-px 下发） */
+  font-size: var(--star-name-px, 16px);
 }
 /* 性别标记绝对定位（2026-12-09 21:41 张老师定，**仅 en 版**）：钉在行右缘，不占
    文字流——人名量测/缩字号只看自身宽度；zh 版保持紧跟人名的原版式 */
@@ -6025,12 +6027,9 @@ body.en #daily_star .star_msg_name {
 #daily_star .star_title .title .rank-badge {
   font-size: 14px;
 }
-/* 军衔名比人名小 2px（2026-12-10 张老师定，中文版）：人名 14px → 军衔名/徽章 12px；
+/* 军衔名比人名小 2px 的 12px 规则（2026-12-10 定）已于 2026-12-11 废弃（张老师定：
+   中文版军衔名/徽章字号参照左侧头条/新闻行 = 14px），回落上方基础规则 14px；
    英文版缩写短，维持 14px 不动 */
-body:not(.en) #daily_star .star_title .title em,
-body:not(.en) #daily_star .star_title .title .rank-badge {
-  font-size: 12px;
-}
 #daily_star .ranks .rank_line {
   display: block;
   font-size: 13px;
