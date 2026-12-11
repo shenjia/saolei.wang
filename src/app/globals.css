@@ -5695,7 +5695,10 @@ body #page.ranking_old .ranking_box {
 }
 #headlines .table td.time {
   white-space: nowrap;
-  width: 90px;
+  /* 90→66（2026-12-12 张老师定）：头条几乎不可能有一周以上，中文「9天前」/英文「9d ago」
+     都放得下；行首加金色编号后内容变长，右移时间区腾内容宽防折行。显式右对齐保右缘整齐 */
+  width: 66px;
+  text-align: right;
 }
 #headlines .record {
   margin: 0 5px;

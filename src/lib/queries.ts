@@ -309,7 +309,8 @@ const fetchHomeNewsCached = unstable_cache(
   // v3：2026-11-22 home 口径排除完赛纯保底动态（floorOnly 标记，张老师定）——
   // 改 home 口径必须升版本换键，否则旧缓存条目（含纯保底行）最长 5 分钟不更新
   // v4：2026-12-11 首页同人合并（被合并行出流 + recordTimes24h 新字段）
-  ["home-news-live-v4"],
+  // v5：2026-12-12 白名单撤 STAR(54)/NEWBIE(10)——「全部」档不再显示这两类（张老师定）
+  ["home-news-live-v5"],
   { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
 );
 
@@ -386,7 +387,9 @@ function newsPromotedExpSql(n = "n", vi = "vi"): string {
  * 档界与 videoStageCond 同（见 lib/stage.ts）：
  *   将帅 0<t<50s / 校尉 50~70s / 士兵 t≥70s ∪ t=0（预备役归士兵）/
  *   神界 ranked=1 且 0<t<60s（雷帝~雷仙）/ 人界=其余。
- * STAR（54）只进「全部」tab，任何档一律排除（原 stageWhereCond 口径随迁）。
+ * STAR（54）任何档一律排除（2026-10-29 定「只进全部 tab」；2026-12-12 推翻——
+ * 连「全部」tab 也不进，只进关注流+个人主页，由 NEWS_HOME_TYPES 白名单收窄实现，
+ * 本排除保留为档位条件自洽兜底）。入伍（10）sol 档由外层 home 分支 OR 放行（2026-12-12）。
  */
 function newsStageSqlCond(stage: FeedStage, n = "n", vi = "vi"): string {
   const t = newsPromotedExpSql(n, vi);
@@ -745,8 +748,9 @@ async function getHomeHeadlinesImpl(): Promise<NewsItem[]> {
 /** 头条缓存：盐进键（同 getHomeNews 模式，参数即键成分），tag "home-news" 随审核收口一并失效
  *  （v2：2026-12-11 修 SUB 大关条件毫秒/秒单位 bug；v3：2026-12-12 行集带出 lv/bv 供 BV 极值形态渲染；
  *    v4：2026-12-12 TOP30 增加 IOE，收录范围变了必须升键版本；
- *    v5：2026-12-12 pagesize 8→10；v6：2026-12-12 pagesize 10→9，行集变了必须升键版本） */
-const fetchHomeHeadlines = unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v6"], {
+ *    v5：2026-12-12 pagesize 8→10；v6：2026-12-12 pagesize 10→9，行集变了必须升键版本；
+ *    v7：2026-12-12 候选池白名单撤 STAR(54)/NEWBIE(10)（头条四类实际不受影响，保险升键） */
+const fetchHomeHeadlines = unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v7"], {
   revalidate: REVALIDATE_HOME_CACHE,
   tags: ["home-news"],
 });
@@ -791,8 +795,11 @@ function newsFeedSqlParts(opts: NewsFeedSqlOpts, gate?: HomeBvsGate): { conds: s
     // 完赛纯保底排除（2026-11-22 张老师定，与 homeNewsTypeFilter 同口径）：
     // type=59 且 details 带 floorOnly:true（双形态 LIKE）不上首页
     const floorMarks = NEWS_FINISH_FLOOR_MARKS.map((m) => `n.details_data LIKE '%${m}%'`).join(" OR ");
+    // 入伍动态（type=10）只进「士兵」档（2026-12-12 张老师定）：白名单已不含 10，
+    // sol 档 OR 回；AND 优先级高于 OR——OR 组必须自带括号，不能破坏后面两组 NOT
+    const newbieOr = opts.stage === "sol" ? ` OR n.type = ${NEWS_TYPE.NEWBIE}` : "";
     conds.push(
-      `n.type IN (${NEWS_HOME_TYPES.map(Number).join(",")})` +
+      `(n.type IN (${NEWS_HOME_TYPES.map(Number).join(",")})${newbieOr})` +
         ` AND NOT (n.type = ${NEWS_TYPE.PERSON_RECORD} AND (${marks} OR n.exp_time = 0 OR n.ranked = 0))` +
         ` AND NOT (n.type = ${NEWS_TYPE.TOUR_FINISH} AND (${floorMarks}))`
     );
@@ -886,7 +893,9 @@ export const NEWS_BV_FIRST_MARKS: string[] = ['"kind":"first"', '"kind": "first"
  *  getNews / getNewsPage / getNewsCount 三处 home 分支共用，保证行集与计数严格一致。
  *  2026-11-22 张老师定：完赛动态（type=59）纯保底成绩（floorOnly=true，总分全是
  *  保底凑的、实盘 0 局）不进首页——同破纪录「创造了」逻辑，没含金量的战报不上首页；
- *  个人主页/关注流照常显示。floorOnly 由写入点落 details（backfill 脚本回填存量）。 */
+ *  个人主页/关注流照常显示。floorOnly 由写入点落 details（backfill 脚本回填存量）。
+ *  2026-12-12 张老师定：白名单已不含 STAR(54)/NEWBIE(10)。本函数当前仅作口径文档
+ *  （home 行集恒走 newsFeedSqlParts raw 路径，sol 档 OR 回 10 在那里实现）。 */
 const NEWS_FINISH_FLOOR_MARKS: string[] = ['"floorOnly":true', '"floorOnly": true'];
 
 function homeNewsTypeFilter() {
@@ -1385,7 +1394,8 @@ const fetchNewsCountNoUser = unstable_cache(
   // 排除后无法走索引，news 22.8 万行 count 全扫 avg 1.25s × 258 次/日（上线前基线 3 次/日）。
   // total 仅用于页码滑条 maxPage 与 hasMore，滞后 5 分钟无感（新动态多一页晚 5 分钟可翻）
   // v12：2026-12-11 首页同人合并——被合并掉的行不再计数，换键防旧总数滞后
-  ["news-count-v12"],
+  // v13：2026-12-12 白名单撤 STAR(54)/NEWBIE(10)——home 计数行集同变（张老师定）
+  ["news-count-v13"],
   { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
 );
 
@@ -1393,8 +1403,8 @@ const fetchNewsCountNoUser = unstable_cache(
 const fetchNewsCountLive = unstable_cache(
   async (salt: string, opts: Omit<Parameters<typeof getNewsCountImpl>[0], "userId">) =>
     getNewsCountImpl(opts),
-  // v4 与 fetchNewsCountNoUser v12 同步（首页同人合并；v3＝home 排除完赛纯保底）
-  ["news-count-live-v4"],
+  // v5 与 fetchNewsCountNoUser v13 同步（白名单撤 STAR/NEWBIE；v4＝首页同人合并）
+  ["news-count-live-v5"],
   { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
 );
 

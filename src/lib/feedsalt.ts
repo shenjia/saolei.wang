@@ -26,7 +26,7 @@
 // 即使被误引入客户端 bundle 也不会把 next/headers 静态拖进编译（E394 同源陷阱）。
 
 import { prisma } from "./db";
-import { NEWS_HOME_TYPES, VIDEO_STATUS } from "./config";
+import { NEWS_HOME_TYPES, NEWS_TYPE, VIDEO_STATUS } from "./config";
 
 /** 水位探测窗口（秒）：流按时间倒序，30 天前的变化对首屏无感（删除类由 tag 打脏兜底），
  *  窗口约束探测成本恒定（[type,createTime] / [createTime] 索引反扫窗口段） */
@@ -56,10 +56,13 @@ function wmString(ids: bigint[], cts: bigint[], count: number): string {
 }
 
 /** 首页动态流水位（home 白名单口径；首创行/快照闸不进探测——那些行极低频且删除类
- *  变化由 tag 打脏兜底）。索引 [type,createTime] 反扫 30 天窗口。 */
+ *  变化由 tag 打脏兜底）。索引 [type,createTime] 反扫 30 天窗口。
+ *  2026-12-12 白名单撤 STAR(54)/NEWBIE(10)（首页新闻流不再显示），但探测口径要
+ *  **补回 NEWBIE(10)**：右栏「入伍新兵」板块（getNewbies）仍实时展示入伍动态，
+ *  水位不含 10 的话新兵板块要等 5min TTL 才刷新（退化）。STAR 无首页板块承载，不补。 */
 async function newsWatermarkImpl(): Promise<string> {
   const cutoff = BigInt(nowSec() - WATERMARK_WINDOW_SECONDS);
-  const where = { type: { in: NEWS_HOME_TYPES }, createTime: { gte: cutoff } };
+  const where = { type: { in: [...NEWS_HOME_TYPES, NEWS_TYPE.NEWBIE] }, createTime: { gte: cutoff } };
   const [rows, count] = await Promise.all([
     prisma.news.findMany({
       where,

@@ -551,16 +551,19 @@ export const NEWS_TYPE = {
  *  2026-10-25 张老师定：破纪录动态（PERSON_RECORD）保留首页资格，但首创行（or=0，
  *  渲染「创造了」，成绩不值得放首页）不进首页新闻；
  *  2026-10-26 张老师定：未入榜/无高级成绩快照（exp_time=0 或 ranked=0）的破纪录动态一律不进首页，
- *  含「刷新了」（or>0）——过滤口径见 NEWS_RECORD_FIRST_MARKS / queries.ts homeNewsTypeFilter */
+ *  含「刷新了」（or>0）——过滤口径见 NEWS_RECORD_FIRST_MARKS / queries.ts homeNewsTypeFilter；
+ *  2026-12-12 张老师定：每日一星（STAR）与入伍（NEWBIE）撤出首页新闻流白名单——
+ *  每日一星只进「关注」tab 与个人主页动态；入伍只进首页「士兵」档与个人主页动态
+ *  （士兵档 OR 回 10 由 queries.ts newsFeedSqlParts home 分支处理） */
 export const NEWS_HOME_TYPES: number[] = [
   NEWS_TYPE.NOTICE,
-  NEWS_TYPE.NEWBIE,
   NEWS_TYPE.PERSON_RECORD,
   NEWS_TYPE.AREA_RECORD,
   NEWS_TYPE.NATION_RECORD,
-  NEWS_TYPE.STAR, // 当选每日一星（2026-10-25：金色动态上首页新闻流）
-  NEWS_TYPE.TOUR_FINISH, // 窗口赛完赛（2026-11-22 张老师定：应进首页新闻流——
+  NEWS_TYPE.TOUR_FINISH, // 窗赛完赛（2026-11-22 张老师定：应进首页新闻流——
   // 比赛成绩与破纪录同属「战报」性质；报名动态（58）仍只进个人主页+关注流）
+  // 每日一星（54）不进首页（2026-12-12 张老师定：只进关注流+个人主页，10-25「上首页」口径推翻）
+  // 入伍（10）不进首页「全部」（2026-12-12 张老师定：只进「士兵」档+个人主页，sol 档 raw 路径 OR 回）
   // BV 收集动态（57）不进首页（2026-11-19 张老师修正：原定「破PB进/首收不进」
   // 推翻——只进个人主页动态流和关注流；homeNewsTypeFilter 的 57 排除分支已随迁删除）
 ];
