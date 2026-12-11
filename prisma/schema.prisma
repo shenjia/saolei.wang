@@ -876,6 +876,20 @@ model Message {
   @@map("message")
 }
 
+// 系统广播英文翻译缓存（2026-12-12 张老师要求：所有系统广播英文版都应有翻译）。
+// 模板消息（关注/每日一星/审核结果等）走 lib/message-en.ts 的正则骨架确定性翻译，不经此表；
+// 模板认不出的自由文本（管理员手写广播、2008 版旧模板）AI 翻一次全站共用：
+// 键=原文 MD5（原文 200 字符上限 → 译文远小于 1000），失败不落缓存（下次访问重试，
+// 10 分钟进程级退避防抖动打爆配额）。管理员改广播=新原文=新键，无需失效逻辑。
+model MessageTranslation {
+  contentHash String @id @map("content_hash") @db.Char(32)
+  contentEn   String @map("content_en") @db.VarChar(1000)
+  createTime  BigInt @default(0) @map("create_time") @db.BigInt
+  updateTime  BigInt @default(0) @map("update_time") @db.BigInt
+
+  @@map("message_translation")
+}
+
 // 关注关系（2026-11-18 张老师需求）：follower 关注 followee；(follower, followee)
 // 唯一键幂等防重；双向索引支撑「我的关注」「我的粉丝」列表页与黑名单/动态流过滤
 model UserFollow {

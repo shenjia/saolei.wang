@@ -19,6 +19,8 @@ import { blocklistReject } from "@/lib/follow";
 import { prisma } from "@/lib/db";
 import { checkSensitive, logSensitiveHit, sensitiveRejectMessage } from "@/lib/sensitive";
 import { isMaintenanceOn, maintenanceReject } from "@/lib/maintenance";
+import { getLocale } from "@/lib/i18n/server";
+import { localizeMessages } from "@/lib/message-en";
 
 export async function GET(req: NextRequest) {
   const session = await getSession();
@@ -42,7 +44,10 @@ export async function GET(req: NextRequest) {
     const sizeRaw = parseInt(req.nextUrl.searchParams.get("size") ?? "", 10) || MESSAGE_PAGESIZE;
     const size = Math.min(Math.ceil(sizeRaw / MESSAGE_PAGESIZE) * MESSAGE_PAGESIZE, 100);
     const { messages, total, pageSize } = await getMessageList(session.uid, page, type, size);
-    return NextResponse.json({ messages, hasMore: (page - 1) * pageSize + messages.length < total, total, pageSize });
+    // 系统消息英文本地化（2026-12-12 张老师要求，同 /message 页口径；
+    // 渲染层调用——按请求语言分流，查询层结果不按语言改写）
+    const localized = await localizeMessages(messages, await getLocale());
+    return NextResponse.json({ messages: localized, hasMore: (page - 1) * pageSize + messages.length < total, total, pageSize });
   }
   return NextResponse.json({ error: "未知操作" }, { status: 400 });
 }

@@ -20,6 +20,7 @@ import { redirect } from "next/navigation";
 import { getSession } from "@/lib/auth";
 import { hasStarSpeech } from "@/lib/star";
 import { getMessageList, messageAuthorsWithTitles, MESSAGE_PAGESIZE, type MessageTypeFilter } from "@/lib/message";
+import { localizeMessages } from "@/lib/message-en";
 import { MessageFeed } from "@/components/MessageFeed";
 import { Tabs } from "@/components/Pager";
 import { ClearButton, MarkAllReadButton, SendMessageForm } from "@/components/MessageForms";
@@ -34,7 +35,7 @@ export default async function MessagePage({
 }: {
   searchParams: Promise<Record<string, string | undefined>>;
 }) {
-    const { t } = await getI18n();
+    const { locale, t } = await getI18n();
   const session = await getSession();
   if (!session) redirect("/account/login");
 
@@ -55,7 +56,10 @@ export default async function MessagePage({
   // 翻页（2026-10-24 二轮）：标准 Pager 服务端分页，?page= 承载状态
   const page = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
 
-  const { messages, total } = await getMessageList(session.uid, page, type);
+  const { messages: rawMessages, total } = await getMessageList(session.uid, page, type);
+  // 系统消息英文本地化（2026-12-12 张老师要求：所有系统广播英文版都应有翻译，
+  // 消息内玩家名只显示英文名）——渲染层调用，见 lib/message-en.ts 头注释
+  const messages = await localizeMessages(rawMessages, locale);
   const sentView = type === "sent";
 
   return (
