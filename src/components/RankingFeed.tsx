@@ -73,7 +73,10 @@ export function RankingFeed(props: RankingFeedProps) {
       : colWidths;
   const [rows, setRows] = useState(props.initial);
   const [deltas, setDeltas] = useState<Map<number, number | null> | undefined>(props.initialDeltas);
-  const nextPage = useRef(Math.floor((props.initial.at(-1)?.rank ?? 0) / pageSize) + 1);
+  // 页码推算一律用 seq（行流位置，2026-12-11 特邀改造）：rank 已改 CN 序位（海外行 0、
+  // 中国玩家顺延跳号），除法推页会错页。seq 缺省（地区内页旧数据）回退 rank=原语义
+  const flowPos = (r: TitledRow | undefined): number => (r ? (r.seq ?? r.rank) : 0);
+  const nextPage = useRef(Math.floor(flowPos(props.initial.at(-1)) / pageSize) + 1);
   const [loadedAll, setLoadedAll] = useState(props.initial.length >= total);
   const [loading, setLoading] = useState(false);
   const [locating, setLocating] = useState(false);
@@ -82,11 +85,11 @@ export function RankingFeed(props: RankingFeedProps) {
   const router = useRouter();
 
   // ---- 滑条窗口状态（2026-10-14）----
-  // 已加载窗口 [winStart, winEnd]（页）由 rows 首末 rank 推得；curPage = 当前浏览页
-  const winStart = Math.floor(((rows[0]?.rank ?? 1) - 1) / pageSize) + 1;
-  const winEnd = rows.length ? Math.floor((rows.at(-1)!.rank - 1) / pageSize) + 1 : winStart;
+  // 已加载窗口 [winStart, winEnd]（页）由 rows 首末 seq 推得；curPage = 当前浏览页
+  const winStart = Math.floor((flowPos(rows[0]) - 1) / pageSize) + 1;
+  const winEnd = rows.length ? Math.floor((flowPos(rows.at(-1)) - 1) / pageSize) + 1 : winStart;
   const [curPage, setCurPage] = useState(
-    Math.floor(((props.initial[0]?.rank ?? 1) - 1) / pageSize) + 1
+    Math.floor((flowPos(props.initial[0]) - 1) / pageSize) + 1
   );
   const [batchStep, setBatchStep] = useState(0); // 递增批量序号（驱动按钮文案，换页重置）
   const pageCache = useRef(new PageCache<TitledRow[]>()); // 页号 → 行数据（LRU≤30）
@@ -97,7 +100,7 @@ export function RankingFeed(props: RankingFeedProps) {
 
   // 初始窗口整页入缓存（SSR 行可能不满一页——按页对齐切片）
   useEffect(() => {
-    const pg = Math.floor(((props.initial[0]?.rank ?? 1) - 1) / pageSize) + 1;
+    const pg = Math.floor((flowPos(props.initial[0]) - 1) / pageSize) + 1;
     pageCache.current.set(pg, props.initial);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -182,7 +185,7 @@ export function RankingFeed(props: RankingFeedProps) {
       restoreViewportAnchor(tableRef.current, anchor);
       setBatchStep(0); // 窗口重置，批量序列从头计
       nextPage.current = p + 1;
-      setLoadedAll(data.rows.at(-1)!.rank >= total);
+      setLoadedAll(flowPos(data.rows.at(-1)) >= total);
     } catch {
       /* 失败静默，重试可再拖 */
     } finally {
@@ -222,16 +225,16 @@ export function RankingFeed(props: RankingFeedProps) {
       }
       // 新覆盖的整页入缓存（页锚点对齐处切片）
       const firstPage = nextPage.current;
-      for (let pg = firstPage; pg <= Math.floor(data.rows.at(-1)!.rank / pageSize); pg++) {
+      for (let pg = firstPage; pg <= Math.floor(flowPos(data.rows.at(-1)) / pageSize); pg++) {
         const off = (pg - firstPage) * pageSize;
         if (off + pageSize <= data.rows.length) {
           pageCache.current.set(pg, data.rows.slice(off, off + pageSize));
         }
       }
       setBatchStep((s) => s + 1);
-      const lastRank = data.rows.at(-1)!.rank;
-      nextPage.current = Math.floor(lastRank / pageSize) + 1;
-      if (lastRank >= total) setLoadedAll(true);
+      const lastSeq = flowPos(data.rows.at(-1));
+      nextPage.current = Math.floor(lastSeq / pageSize) + 1;
+      if (lastSeq >= total) setLoadedAll(true);
     } catch {
     } finally {
       if (seq === reqSeq.current) setLoading(false);
@@ -253,8 +256,6 @@ export function RankingFeed(props: RankingFeedProps) {
       toastLoadingDone();
       return;
     }
-    const targetPage = Math.ceil(((rowRankById(rows, uid) as number | undefined) ?? 0) / pageSize);
-    void targetPage; // 行 rank 未知时按页数并发探测
     locatingRef.current = true;
     setLocating(true);
     try {
@@ -277,13 +278,13 @@ export function RankingFeed(props: RankingFeedProps) {
             setHlUid(undefined);
         return;
       }
-      const lastLoadedRank = rows.at(-1)?.rank ?? 0;
+      const lastLoadedSeq = flowPos(rows.at(-1));
       const targetRank = (page - 1) * pageSize + 1;
       // 目标页在已加载窗口之前（2026-11-15 修复）：原实现落入 scrollToRow 即返回，
       // 但行在窗口上方不在 DOM 里 → 静默失败（张老师实证：排行榜搜索定位无任何反应）。
       // 现改为：缓存命中（LRU，滑条翻过/初始页）→ 整表替换回跳后滚动；否则 whereami
       // 302 整页导航（page+hl 落地）。升降 Map 持久保留，回跳页行仍能取到 delta。
-      if (targetRank <= lastLoadedRank) {
+      if (targetRank <= lastLoadedSeq) {
         const cached = pageCache.current.get(page);
         if (cached) {
           const anchor = captureViewportAnchor(tableRef.current);
@@ -297,13 +298,13 @@ export function RankingFeed(props: RankingFeedProps) {
         jumpToWhereami(uid);
         return;
       }
-      if (page - Math.floor(lastLoadedRank / pageSize) > NEARBY_PAGES) {
+      if (page - Math.floor(lastLoadedSeq / pageSize) > NEARBY_PAGES) {
         navigated = true;
         jumpToWhereami(uid);
         return;
       }
       // 并发拉取缺失页（从最后已加载页的下一页到目标页）
-      const from = Math.floor(lastLoadedRank / pageSize) + 1;
+      const from = Math.floor(lastLoadedSeq / pageSize) + 1;
       const pages: number[] = [];
       for (let p = from; p <= page; p++) pages.push(p);
       // 并发护栏（2026-11-25 重复名次事故）：「加载更多」/滑条翻页与搜索定位可能
@@ -332,9 +333,9 @@ export function RankingFeed(props: RankingFeedProps) {
           });
         }
       });
-      const lastRank = newRows.at(-1)?.rank ?? 0;
-      if (lastRank) nextPage.current = Math.floor(lastRank / pageSize) + 1;
-      if (lastRank >= total || page >= maxPage) setLoadedAll(true);
+      const lastSeq = flowPos(newRows.at(-1));
+      if (lastSeq) nextPage.current = Math.floor(lastSeq / pageSize) + 1;
+      if (lastSeq >= total || page >= maxPage) setLoadedAll(true);
       // 新行已同步上屏，直接滚动
       if (!scrollToRow(uid)) toast("未找到该玩家的位置，请稍后重试");
       else void 0;
@@ -418,10 +419,6 @@ export function RankingFeed(props: RankingFeedProps) {
       </div>
     </div>
   );
-}
-
-function rowRankById(rows: RankingRow[], id: number): number | undefined {
-  return rows.find((r) => r.id === id)?.rank;
 }
 
 /** 追加行按 id 去重（2026-11-25 重复名次事故兜底）：两路拉页撞同一页时只保留先到的一批。

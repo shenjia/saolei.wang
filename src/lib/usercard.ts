@@ -41,8 +41,12 @@ export interface UserCardData {
   militaryTitle: string;
   /** Phase 5：旧版称号备选（按当前成绩+在榜状态评定） */
   classicTitle: { name: string; color: string } | null;
-  /** 全国名次（ROW_NUMBER 口径，与用户主页「全国第 X 名」同源）；null=未上榜 */
+  /** 名次（2026-12-12 特邀选手口径，与用户主页同源）：中国玩家=CN 序位（排除海外）；
+   *  海外玩家=同国序位（按 country）；country 空的海外玩家=0（渲染层回落「海外玩家」）；
+   *  null=未上榜 */
   rank: number | null;
+  /** 国家码（CN=中国玩家；海外玩家为其 country 码，渲染层映射国名） */
+  country: string;
   /** 地区（军区）名；areaPos=null 表示未加入地区排行（无地区/多地区） */
   area: string;
   areaPos: number | null;
@@ -105,7 +109,8 @@ export async function getUserCard(id: number): Promise<UserCardData | null> {
     avatarIsDefault: isDefaultAvatar(user.avatar),
     militaryTitle: detail.title,
     classicTitle: classicPair.system === "c" ? { name: classicPair.name, color: classicPair.color ?? "#666666" } : null,
-    rank: national,
+    rank: national || null, // 0=海外玩家无国排名（渲染层回落「海外玩家」）
+    country: ranks?.country ?? (user.country || "CN"),
     area,
     areaPos: ranks?.areaPos ?? null,
     scores,

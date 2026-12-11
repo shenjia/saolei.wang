@@ -481,8 +481,9 @@ export default async function UserViewPage({
             />
             {/* 封禁用户（2026-10-16 张老师要求）：不参与排行，原排名位置显示红色
                 「此用户已被封禁」；军衔徽章照常认定保留（上方 RankLabel 不受影响）；
-                海外玩家（外国人）：显示「海外第 X 名」（组内名次，2026-10-15 张老师要求，
-                口径与地区榜海外条目同构），不显示全国名次；无成绩保留灰「海外玩家」；
+                海外玩家（外国人）：2026-12-12 张老师定改按国家排序——有 country 者显示
+                「{国名}第 X 名」（同国序位，UserRanks.national），country 空保持
+                「海外第 X 名」（海外地区组内名次），无成绩保留灰「海外玩家」；
                 省份排名在上、全国排名在下（数字一般更小，09-24 张老师要求）。
                 2026-11-10 张老师要求：未入排行者（无成绩 getUserRanks=null）也渲染
                 两行灰占位「未加入地区排行 / 未加入全国排行」（与侧栏卡片同口径）；
@@ -493,7 +494,14 @@ export default async function UserViewPage({
               </div>
             ) : (ranks?.area ?? user.area) === AREA_OVERSEAS ? (
               <div className="ranks">
-                {ranks?.areaPos != null ? (
+                {ranks?.country && ranks.national > 0 ? (
+                  <span className="rank_line">
+                    <RankNum
+                      text={t(t("{area}第{n}名"), { area: countryName(ranks.country, locale), n: ranks.national })}
+                      n={ranks.national}
+                    />
+                  </span>
+                ) : ranks?.areaPos != null ? (
                   <span className="rank_line">
                     <RankNum text={t(t("海外第{n}名"), { n: ranks.areaPos })} n={ranks.areaPos} />
                   </span>

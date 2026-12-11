@@ -154,15 +154,34 @@ export function RankingRowLine({
   showAct?: boolean;
 }) {
   const t = useT();
+  const locale = useLocale();
   const cols = showAct ? RANKING_COLS : RANKING_COLS.filter((c) => c.by !== "act");
+  // 特邀选手行（2026-12-11 张老师定）：海外玩家保留展示不占 CN 名次——数据层 rank=0。
+  // 名次格「- 海外 -」（标签左右半角-，张老师定不去掉横线），行底色微亮区分、升降列留空
+  const guest = row.rank === 0;
   return (
-    <tr id={`id_${row.id}`} className={hl ? "hl" : undefined}>
+    <tr id={`id_${row.id}`} className={guest ? `guest${hl ? " hl" : ""}` : hl ? "hl" : undefined}>
       <td className="rank">
-        <RankCell n={row.rank} />
+        {guest ? (
+          <span className="guest_rank" title={t("海外选手，不占国内排名")}>
+            - <span className="guest_tag">{locale === "en" ? "Guest" : t("海外")}</span> -
+          </span>
+        ) : (
+          <RankCell n={row.rank} />
+        )}
       </td>
       <td className="name">
-        {/* 2026-10-23 张老师要求：排行表人名新标签页打开，不破坏榜单浏览位置 */}
-        <RankingName id={row.id} name={row.chineseName} englishName={row.englishName} sex={row.sex} avatar={row.avatar} act={row.act} actTip={row.actTip} />
+        {/* 2026-10-23 张老师要求：排行表人名新标签页打开，不破坏榜单浏览位置。
+            2026-12-11 张老师定：外国选手不显示头像（头像槽位随行留空） */}
+        <RankingName
+          id={row.id}
+          name={row.chineseName}
+          englishName={row.englishName}
+          sex={row.sex}
+          avatar={guest ? "" : row.avatar}
+          act={row.act}
+          actTip={row.actTip}
+        />
       </td>
       <td className="miltitle">
         <TitleBadge title={row.title} classic={row.classic} link />
@@ -173,6 +192,7 @@ export function RankingRowLine({
       {(showDelta || deltaCol) && (
         <td className="delta">
           {showDelta &&
+            !guest &&
             (delta === null || delta === undefined ? (
               <span className="new" title={t("新上榜，暂未超越进榜名次")}>
                 {/* 2026-11-04 张老师要求：显示「新」时前面也带上行箭头（新=未来可提升的起点） */}

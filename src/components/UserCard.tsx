@@ -28,6 +28,7 @@ import { RadarChart } from "./RadarChart";
 import ClickTracker from "./ClickTracker";
 import { SendMessageButton } from "./SendMessageButton";
 import { areaDisplay, AREA_OVERSEAS, LEVELS, LEVEL_NAMES, LEVEL_SHORT } from "@/lib/config";
+import { countryName } from "@/lib/countries";
 import { formatDate, formatDateEn } from "@/lib/format";
 import { getI18n } from "@/lib/i18n/server";
 import { RankNum } from "./RankNum";
@@ -102,11 +103,16 @@ export async function UserCard({
           {/* 地区 / 全国排名：与用户主页 #user_view .info .rank_label .ranks 完全同构
               （两行 rank_line、13px、文字 #888、名次数字 Monokai 黄加粗正体；
               省份行在前、全国行在后），紧随名字下方，整体与左侧头像上下齐平。
-              海外玩家（外国人）：显示「海外第 X 名」（组内名次，2026-10-15 张老师要求，
-              口径与地区榜海外条目同构），不显示全国名次；无成绩保留灰「海外玩家」 */}
+              海外玩家（外国人）：2026-12-12 张老师定改按国家排序——有 country 者显示
+              「{国名}第 X 名」（同国序位），country 空保持「海外第 X 名」（海外地区组内
+              名次），无成绩保留灰「海外玩家」 */}
           <div className="ranks">
             {card.area === AREA_OVERSEAS ? (
-              card.areaPos !== null ? (
+              card.country && card.rank ? (
+                <span className="rank_line">
+                  <RankNum text={t("{area}第{n}名", { area: countryName(card.country, locale), n: card.rank })} n={card.rank} />
+                </span>
+              ) : card.areaPos !== null ? (
                 <span className="rank_line">
                   <RankNum text={t("海外第{n}名", { n: card.areaPos })} n={card.areaPos} />
                 </span>

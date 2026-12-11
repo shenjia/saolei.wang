@@ -27,6 +27,7 @@ import {
   NEWS_RECORD_FIRST_MARKS,
   NEWS_TYPE,
   ORDER_DIRECTION,
+  AREA_OVERSEAS,
   RANKING_PAGESIZE,
   TITLES,
   USER_ROLE,
@@ -1457,6 +1458,13 @@ export async function rankedOnly(): Promise<{ id?: { notIn: number[] } }> {
 /** 「上榜」口径的 user 表条件（人数统计用）：只要正常账号 */
 const ACTIVE_USER = { status: 0 } as const;
 
+/** 海外判定 SQL 片段（2026-12-11「特邀选手」口径，与当日落库口径一致）：
+ *  area=海外 或 country 非空非 CN；空 country=未填按国内。
+ *  aCol/cCol=含别名前缀的列名，「海外」常量由调用方以 ? 传参（AREA_OVERSEAS）。
+ *  供全国主榜 CN 序位 / 国内 TOP10 / 雷帝判定 / 搜索名次四处共用，防口径漂移。 */
+const OVERSEAS_SQL_CHK = (aCol: string, cCol: string) =>
+  `(${aCol} = ? OR (IFNULL(${cCol},'') <> '' AND IFNULL(${cCol},'') <> 'CN'))`;
+
 /** 该用户是否在榜（封禁用户一律不在榜；「我在哪里」/定位用） */
 export async function isRankedUser(id: number): Promise<boolean> {
   const u = await prisma.user.findUnique({ where: { id: BigInt(id) }, select: { status: true } });
@@ -1472,17 +1480,26 @@ async function getTopUsersImpl(
   const rows = await prisma.userScores.findMany({
     where: { sumTime: { gt: 0 }, ...(await rankedOnly()) },
     orderBy: { sumTime: "asc" },
-    take: limit,
+    // 特邀选手口径（2026-12-11 张老师定）：国内 TOP10 只数中国玩家——多取一批再按
+    // 海外判定过滤（海外玩家 <30 人，+120 余量充足；缓存 60s，极端竞态下列表不满可接受）
+    take: limit + 120,
   });
   const users = await prisma.user.findMany({ where: { id: { in: rows.map((r) => r.id) } } });
   const byId = new Map(users.map((u) => [N(u.id), u]));
+  // 过滤海外（口径同 OVERSEAS_SQL_CHK，此处走 TS 侧 Map）后截前 limit
+  const cnRows = rows
+    .filter((r) => {
+      const u = byId.get(N(r.id));
+      return !!u && u.area !== AREA_OVERSEAS && (!u.country || u.country === "CN");
+    })
+    .slice(0, limit);
   // Phase 5：批量补旧版称号备选（2026-11-06 总司令/雷帝=动态阈值档，dualTitles 内部统一评定）
   const kingTh = await getThunderKingThreshold();
   // dualTitles 行序数组（2026-10-27）：与 rows 下标一一对应
   const topPairs = await dualTitles(
-    rows.map((r) => ({ userId: N(r.id), expTime: N(r.expTime), ranked: true, sex: byId.get(N(r.id))?.sex ?? 1 }))
+    cnRows.map((r) => ({ userId: N(r.id), expTime: N(r.expTime), ranked: true, sex: byId.get(N(r.id))?.sex ?? 1 }))
   );
-  return rows.map((r, i) => {
+  return cnRows.map((r, i) => {
     const u = byId.get(N(r.id));
     return {
       id: N(r.id),
@@ -1694,13 +1711,20 @@ export async function getRankOfUsers(
           FROM user_activity_snapshot a
           JOIN \`user\` ua ON ua.id = a.user_id AND ua.status = 0 AND ua.area = ${area}
           WHERE a.active_points > 0 AND a.user_id IN (${idList})`
-      : await prisma.$queryRaw<{ id: bigint; rk: bigint }[]>`SELECT a.user_id id, 1 + (SELECT COUNT(*) FROM user_activity_snapshot b
-              JOIN \`user\` ub ON ub.id = b.user_id AND ub.status = 0
+      // 特邀口径（2026-12-11）：名次只在中国玩家间累计，海外候选 rk=0——
+      // OVERSEAS_SQL_CHK 拼出的是 ? 占位符，tagged $queryRaw 不绑定手写 ?，须走 $queryRawUnsafe
+      : await prisma.$queryRawUnsafe<{ id: bigint; rk: bigint }[]>(
+          `SELECT a.user_id id, CASE WHEN ${OVERSEAS_SQL_CHK("ua.area", "ua.country")} THEN 0 ELSE
+              1 + (SELECT COUNT(*) FROM user_activity_snapshot b
+              JOIN \`user\` ub ON ub.id = b.user_id AND ub.status = 0 AND NOT ${OVERSEAS_SQL_CHK("ub.area", "ub.country")}
             WHERE b.active_points > 0 AND (b.active_points > a.active_points
-              OR (b.active_points = a.active_points AND b.user_id < a.user_id))) AS rk
+              OR (b.active_points = a.active_points AND b.user_id < a.user_id))) END AS rk
           FROM user_activity_snapshot a
           JOIN \`user\` ua ON ua.id = a.user_id AND ua.status = 0
-          WHERE a.active_points > 0 AND a.user_id IN (${idList})`;
+          WHERE a.active_points > 0 AND a.user_id IN (${idList})`,
+          AREA_OVERSEAS,
+          AREA_OVERSEAS
+        );
     return new Map(rows.map((r) => [N(r.id), N(r.rk)]));
   }
   // 2026-10-27 SQL 注入加固：列名/表名走占位符接不了，只能拼——拼前过 assertIdent 白名单断言
@@ -1723,13 +1747,18 @@ export async function getRankOfUsers(
     return new Map(rows.map((r) => [N(r.id), N(r.rk)]));
   }
   // 封禁用户不上榜：候选人自身与计数子查询都 join user.status = 0
+  // 特邀选手口径（2026-12-11 张老师定）：名次只在中国玩家间累计——计数对象加中国过滤；
+  // 海外候选本人无 CN 名次（rk=0，渲染层按「—」/不显名次处理）
   const rows = await prisma.$queryRawUnsafe<{ id: bigint; rk: bigint }[]>(
-    `SELECT a.id, 1 + (SELECT COUNT(*) FROM ${tbl} b
-          JOIN \`user\` ub ON ub.id = b.id AND ub.status = 0
-        WHERE b.${col} > 0 AND (b.${col} ${cmp} a.${col} OR (b.${col} = a.${col} AND b.id ${cmp} a.id))) AS rk
+    `SELECT a.id, CASE WHEN ${OVERSEAS_SQL_CHK("ua.area", "ua.country")} THEN 0 ELSE
+       1 + (SELECT COUNT(*) FROM ${tbl} b
+          JOIN \`user\` ub ON ub.id = b.id AND ub.status = 0 AND NOT ${OVERSEAS_SQL_CHK("ub.area", "ub.country")}
+        WHERE b.${col} > 0 AND (b.${col} ${cmp} a.${col} OR (b.${col} = a.${col} AND b.id ${cmp} a.id))) END AS rk
       FROM ${tbl} a
       JOIN \`user\` ua ON ua.id = a.id AND ua.status = 0
-      WHERE a.${col} > 0 AND a.id IN (${uniq.join(",")})`
+      WHERE a.${col} > 0 AND a.id IN (${uniq.join(",")})`,
+    AREA_OVERSEAS,
+    AREA_OVERSEAS
   );
   return new Map(rows.map((r) => [N(r.id), N(r.rk)]));
 }
@@ -3614,6 +3643,11 @@ export async function getRandomUserId(): Promise<number | null> {
 
 export interface RankingRow extends UserBrief {
   rank: number;
+  /** 行流位置（页锚点+行序，2026-12-11 特邀改造时从 rank 拆出）：分页/页码推算专用——
+   *  rank 已改为 CN 序位（海外行=0、中国玩家顺延跳号），不能再用于除法推页。
+   *  仅 getRankingTable（雷界/NF/地区内页）回填；其他榜（进步等）无此字段，
+   *  消费端一律 `seq ?? rank` 回退（地区内页 rank 未改=原语义） */
+  seq?: number;
   /** 8 列成绩原始存储值（时间=ms，3bvs=×1000）；0 通常为无成绩，初级 3BV/s 有初级时间时为例外零纪录 */
   scores: Record<string, number>;
   /** 各级别成绩对应录像 id（sum 无录像=0） */
@@ -3704,6 +3738,55 @@ export async function getRankingTable(
   // 不能只在 by=act 时有值（切列后龚浩然们的活跃值变「-」）；按行批量点查快照表
   const actMap = await getActPoints(rowIds);
   const scoreRecById = new Map(scoreRows.map((s) => [N(s.id), s as unknown as Record<string, bigint | number | null>]));
+  // CN 序位（2026-12-11「特邀选手」口径，张老师定）：全国主榜名次只在中国玩家间累计——
+  // 海外玩家（area=海外 或 country 非空非 CN）行保留展示但 rank=0（渲染层名次格显「—」
+  // + 名字旁特邀徽章），中国玩家名次顺延。口径与榜单行序完全一致：更好者计数含
+  // 「同分同向 id」边界（同 getRankOfUsers 注释的 (field,id) 二级索引序），计数对象
+  // 只数中国玩家（ub.status=0 与主查询 notIn banned 同源同义）。
+  // 地区内页（area 传入）不受影响：海外是地区榜正常条目，保持原 rank。
+  let cnRanks: Map<number, number> | null = null;
+  if (!area) {
+    const ids = rowIds.filter((i) => Number.isInteger(i) && i > 0).join(",");
+    if (level === "act") {
+      // act 排序：active_points 降序、同值 user_id 升序 → 更好者 = 分更高 或 同分 id 更小
+      cnRanks = new Map(
+        (
+          await prisma.$queryRawUnsafe<{ id: bigint; rk: number }[]>(
+            `SELECT a.user_id id, CASE WHEN ${OVERSEAS_SQL_CHK("ua.area", "ua.country")} THEN 0 ELSE
+               1 + (SELECT COUNT(*) FROM user_activity_snapshot b
+                 JOIN \`user\` ub ON ub.id = b.user_id AND ub.status = 0 AND NOT ${OVERSEAS_SQL_CHK("ub.area", "ub.country")}
+               WHERE b.active_points > 0 AND (b.active_points > a.active_points
+                 OR (b.active_points = a.active_points AND b.user_id < a.user_id))) END AS rk
+             FROM user_activity_snapshot a
+             JOIN \`user\` ua ON ua.id = a.user_id AND ua.status = 0
+             WHERE a.active_points > 0 AND a.user_id IN (${ids})`,
+            AREA_OVERSEAS,
+            AREA_OVERSEAS
+          )
+        ).map((r) => [N(r.id), N(r.rk)])
+      );
+    } else {
+      const col = assertIdent(`${level}_${order === "time" ? "time" : "3bvs"}`); // raw SQL 用 snake_case 列名
+      const tbl = assertIdent(nf ? "user_scores_nf" : "user_scores");
+      const cmp = order === "time" ? "<" : ">"; // time 越小越好、3bvs 越大越好（同分时 id 也按此向排）
+      cnRanks = new Map(
+        (
+          await prisma.$queryRawUnsafe<{ id: bigint; rk: number }[]>(
+            `SELECT a.id, CASE WHEN ${OVERSEAS_SQL_CHK("ua.area", "ua.country")} THEN 0 ELSE
+               1 + (SELECT COUNT(*) FROM ${tbl} b
+                 JOIN \`user\` ub ON ub.id = b.id AND ub.status = 0 AND NOT ${OVERSEAS_SQL_CHK("ub.area", "ub.country")}
+               WHERE b.${col} > 0 AND (b.${col} ${cmp} a.${col}
+                 OR (b.${col} = a.${col} AND b.id ${cmp} a.id))) END AS rk
+             FROM ${tbl} a
+             JOIN \`user\` ua ON ua.id = a.id AND ua.status = 0
+             WHERE a.${col} > 0 AND a.id IN (${ids})`,
+            AREA_OVERSEAS,
+            AREA_OVERSEAS
+          )
+        ).map((r) => [N(r.id), N(r.rk)])
+      );
+    }
+  }
   const result: RankingRow[] = rows.map((r, i) => {
     const uid = rowIds[i];
     const rec =
@@ -3726,7 +3809,10 @@ export async function getRankingTable(
     }
     return {
       ...brief,
-      rank: (page - 1) * RANKING_PAGESIZE + i + 1,
+      // 全国主榜：CN 序位（海外行=0，渲染层显「—」+特邀徽章）；批量 SQL 漏行兜底原名义名次
+      rank: cnRanks ? (cnRanks.get(uid) ?? (page - 1) * RANKING_PAGESIZE + i + 1) : (page - 1) * RANKING_PAGESIZE + i + 1,
+      // 行流位置（原 rank 语义）：分页推算专用，恒不跳号
+      seq: (page - 1) * RANKING_PAGESIZE + i + 1,
       scores,
       videos,
       ...(overall ? { overallExpTime: overall.get(uid) ?? 0 } : null),
@@ -3744,15 +3830,19 @@ export async function getRankingTable(
   return { rows: result, total, pageSize: RANKING_PAGESIZE };
 }
 
-/** 雷界排行（总计时间）第一人 id：旧版称号「雷帝」判定用 */
+/** 雷界排行（总计时间）第一人 id：旧版称号「雷帝」判定用。
+ *  特邀选手口径（2026-12-11 张老师定）：海外玩家不占 CN 名次，也不拿「雷帝」称号——
+ *  改 raw SQL JOIN user 加中国过滤（原 findMany 无 tie-break 语义保持不变）。 */
 export async function getFirstRankedUserId(nf = false): Promise<number | null> {
-  const table = userScoresTable(nf);
-  const rows = await table.findMany({
-    where: { sumTime: { gt: 0 }, ...(await rankedOnly()) },
-    select: { id: true },
-    orderBy: { sumTime: "asc" },
-    take: 1,
-  });
+  const tbl = assertIdent(nf ? "user_scores_nf" : "user_scores");
+  const rows = await prisma.$queryRawUnsafe<{ id: bigint }[]>(
+    `SELECT s.id FROM ${tbl} s
+     JOIN \`user\` u ON u.id = s.id AND u.status = 0
+       AND NOT ${OVERSEAS_SQL_CHK("u.area", "u.country")}
+     WHERE s.sum_time > 0
+     ORDER BY s.sum_time ASC LIMIT 1`,
+    AREA_OVERSEAS
+  );
   return rows.length ? N(rows[0].id) : null;
 }
 
@@ -3993,15 +4083,21 @@ export async function getAreaRanking(order: AreaOrder = "activity"): Promise<Are
 
 /** 用户全国排名 + 省份排名（用户主页军衔徽章上方展示，09-23 晚张老师要求） */
 export interface UserRanks {
-  national: number; // 全国名次（主榜口径：总时间升序）
+  /** 名次（2026-12-11 特邀选手口径，张老师定）：中国玩家=CN 序位（只数中国玩家，
+   *  海外选手不占位）；海外玩家=同国序位（country 相同者中名次）；country 为空的
+   *  海外玩家=0（展示层回落「海外玩家」灰标）。不再读落盘表的全站 ROW_NUMBER */
+  national: number;
+  /** 国家码（CN=中国玩家；海外玩家为其 country 码，展示层映射国名文案） */
+  country: string;
   area: string; // 军区名（用于文案）
   areaPos: number | null; // 省份名次（无军区/多地区为 null）
 }
 
 async function getUserRanksImpl(userId: number): Promise<UserRanks | null> {
-  // 2026-10-22 名次落盘：读 user_rank 表（触发点增量维护 + 每日 00:05 重建兜底，见 lib/userrank.ts），
-  // 不再全表 ROW_NUMBER 窗口扫（慢日志实证 1.1s/次、20 分钟 12 次，站点常态 CPU 税大头）。
-  // 海外名次口径不变：地区名次含「海外」，多地区/空地区 area_pos 为 null。
+  // 2026-10-22 名次落盘：user_rank 表（触发点增量维护 + 每日 00:05 重建兜底，见 lib/userrank.ts）。
+  // 2026-12-11 特邀选手口径：area/area_pos（地区名次，含「海外」条目）照旧读落盘表；
+  //   national 改读取层现算——落盘表是含海外的全站 ROW_NUMBER，与「排除海外/按国排序」
+  //   新口径不同构；单条 count 索引区间计数毫秒级（替代全表窗口的是它自己，600s 缓存兜频率）。
   let rows = await prisma.$queryRaw<{ national: number; area: string; area_pos: number | null }[]>`
     SELECT national, area, area_pos FROM user_rank WHERE id = ${userId}`;
   if (!rows.length) {
@@ -4016,8 +4112,39 @@ async function getUserRanksImpl(userId: number): Promise<UserRanks | null> {
     }
   }
   if (!rows.length) return null;
+  // 身份判定（与 OVERSEAS_SQL_CHK 同口径）：area=海外 或 country 非空非 CN
+  const idRows = await prisma.$queryRaw<{ area: string; country: string }[]>`
+    SELECT area, IFNULL(country,'') country FROM user WHERE id = ${userId}`;
+  const uArea = idRows[0]?.area ?? "";
+  const country = idRows[0]?.country ?? "";
+  const isOverseas = uArea === AREA_OVERSEAS || (country !== "" && country !== "CN");
+  // 名次现算（更好者计数，平序 (sum_time,id) 与落盘表/主榜完全同向；
+  // user_rank 有行 = 在榜（status=0 且 sum_time>0），此处为防御性再判）
+  let national = 0;
+  const stRows = await prisma.$queryRaw<{ st: number }[]>`
+    SELECT sum_time st FROM user_scores WHERE id = ${userId} AND sum_time > 0`;
+  const sumTime = Number(stRows[0]?.st ?? 0);
+  if (sumTime > 0) {
+    if (!isOverseas) {
+      // 中国玩家：CN 序位——只数中国玩家（海外选手不占位，与主榜 CN 序位同口径）
+      const p = await prisma.$queryRaw<{ p: bigint }[]>`
+        SELECT COUNT(*) + 1 p FROM user_scores s JOIN user u ON u.id = s.id
+        WHERE s.sum_time > 0 AND u.status = 0
+          AND u.area <> ${AREA_OVERSEAS} AND (IFNULL(u.country,'') = '' OR IFNULL(u.country,'') = 'CN')
+          AND (s.sum_time < ${sumTime} OR (s.sum_time = ${sumTime} AND s.id < ${userId}))`;
+      national = Number(p[0].p);
+    } else if (country) {
+      // 海外玩家：同国序位（country 相同者中名次；country 空保持 0）
+      const p = await prisma.$queryRaw<{ p: bigint }[]>`
+        SELECT COUNT(*) + 1 p FROM user_scores s JOIN user u ON u.id = s.id
+        WHERE s.sum_time > 0 AND u.status = 0 AND u.country = ${country}
+          AND (s.sum_time < ${sumTime} OR (s.sum_time = ${sumTime} AND s.id < ${userId}))`;
+      national = Number(p[0].p);
+    }
+  }
   return {
-    national: Number(rows[0].national),
+    national,
+    country: isOverseas ? country : "CN",
     area: rows[0].area,
     areaPos: rows[0].area_pos === null ? null : Number(rows[0].area_pos),
   };
@@ -4026,7 +4153,8 @@ async function getUserRanksImpl(userId: number): Promise<UserRanks | null> {
 // 2026-10-15 性能审计：用户主页每次浏览都跑一次全量 ROW_NUMBER 窗口（3.5 万行 ×2 CTE），
 // 而名次只在有人出成绩时变化——按用户 id 分键缓存 10 分钟（userId 自动并入缓存键）
 // 2026-10-15 海外名次：arear 恢复含「海外」，缓存键升 v3
-const fetchUserRanks = unstable_cache(getUserRanksImpl, ["user-ranks-v3"], { revalidate: 600 });
+// 2026-12-11 特邀选手口径：national 语义改 CN 序位/同国序位（见 UserRanks），缓存键升 v4
+const fetchUserRanks = unstable_cache(getUserRanksImpl, ["user-ranks-v4"], { revalidate: 600 });
 
 export async function getUserRanks(userId: number): Promise<UserRanks | null> {
   return fetchUserRanks(userId);

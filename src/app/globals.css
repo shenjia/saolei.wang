@@ -5541,6 +5541,34 @@ body #page.ranking_old .ranking_box {
 .ranking_table td.rank em {
   color: #fdc61d;
 }
+/* 特邀选手行（2026-12-11 张老师定）：海外玩家保留展示不占 CN 名次（数据层 rank=0）——
+   行底色微亮于普通行（与 hover 同族更淡）、名次格显「—」（降亮度不抢眼） */
+.ranking_table tr.guest {
+  background: rgba(255, 255, 255, 0.025);
+}
+.ranking_table tr.guest:hover {
+  background: rgba(255, 255, 255, 0.025); /* hover 不叠加变色，保持「特邀区」底色稳定辨识 */
+}
+.ranking_table tr.guest td.rank {
+  color: #6f6f65;
+  font-weight: normal;
+}
+.ranking_table tr.guest td.name a {
+  color: #c9c9bd; /* 名字随行降半档亮度，弱化存在感但仍可点击 */
+}
+/* 「海外」徽章（2026-12-11 张老师定）：名次格内「—」右侧同行并排，不占头像位。
+   rank 列 73px 宽，— 与 11px 标签合计约 42px 无压力 */
+.ranking_table td.rank .guest_tag {
+  display: inline-block;
+  padding: 0 4px;
+  border: 1px solid #49483e;
+  border-radius: 3px;
+  background: #2e2e26;
+  color: #939387;
+  font-size: 11px;
+  line-height: 15px;
+  white-space: nowrap;
+}
 /* 人名降亮度（2026-11-11 张老师要求）：#f8f8f2 太刺眼，降一档到 #e8e8e0——
    仍比亮灰成绩列（c_exp #ddddcf）亮，肉眼可区分；hover/定位高亮绿色不变 */
 .ranking_table td.name a {
