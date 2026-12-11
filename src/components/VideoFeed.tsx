@@ -9,6 +9,9 @@
 // 2026-10-29 张老师定：级别 tabs 整体替换为「阶段筛选」（随观看者称号体系切换：
 // 军衔 全部/将帅/校尉/士兵；人神界 全部/神界/人界；按录像行内快照分档，
 // 口径见 lib/stage.ts）。
+// 2026-12-11 张老师需求：记住用户上次所选筛选（阶段档 + NF 开关，localStorage，
+// 见 homeFilterPref.ts），下次进首页挂载后自动应用；档位按当前观看者体系校验，
+// 切体系后不属当前 tabs 的档回落「全部」（NF 态保留）。
 
 "use client";
 
@@ -21,7 +24,8 @@ import { PageSlider, nextBatchSize, PageCache } from "./PageSlider";
 import { captureViewportAnchor, restoreViewportAnchor } from "./useNoJump";
 import { useTitleSystem } from "./TitleSystemProvider";
 import { useT as useTR } from "./LocaleProvider";
-import { STAGE_TABS_M, STAGE_TABS_C, STAGE_KEYS, type FeedStage } from "@/lib/stage";
+import { STAGE_TABS_M, STAGE_TABS_C } from "@/lib/stage";
+import { readHomeFilter, writeHomeFilter } from "./homeFilterPref";
 
 export function VideoFeed({
   initial,
@@ -209,9 +213,17 @@ export function VideoFeed({
   }
 
   // 观看者切换称号体系后，当前选中阶段可能不在新 tabs 里（如「将帅」→人神界），回「全部」；
-  // 「关注」tab（fol）不受体系切换影响，保留
+  // 「关注」tab（fol）不受体系切换影响，保留。
+  // 2026-12-11 筛选偏好记忆：同一 effect 挂载时也跑——读 localStorage 上次所选
+  // （阶段档 + NF 开关），档位属当前体系 tabs（登录态含「关注」）则自动应用；
+  // 不属则回落「全部」（NF 态保留）（原切体系回「全部」逻辑并入 else 分支，口径不变）
   useEffect(() => {
-    if (level && level !== "fol" && !STAGE_KEYS.includes(level as FeedStage)) {
+    const validKeys: string[] = (system === "c" ? STAGE_TABS_C : STAGE_TABS_M).map((t) => t.key);
+    if ((viewerId ?? 0) > 0) validKeys.push("fol");
+    const saved = readHomeFilter("video");
+    if (saved.lv && validKeys.includes(saved.lv)) {
+      if (saved.lv !== level || saved.nf !== nf) switchFeed(saved.lv, saved.nf);
+    } else if (level && !validKeys.includes(level)) {
       switchFeed("", nf);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -233,6 +245,8 @@ export function VideoFeed({
         href="#"
         onClick={(e) => {
           e.preventDefault();
+          // 筛选偏好记忆（2026-12-11）：点选即落 localStorage，下次进首页自动应用
+          writeHomeFilter("video", t.key, nf);
           switchFeed(t.key, nf);
         }}
       >
@@ -251,12 +265,25 @@ export function VideoFeed({
           <div className="news_tabs ranking_tabs">{tabs}</div>
           {/* NF 筛选开关（2026-10-20 张老师需求）：筛选器右侧、行尾；
               与 /video 列表页/用户主页录像版块同款（样式复用练习页 NF 钮） */}
-          <NfToggle active={nf} onToggle={(next) => switchFeed(level, next)} />
+          <NfToggle
+            active={nf}
+            onToggle={(next) => {
+              // 筛选偏好记忆（2026-12-11）：NF 开关与阶段档同存一处，一并落 localStorage
+              writeHomeFilter("video", level, next);
+              switchFeed(level, next);
+            }}
+          />
         </div>
       ) : (
         <div className="news_tabs ranking_tabs side">
           {tabs}
-          <NfToggle active={nf} onToggle={(next) => switchFeed(level, next)} />
+          <NfToggle
+            active={nf}
+            onToggle={(next) => {
+              writeHomeFilter("video", level, next);
+              switchFeed(level, next);
+            }}
+          />
         </div>
       )}
       <table ref={tableRef} cellPadding={0} cellSpacing={0} className="ranking_table video_table">
