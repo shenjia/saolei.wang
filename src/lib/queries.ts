@@ -296,20 +296,37 @@ export { videoScores } from "./format";
  * 各自执行重 fetcher 互抢 CPU/DB（12-10 实证 8 并发把 2.4s 拉到 26.1s；12-11 首页
  * 头条+合并口径变重后，nginx 日志出现 13~17s 首页 TTFB 挤兑）。此包装在**调用层**
  * 做进程内去重：同参数并发共享同一 Promise，成功/失败都立即删键（不缓存错误，
- * 失败后下一请求可重试）。globalThis 挂载（模块级 Map 会因 Next 把 lib 打进多个
- * server chunk 各持一份失效）。
+ * 失败后下一请求可重试）。
+ * 2026-12-11 14:35 生产事故修复（首页 500，336651ea 引入）：原实现全部包装层共享
+ * 一个 globalThis Map 且键=JSON.stringify(args)——零参 fetcher 全撞 "[]" 键，
+ * Promise.all([getHomeBvsGate(), fetchHeadlineGate()]) 并发时头条 gate 拿到
+ * bvs gate 的 {beg,int,exp}，gate.time200.beg 即 TypeError（.next-green 实证）。
+ * 改为 WeakMap 按被包装 fn 隔离各一份 Map（fn 引用在模块实例内恒定）；
+ * 键序列化加 BigInt 安全 replacer（Prisma 整型列漏转 Number 时不再炸序列化）。
  */
 type SfMap = Map<string, Promise<unknown>>;
-const gSf = globalThis as typeof globalThis & { __queriesSingleFlight?: SfMap };
-const sfInFlight = gSf.__queriesSingleFlight ?? (gSf.__queriesSingleFlight = new Map());
+const gSf = globalThis as typeof globalThis & {
+  __queriesSingleFlight?: WeakMap<object, SfMap>;
+};
+const sfMaps = gSf.__queriesSingleFlight ?? (gSf.__queriesSingleFlight = new WeakMap());
+
+/** BigInt 安全序列化（Prisma raw 整型列运行时是 BigInt，直接 stringify 抛 TypeError） */
+function sfKey(args: unknown[]): string {
+  return JSON.stringify(args, (_k, v) => (typeof v === "bigint" ? Number(v) : v));
+}
 
 function singleFlight<A extends unknown[], R>(fn: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
+  let map = sfMaps.get(fn);
+  if (!map) {
+    map = new Map();
+    sfMaps.set(fn, map);
+  }
   return (...args: A): Promise<R> => {
-    const key = JSON.stringify(args);
-    const hit = sfInFlight.get(key) as Promise<R> | undefined;
+    const key = sfKey(args);
+    const hit = map.get(key) as Promise<R> | undefined;
     if (hit) return hit;
-    const p = fn(...args).finally(() => sfInFlight.delete(key));
-    sfInFlight.set(key, p);
+    const p = fn(...args).finally(() => map.delete(key));
+    map.set(key, p);
     return p;
   };
 }
