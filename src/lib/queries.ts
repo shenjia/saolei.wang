@@ -641,7 +641,7 @@ function newsTimesMap(rows: { id: bigint; times?: bigint | null }[]): Map<number
 //
 // 新闻流之上的固定 9 席精选（不翻页），候选两路汇聚后统一动态排序（张老师定：
 // 不做固定席位混排，所有符合头条标准的候选一起按动态排序竞争 9 席；前端筛选器
-// 全部/纪录/比赛只是对这 9 席按类别显隐，见 HeadlinesTabs）：
+// 全部/纪录档是对这 9 席按类别显隐，见 HeadlinesTabs）：
 // news 路（①②④，候选集＝当前首页新闻口径可见行的子集，newsFeedSqlParts({home:true}) 全套：
 //   类型白名单 + 首创行/exp_time/ranked 闸 + 3BV/s 500 名闸 + 同人合并隐藏）：
 //   ① 各级别时间 / 3BV/s / STNB 进入全站 TOP200 的新纪录（cr 与第 200 名阈值比）；
@@ -652,6 +652,9 @@ function newsTimesMap(rows: { id: bigint; times?: bigint | null }[]): Map<number
 //   ⑤ 比赛启动报名（未结束比赛的报名中/进行中行）；
 //   ⑥ 比赛结束（已结束比赛 + 第 1 名是谁）。
 // 排序＝TOP 质量系数（1.4 − 0.2·lg(TOP排名)，限 0.7~1.4）÷ 动态天数^1.2 重力衰减。
+// 比赛档（12-12 张老师二轮定，共享池实测指正）：比赛行按动态时刻衰减、比赛结束后不再有
+// 新动态，必然掉出前 9 → 比赛档恒空。故比赛档改独立列表：③⑤⑥行按动态时刻倒序前 9
+// 直出（getHomeHeadlines 的 compRows），不与新闻路抢席位；「全部」档仍为统一动态排序。
 // TOP 排名取法（张老师定）：时间/3BV/s/STNB 按玩家榜（user_scores / user_stnb_best）严格更优数+1；
 //   ②BV 界限刷新与③⑤⑥比赛三类行顶格 1.4；④SUB 标签按 SUB 档秒值当排名。同一条行多维度命中取系数最大者；
 //   同人同级别只留综合分最高的一条（③行无级别按同人留一条；⑤⑥行主体是比赛，每赛一条）。
@@ -973,8 +976,10 @@ async function getHeadlineCompRows(
   return out;
 }
 
-/** 两路候选 → 统一 TOP 质量系数打分 → 同人同级别去重（③行无级别按同人去重）→ 综合分序前 9 */
-async function getHomeHeadlinesImpl(): Promise<HeadlineRow[]> {
+/** 两路候选 → 统一 TOP 质量系数打分 → 同人同级别去重（③行无级别按同人去重）→ 综合分序前 9。
+ *  另产出比赛档独立列表 compRows（2026-12-12 张老师二轮定）：③⑤⑥行按动态时刻倒序取前 9，
+ *  不与新闻路抢席位——共享池实测比赛行按衰减必然掉出前 9，比赛档恒空（12-11 张老师指正） */
+async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; compRows: HeadlineRow[] }> {
   const [gate500, gate] = await Promise.all([getHomeBvsGate(), fetchHeadlineGate()]);
   const base = newsFeedSqlParts({ home: true }, gate500);
   const hc = headlineCondSql(gate);
@@ -1076,12 +1081,21 @@ async function getHomeHeadlinesImpl(): Promise<HeadlineRow[]> {
     }
   }
   // getNews 空回填防御（脏 id）：没拿到完整 NewsItem 的 news 行丢弃
-  return sorted
+  const rows = sorted
     .filter((s) => s.row.kind !== "news" || !!(s.row as { news: NewsItem }).news.author)
     .map((s) => {
       s.row.score = s.score;
       return s.row;
     });
+  // 比赛档独立列表（张老师 2026-12-12 二轮定）：三类行按动态时刻倒序取前 9，
+  // 同一比赛三类行并存（报名/结束/刷新是不同事件，内容互不重复）
+  const compCands: { ct: number; row: HeadlineRow }[] = [];
+  for (const t of tourRows) compCands.push({ ct: t.row.createTime, row: { kind: "tour", score: 0, tour: t.row } });
+  for (const s of startRows) compCands.push({ ct: s.row.createTime, row: { kind: "tourStart", score: 0, tour: s.row } });
+  for (const e of endRows) compCands.push({ ct: e.row.createTime, row: { kind: "tourEnd", score: 0, tour: e.row } });
+  compCands.sort((a, b) => b.ct - a.ct);
+  const compRows = compCands.slice(0, HOME_HEADLINE_NUMBER).map((x) => x.row);
+  return { rows, compRows };
 }
 
 /** 头条缓存：盐进键（同 getHomeNews 模式，参数即键成分），tag "home-news" 随审核收口一并失效
@@ -1093,17 +1107,20 @@ async function getHomeHeadlinesImpl(): Promise<HeadlineRow[]> {
  *        ⑤SUB 大关 + TOP 质量系数），行集/结构全变必须升键；
  *    v9：2026-12-11 张老师定「TOP 成绩先下掉」——①video 路整体移除（四类），行集/结构变升键；
  *    v10：2026-12-12 头条筛选器（全部/纪录/比赛）——比赛路扩为三类行（③刷新 ⑤启动报名
- *        ⑥结束+第 1 名），行集/结构变必须升键 */
+ *        ⑥结束+第 1 名），行集/结构变必须升键；
+ *    v11：2026-12-12 张老师二轮（比赛档恒空指正）——返回结构变 { rows, compRows }，比赛档
+ *        改独立列表（③⑤⑥按动态时刻倒序前 9），结构变必须升键 */
 // singleFlight：头条多类查询（多路聚合，miss 窗内单条 2~4s）并发挤兑防护
 const fetchHomeHeadlines = singleFlight(
-  unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v10"], {
+  unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v11"], {
     revalidate: REVALIDATE_HOME_CACHE,
     tags: ["home-news"],
   })
 );
 
-/** 首页头条板块（2026-12-12 四类口径）：新闻流之上固定 9 席精选，不翻页 */
-export async function getHomeHeadlines(salt = ""): Promise<HeadlineRow[]> {
+/** 首页头条板块（2026-12-12 四类口径）：rows=全部档统一动态排序前 9；
+ *  compRows=比赛档独立列表（③⑤⑥按动态时刻倒序前 9，不与新闻抢席位） */
+export async function getHomeHeadlines(salt = ""): Promise<{ rows: HeadlineRow[]; compRows: HeadlineRow[] }> {
   return fetchHomeHeadlines(salt);
 }
 registerPreheat("home-headlines", REVALIDATE_HOME_CACHE, () => getHomeHeadlines());

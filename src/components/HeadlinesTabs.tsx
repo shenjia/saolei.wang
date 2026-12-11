@@ -1,32 +1,36 @@
 // 头条筛选 tabs（2026-12-12 张老师需求）：全部/纪录/比赛三档，默认「全部」。
-// 9 席池由服务端一次直出（全部=统一动态排序结果），本组件纯客户端显隐过滤——
+// 二轮（同日张老师指正）：①tabs 与标题同行（复用全站 .news_head，同首页新闻板块形态，
+// 底线随 tabs 内容宽、不再撑满整行）；②比赛档内容=服务端独立列表（③⑤⑥按动态时刻
+// 倒序前 9，见 queries.ts getHomeHeadlines.compRows），不再是对 9 席池的显隐过滤——
+// 比赛行按动态衰减必然掉出统一前 9，共享池下比赛档恒空。全部/纪录仍出自统一池。
 // 切 tab 零请求零抖动；不落 cookie（张老师定「默认为全部」，无需记忆档）。
-// tab 样式与新闻流/录像区同款大号版（.ranking_tabs）；行节点由服务端渲染传入，
-// 自带业务 key，切档仅增删数组元素、不重渲染行内容。
+// 行节点由服务端渲染传入，自带业务 key；各档行号由服务端按档独立编好。
 "use client";
 
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-/** 单行：tab=所属筛选档（news 行→record；③⑤⑥比赛行→comp）；node=服务端渲染好的 <tr> */
-export interface HeadlinesTabRow {
-  tab: "record" | "comp";
-  node: ReactNode;
-}
-
 export function HeadlinesTabs({
-  rows,
+  title,
+  all,
+  record,
+  comp,
   labels,
   empty,
 }: {
-  rows: HeadlinesTabRow[];
+  /** 服务端渲染好的标题节点（h2 + 规则气泡），放进 .news_head 与 tabs 同排 */
+  title: ReactNode;
+  /** 三档行节点（服务端按档渲染好）：全部=统一动态排序 9 席；纪录=池内 news 行；比赛=独立列表 */
+  all: ReactNode[];
+  record: ReactNode[];
+  comp: ReactNode[];
   /** 三档文案（服务端 t() 译好传入，客户端免翻译依赖） */
   labels: { all: string; record: string; comp: string };
   /** 空态文案（某档无行时兜底，同新闻流「还没有记录。」） */
   empty: string;
 }) {
   const [tab, setTab] = useState<"all" | "record" | "comp">("all");
-  const visible = tab === "all" ? rows : rows.filter((r) => r.tab === tab);
+  const visible = tab === "all" ? all : tab === "record" ? record : comp;
   const defs = [
     { key: "all" as const, label: labels.all },
     { key: "record" as const, label: labels.record },
@@ -34,30 +38,32 @@ export function HeadlinesTabs({
   ];
   return (
     <>
-      <div className="news_tabs ranking_tabs headlines_tabs">
-        {defs.map((d) =>
-          tab === d.key ? (
-            <span key={d.key} className="current">
-              {d.label}
-            </span>
-          ) : (
-            <a
-              key={d.key}
-              href="#"
-              onClick={(e) => {
-                e.preventDefault();
-                setTab(d.key);
-              }}
-            >
-              {d.label}
-            </a>
-          )
-        )}
+      <div className="news_head">
+        {title}
+        <div className="news_tabs ranking_tabs">
+          {defs.map((d) =>
+            tab === d.key ? (
+              <span key={d.key} className="current">
+                {d.label}
+              </span>
+            ) : (
+              <a
+                key={d.key}
+                href="#"
+                onClick={(e) => {
+                  e.preventDefault();
+                  setTab(d.key);
+                }}
+              >
+                {d.label}
+              </a>
+            )
+          )}
+        </div>
       </div>
       <table cellPadding={0} cellSpacing={0} className="table">
         <tbody>
-          {/* node 为服务端渲染好的行元素（自带业务 key），按档过滤直出 */}
-          {visible.map((r) => r.node)}
+          {visible}
           {visible.length === 0 && (
             <tr>
               <td className="text">{empty}</td>

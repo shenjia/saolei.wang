@@ -158,7 +158,7 @@ export default async function HomePage() {
       ? getVideoFeedCount({ followeeOf: session.uid, nf: videoPref.nf })
       : getVideoFeedCount({ level: "all", nf: videoPref.nf, stage: videoStage, salt: salts.video });
 
-  const [news, newbies, hot, rare, newsTotal, videos, videoTotal, updates, headlines] = await Promise.all([
+  const [news, newbies, hot, rare, newsTotal, videos, videoTotal, updates, headlineData] = await Promise.all([
     newsRows,
     getNewbies(salts.news),
     // 热门录像（2026-10-20 张老师要求：替换原「排行前十」板块，数据源原 /video 右栏同款；
@@ -184,7 +184,8 @@ export default async function HomePage() {
     // 2026-12-11 张老师定：当日新登记条目不进弹窗，次日（+08:00）才放出——
     // 后台可做一条放一条无需暂存；弹窗专用口径见 getSiteUpdatesForNotice
     getSiteUpdatesForNotice(),
-    // 头条板块（2026-12-12 dev 先行）：新闻流之上固定 9 席精选，盐同 news 联动实时化
+    // 头条板块（2026-12-12 dev 先行）：新闻流之上固定 9 席精选，盐同 news 联动实时化；
+    // compRows=比赛档独立列表（12-12 张老师二轮定：不与新闻抢席位，③⑤⑥按动态时刻倒序前 9）
     getHomeHeadlines(salts.news),
   ]);
   // 2026-11-06 张老师定：总司令=动态阈值档（快照快于阈值即评定，不再按身份特判）
@@ -214,7 +215,7 @@ export default async function HomePage() {
   // （recordNewsExpTime 按行内快照+本盘 real_time 取有效评定时间，classic 走 getNews 的
   // authorTitles）；tour 行（比赛第 1 名）带 getTourRanking 的 dualTitles 评定值。
   // （原①video 行军衔评定随 2026-12-11「TOP 成绩先下掉」一并移除，加回时从 d4a7d6ab 取）
-  const headlineMeta = headlines.map((r) => {
+  const headlineMetaOf = (r: (typeof headlineData.rows)[number]) => {
     if (r.kind === "news") {
       const n = r.news;
       return {
@@ -225,7 +226,9 @@ export default async function HomePage() {
     // ⑤启动报名行无玩家主体（空称号）；③刷新行/⑥结束行玩家=第 1 名，同 getTourRanking 评定源
     if (r.kind === "tourStart") return { title: "", classic: null };
     return { title: r.tour.player.title, classic: r.tour.player.classic };
-  });
+  };
+  const headlineMeta = headlineData.rows.map(headlineMetaOf);
+  const headlineCompMeta = headlineData.compRows.map(headlineMetaOf);
 
   // 待审录像分池计数（2026-10-22 张老师要求：仅管理员登录态查一次；
   // 2026-11-09 张老师要求拆免核定/需核定双池——免核定可首页一键过，见 ReviewEntry；
@@ -289,7 +292,7 @@ export default async function HomePage() {
         {isMgr && <ReviewEntry mobile exempt={poolCounts.exempt} need={poolCounts.need} />}
         {/* 头条板块（2026-12-12 dev 先行）：新闻之上固定 9 席精选，不翻页；
             标题尾问号 = 热门录像同款规则气泡 */}
-        <HeadlinesBoard items={headlines} metas={headlineMeta} />
+        <HeadlinesBoard items={headlineData.rows} metas={headlineMeta} compItems={headlineData.compRows} compMetas={headlineCompMeta} />
         <div id="news" className="box">
           {/* 2026-12-12 张老师定：新闻标题改亮灰次级样式（同「录像」h1.gray），
               金色 26px 大标题让位给上方头条板块 */}

@@ -8250,6 +8250,11 @@ body #page {
 .news_head h1 {
   margin: 0;
 }
+/* 头条板块（2026-12-12）：标题+tabs 同排复用 .news_head，h2 同 h1 清 legacy 边距
+   （否则 flex-end 对齐时底线/文字错位，与当年 h1 同一坑） */
+.news_head h2 {
+  margin: 0;
+}
 .news_head h1.gray {
   color: #b1b1a4;
 }
