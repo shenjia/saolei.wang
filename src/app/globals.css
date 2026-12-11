@@ -5674,42 +5674,135 @@ body #page.ranking_old .ranking_box {
 
 /* （每日一星 2026-10-25 恢复：渲染复用 .user_card 体系样式，无需专用样式块） */
 
+/* ---------- 首页头条板块基础样式（2026-12-12 张老师定：行渲染与新闻流完全同款） ----------
+   legacy-2013.css 的新闻行基础规则全部只挂 #news（.table td / .record / .score / td a.score），
+   头条表 id=headlines 挂不上 → 此前回退成默认链接种式。这里逐条复刻 legacy #news 行规则
+   （只加 #headlines 覆盖面，不动 legacy 文件）；增量样式（record_score/delta/sub_tag/xN/
+   军衔 em 等）已在下方 :is(#news,#headlines) 组统一覆盖，优先级均高于本块基础规则。 */
+#headlines .table {
+  width: 100%;
+  table-layout: fixed;
+}
+/* td 行距条目再加 #home 祖先提到 (2,1,1)：legacy #home .table td{padding:3px} 是 (1,1,1)
+   且后加载，与裸 :is(#news,#headlines) 前缀同级会赢（:is() 优先级=最高参数，不叠加），
+   导致头条行上下各多 3px 行距变高；对 news 侧是同值重复（legacy #news .table td
+   本就是这四个值），无副作用 */
+#home :is(#news,#headlines) .table td {
+  padding: 0 8px 0 0;
+  color: #636359;
+  font-size: 14px;
+  line-height: 30px;
+}
+#headlines .table td.time {
+  white-space: nowrap;
+  width: 90px;
+}
+#headlines .record {
+  margin: 0 5px;
+  color: #939387;
+  font-size: 14px;
+  line-height: 24px;
+}
+/* 军衔徽章（FitBadge → a.title）：legacy #news .title{margin:0 5px} 提供徽章左右空隙
+   （军衔名后与动作文字间），头条此前缺 → 元帅紧贴「刷新了」 */
+#headlines .title {
+  margin: 0 5px;
+}
+#headlines .title em {
+  font-size: 14px;
+}
+/* BV 极值行成绩数字后的 BV 下标（2026-12-12 张老师定）：同右侧稀有地图板块
+   #video_rare td.score .bv_unit（暗灰 11px、左距 3px） */
+#headlines .bv_unit {
+  color: #999994;
+  font-size: 11px;
+  margin-left: 3px;
+}
+/* 行首金色编号（2026-12-12 张老师定）：综合分名次 1-8，固定宽右对齐竖向成列 */
+#headlines .hl_rank {
+  display: inline-block;
+  min-width: 20px;
+  text-align: right;
+  margin-right: 6px;
+  color: #fdc61a;
+  font-size: 16px;
+  font-weight: bold;
+}
+#headlines .score {
+  color: #fdc61a;
+  font-size: 16px;
+  line-height: 24px;
+  font-weight: bold;
+}
+#headlines .score:hover {
+  color: #a6e22e;
+}
+#headlines .table td a.score {
+  display: inline-block;
+  max-width: 60%;
+  vertical-align: middle;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* 头条标题（2026-12-12 张老师定）：字号与下方「新闻」h1 同款 26px/39px、金色 #fdc61a
+   （「新闻」标题同日改亮灰 h1.gray，金色由头条接管）；text-shadow 走 legacy h2 全局默认 */
+#headlines h2 {
+  margin: 0 0 19.5px;
+  color: #fdc61a;
+  font-size: 26px;
+  line-height: 39px;
+}
+
 /* 晋升动态文案（2026-10-14 调整；2026-10-16 张老师定：去「了！」与金色箭头，仅「晋升」二字+
    军衔徽章正常分级色；同日再定：文案改「晋升为」、颜色改暗灰不加粗（继承正文色，同破纪录动态「刷新了」）；
    increase--gold 箭头规则仍在 legacy-2013.css 但已无使用方） */
-#news .promoted {
+:is(#news,#headlines) .promoted {
   margin: 0 2px 0 5px;
 }
-#news .record.person em {
+:is(#news,#headlines) .record.person em {
   margin: 0;
 }
-#news .record.person em.supreme { color: #fdc61a; }
-#news .record.person em.grand { color: #e6db74; }
-#news .record.person em.marshal { color: #e6db74; }
-#news .record.person em.general { color: #f79646; }
-#news .record.person em.colonel { color: #e26b0a; }
-#news .record.person em.captain { color: #9bbb59; }
-#news .record.person em.sergeant { color: #b1b1a4; }
-#news .record.person em.private { color: #939387; }
-#news .record.person em.new { color: #636359; }
+:is(#news,#headlines) .record.person em.supreme { color: #fdc61a; }
+:is(#news,#headlines) .record.person em.grand { color: #e6db74; }
+:is(#news,#headlines) .record.person em.marshal { color: #e6db74; }
+:is(#news,#headlines) .record.person em.general { color: #f79646; }
+:is(#news,#headlines) .record.person em.colonel { color: #e26b0a; }
+:is(#news,#headlines) .record.person em.captain { color: #9bbb59; }
+:is(#news,#headlines) .record.person em.sergeant { color: #b1b1a4; }
+:is(#news,#headlines) .record.person em.private { color: #939387; }
+:is(#news,#headlines) .record.person em.new { color: #636359; }
 
 /* 破纪录动态改版（2026-10-16 张老师定）：新成绩在前可点，后放「绝对提升值」；
    三轮去绿色箭头、字号缩小底对齐；四轮试色新成绩亮灰、提升值金；
    五轮：去括号去+-，值前放排行页升降列同款小三角（DeltaArrow，时间▼=更快、3BV/s ▲=更高，
    颜色继承金色）。record_extra（提升值）在行宽不足时仍走 NewsCellView 既有自适应隐藏逻辑。 */
-#news a.score.record_score {
+:is(#news,#headlines) a.score.record_score {
   color: #b1b1a4;
+  /* 成绩数字与正文垂直居中（2026-12-12 张老师要求，头条+新闻同修）：
+     legacy inline-block + vertical-align:middle 的盒中心比相邻正文低约 1.4px，目测偏下；
+     px 档 vertical-align 会跳过头（实测 -0.5px 就高 6.5px），故 middle 保持不动、
+     relative top 上移微调（同 sub_tag 的 middle+top 补偿手法） */
+  position: relative;
+  top: -1.5px;
 }
-#news a.score.record_score:hover {
+/* 上传录像动态的金色成绩（a.score 无附加类，同 16px bold inline-block middle 盒）：
+   同一偏低问题，同款补偿；其余小字成绩（news_vscore/news_article/news_finish_comp）
+   已各自回正文基线，不在 :not 排除内故不受影响 */
+:is(#news,#headlines) .table td a.score:not(.news_vscore):not(.news_article):not(.news_finish_comp):not(.record_score) {
+  position: relative;
+  top: -1.5px;
+}
+:is(#news,#headlines) a.score.record_score:hover {
   color: #a6e22e;
 }
-#news .delta {
+:is(#news,#headlines) .delta {
   color: #fdc61a;
   font-size: 13px;
   vertical-align: bottom;
   margin-left: 4px;
 }
-#news .delta svg.d_arrow {
+:is(#news,#headlines) .delta svg.d_arrow {
   display: inline-block;
   vertical-align: -1px;  margin-right: 2px;
 }
@@ -5719,7 +5812,7 @@ body #page.ranking_old .ranking_box {
    字色 inline 由组件按「该秒数对应军衔档文字色」传入（TITLE_CLASS_COLORS 单一数据源：
    SUB30 总司令金 / SUB40 元帅金 / SUB50 少将亮橙 / SUB60 少校暗橙 / SUB70 少尉绿 / SUB80+ 士官亮灰）；
    置于 record_extra 内，窄屏自适应隐藏时与提升值一起收起 */
-#news .record_extra .sub_tag {
+:is(#news,#headlines) .record_extra .sub_tag {
   display: inline-block;
   padding: 0 6px;
   margin-left: 6px;
@@ -5748,7 +5841,7 @@ body #page.ranking_old .ranking_box {
    · 隐藏态 display:none（不用 opacity:0 常驻）：≤1188 盒变横滑容器时常驻气泡会把
      scrollable overflow 撑出滚动条（见 7434「⑤」判例）；hover 时 display:block 原位弹出。
    · 触屏（无 hover）气泡不渲染；xN 徽标本身照常显示（合并信息不丢）。 */
-#news .record_xn {
+:is(#news,#headlines) .record_xn {
   position: relative;
   display: inline-block;
   margin-left: 5px;
@@ -5761,7 +5854,7 @@ body #page.ranking_old .ranking_box {
   cursor: default;
   user-select: none;
 }
-#news .record_xn .xn_tip {
+:is(#news,#headlines) .record_xn .xn_tip {
   position: absolute;
   bottom: calc(100% + 6px);
   left: 50%;
@@ -5782,12 +5875,12 @@ body #page.ranking_old .ranking_box {
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
   z-index: 9999;
 }
-#news .record_xn:hover > .xn_tip {
+:is(#news,#headlines) .record_xn:hover > .xn_tip {
   display: block;
 }
 /* 下指小三角（双层实心 + 描边，几何照 .pt_bubble） */
-#news .record_xn .xn_tip::before,
-#news .record_xn .xn_tip::after {
+:is(#news,#headlines) .record_xn .xn_tip::before,
+:is(#news,#headlines) .record_xn .xn_tip::after {
   content: "";
   position: absolute;
   left: 50%;
@@ -5797,18 +5890,18 @@ body #page.ranking_old .ranking_box {
   border-bottom: 0;
   pointer-events: none;
 }
-#news .record_xn .xn_tip::before {
+:is(#news,#headlines) .record_xn .xn_tip::before {
   top: calc(100% + 1px);
   border-top: 7px solid #656355; /* 外层：边框色描边 */
 }
-#news .record_xn .xn_tip::after {
+:is(#news,#headlines) .record_xn .xn_tip::after {
   top: 100%;
   border-left-width: 5px;
   border-right-width: 5px;
   border-top: 7px solid #1e1f1c; /* 内层：气泡底色，填满三角（上 1px 盖底边框） */
 }
 @media (hover: none) {
-  #news .record_xn .xn_tip {
+  :is(#news,#headlines) .record_xn .xn_tip {
     display: none;
   }
 }
@@ -5819,23 +5912,23 @@ body #page.ranking_old .ranking_box {
    故只给文章标题链接额外挂 .news_article，不动 .score 本身。
    legacy 后加载且带 :hover 绿（#news .score:hover，同为 (1,2,0)），
    这里用 (1,3,1)/(1,3,2) 提权：底色灰、hover 仍绿，不受加载顺序影响。 */
-#news .table td a.score.news_article {
+:is(#news,#headlines) .table td a.score.news_article {
   color: #bbbbbb;
 }
-#news .table td a.score.news_article:hover {
+:is(#news,#headlines) .table td a.score.news_article:hover {
   color: #a6e22e;
 }
 
 /* BV 收集动态绿✓（2026-11-19 张老师需求 type=57 kind=first）：
    「刷新了高级 106 BV时间纪录 37.580✓」成绩尾部挂小号绿✓——
    颜色同录像列表本BV标记 .bv_marked .mk（首收绿 #a6e22e 单一数据源）。
-   ⚠️ 2026-11-19 张老师报告「✓ 不显示」根因：legacy #news .table td a.score 带
+   ⚠️ 2026-11-19 张老师报告「✓ 不显示」根因：legacy :is(#news,#headlines) .table td a.score 带
    overflow:hidden（标题裁断用），✓ 原用绝对定位 bottom:-0.35em 沉到链接盒外被整体裁掉
    （HTML 在、渲染不可见）。修复=✓ 改行内正常排列（display:inline-block 微缩 +
    vertical-align 基线下沉模拟下标），不再依赖 absolute，overflow 裁不到。
    首收无提升值（无旧纪录），✓ 即视觉终点；破 PB 行不出✓（走金色 delta 提升）。
    BV 数字 .bv_num 亮灰加粗（#b1b1a4 同 record_score 新成绩灰） */
-#news a.score.record_score .bv_check {
+:is(#news,#headlines) a.score.record_score .bv_check {
   display: inline-block;
   font-style: normal;
   font-weight: bold;
@@ -5844,14 +5937,14 @@ body #page.ranking_old .ranking_box {
   margin-left: 1px;
   vertical-align: -0.18em; /* 下标观感：基线轻微下沉（行内排列，不触 overflow 裁剪） */
 }
-#news .record .bv_num {
+:is(#news,#headlines) .record .bv_num {
   color: #b1b1a4;
   font-weight: bold;
 }
 
 /* 当选每日一星动态（2026-10-25 张老师定）：文案金色（#fdc61d 全站金牌色，与 .score 成绩金同源）。
    news_star 挂在 <em> 上——其余类型的 em 是常规斜体灰，本类型用 (1,2,1) 提权盖过 */
-#news .table td em.news_star {
+:is(#news,#headlines) .table td em.news_star {
   font-style: normal;
   color: #fdc61d;
   font-weight: bold;
@@ -5871,6 +5964,7 @@ body #page.ranking_old .ranking_box {
 #video_rare h2 .star_help,
 #daily_star h2 .star_help,
 #video_hot h2 .star_help,
+#headlines h2 .star_help,
 #user_view .radar.box h2 .star_help,
 #video_view .radar.box h2.vr_h .star_help {
   display: inline-flex;
@@ -5886,6 +5980,7 @@ body #page.ranking_old .ranking_box {
 #video_view .radar.box h2.vr_h .star_help {
   margin-left: 2px;
 }
+#headlines h2 .star_help:hover,
 #video_rare h2 .star_help:hover,
 #daily_star h2 .star_help:hover,
 #video_hot h2 .star_help:hover,
@@ -5893,6 +5988,7 @@ body #page.ranking_old .ranking_box {
 #video_view .radar.box h2.vr_h .star_help:hover {
   color: #b1b1a4;
 }
+#headlines h2 .star_help::after,
 #video_rare h2 .star_help::after,
 #daily_star h2 .star_help::after,
 #video_hot h2 .star_help::after,
@@ -5918,6 +6014,7 @@ body #page.ranking_old .ranking_box {
   transition: opacity 0.08s;
   z-index: 9999;
 }
+#headlines h2 .star_help:hover::after,
 #video_rare h2 .star_help:hover::after,
 #daily_star h2 .star_help:hover::after,
 #video_hot h2 .star_help:hover::after,
@@ -9088,11 +9185,11 @@ body.en #newbie .title {
    带 ID 的规则，故这里必须用 #news 前缀（1,2,1）才能压过；侧栏用 .table 前缀（0,2,1）
    压过 .table td（0,1,1）即可 */
 .table td.time--recent,
-#news .table td.time--recent {
+:is(#news,#headlines) .table td.time--recent {
   color: #b1b1a4;
 }
 .table td.time--old,
-#news .table td.time--old {
+:is(#news,#headlines) .table td.time--old {
   color: #6c6c61;
 }
 /* 国内 TOP10 地区列字号对齐：legacy 只有 #newbie .time/#news .table td 补了 14px，
@@ -15313,7 +15410,7 @@ body #page .word_terms .desc {
 /* ---- 录像评论动态的 NF 小标（2026-10-22 张老师需求）----
    「xxx评论了yyy的高级40.44NF录像」里的 NF 后缀：沿用录像列表 td.score .nf 的
    黄小字语言（同 2008 版 Counter 口径），动态表无 .video_table 作用域故独立类。 */
-#news .news_nf {
+:is(#news,#headlines) .news_nf {
   margin: 0 0 0 1px;
   font-size: 11px;
   color: #fdc61d;
@@ -15321,7 +15418,7 @@ body #page .word_terms .desc {
 
 /* ---- 录像评论动态文案三轮（2026-10-22 张老师反馈）----
    「评论了录像 楼主[性别][称号] 的高级 40.44NF」：
-   ①成绩数字回正文基线——legacy #news a.score 是 inline-block+vertical-align:middle，
+   ①成绩数字回正文基线——legacy :is(#news,#headlines) a.score 是 inline-block+vertical-align:middle，
      middle 按 x-height 中线对齐，数字无下伸部（g/y/p）整体偏高，视觉=上标；
      此处 display:inline+vertical-align:baseline 归位（(1,1,2) 压过 legacy (1,1,1)），
      不与破纪录行共享 record_score（那边与 delta/SUB 徽章有既定布局，不动）。
@@ -15330,21 +15427,21 @@ body #page .word_terms .desc {
    四轮（同日）：成绩色弃 legacy 金（那是破纪录行口径），改录像列表页三级灰度
    （.video_table td.score.lv_* 同色值单一来源）：beg #999994 / int #bbbbaf / exp #ddddcf；
    hover 保持全站链接绿。 */
-#news .table td a.score.news_vscore {
+:is(#news,#headlines) .table td a.score.news_vscore {
   display: inline;
   max-width: none;
   vertical-align: baseline;
 }
-#news .table td a.score.news_vscore.lv_beg {
+:is(#news,#headlines) .table td a.score.news_vscore.lv_beg {
   color: #999994;
 }
-#news .table td a.score.news_vscore.lv_int {
+:is(#news,#headlines) .table td a.score.news_vscore.lv_int {
   color: #bbbbaf;
 }
-#news .table td a.score.news_vscore.lv_exp {
+:is(#news,#headlines) .table td a.score.news_vscore.lv_exp {
   color: #ddddcf;
 }
-#news .table td a.score.news_vscore:hover {
+:is(#news,#headlines) .table td a.score.news_vscore:hover {
   color: #a6e22e;
 }
 
@@ -16607,6 +16704,84 @@ body.en #video_rare td.user .avatar_link {
   opacity: 0;
   transition: opacity 0.08s;
   z-index: 9999;
+}
+#video_rare td.score a[data-tip]::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 6px solid transparent;
+  border-bottom: 0;
+  border-top: 7px solid #1e1f1c;
+  filter: drop-shadow(1px 0 0 #656355) drop-shadow(-1px 0 0 #656355);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.08s;
+  z-index: 10000;
+}
+#video_rare td.score a[data-tip]:hover::after,
+#video_rare td.score a[data-tip]:hover::before {
+  opacity: 1;
+}
+/* 头条 BV 极值行概率气泡（2026-12-12 张老师定，与稀有地图板块一致）：
+   走 DOM 气泡（xn_tip 同款 hover→display 机制）而非 data-tip 伪元素——伪元素方案
+   在头条行渲染不出来（计算样式全对但不画，原因未明），xn_tip 同 td 环境已验证可靠。
+   弹出方向朝上（数字在行中部，上方空间充足），右缘贴数字右缘向左弹（同稀有地图防溢出）。 */
+#headlines .table td a.score.bv_prob {
+  position: relative;
+  /* legacy #news .table td a.score{overflow:hidden;text-overflow:ellipsis}（长成绩截断用）
+     会把溢出链接顶部的气泡整个裁掉——必须放开（BV 数字短，ellipsis 无副作用）。
+   ⚠️ 优先级：legacy 是 (1,2,2)，#headlines .bv_prob 的 (1,1,0) 输给它（id 平后比 class），
+     必须 #headlines .table td a.score.bv_prob 的 (1,3,2) 才稳赢（2026-12-12 祖先链诊断实证） */
+  overflow: visible;
+}
+:is(#news, #headlines) .bv_prob .bv_prob_tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: -4px;
+  display: none;
+  padding: 1px 7px;
+  background: #1e1f1c;
+  border: 1px solid #656355;
+  border-radius: 3px;
+  color: #f8f8f2;
+  font-size: 12px;
+  font-weight: normal;
+  line-height: 1.6;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 9999;
+}
+:is(#news, #headlines) .bv_prob:hover > .bv_prob_tip {
+  display: block;
+}
+/* 下指小三角（双层实心 + 描边，几何照 .pt_bubble / xn_tip 同款） */
+:is(#news, #headlines) .bv_prob .bv_prob_tip::before,
+:is(#news, #headlines) .bv_prob .bv_prob_tip::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-bottom: 0;
+  pointer-events: none;
+}
+:is(#news, #headlines) .bv_prob .bv_prob_tip::before {
+  top: calc(100% + 1px);
+  border-top: 7px solid #656355; /* 外层：边框色描边 */
+}
+:is(#news, #headlines) .bv_prob .bv_prob_tip::after {
+  top: 100%;
+  border-left-width: 5px;
+  border-right-width: 5px;
+  border-top: 7px solid #1e1f1c; /* 内层：气泡底色，填满三角（上 1px 盖底边框） */
+}
+@media (hover: none) {
+  :is(#news, #headlines) .bv_prob .bv_prob_tip {
+    display: none;
+  }
 }
 #video_rare td.score a[data-tip]::before {
   content: "";
@@ -19240,7 +19415,7 @@ body #header .nav li a.has_nav_bubble {
 
 /* 动态行：主体（玩家名 + 动作文）左，相对时间右 */
 .comp_events { margin: 0; padding: 0; list-style: none; }
-/* 动态行（2026-11-19 凌晨张老师定：正文字号与首页新闻一致——legacy #news .table td
+/* 动态行（2026-11-19 凌晨张老师定：正文字号与首页新闻一致——legacy :is(#news,#headlines) .table td
    14px/30px 口径，弃 13px 小字）。
    2026-11-22 二次调整（张老师「成绩跟左边文本靠在一起，空格间距」）：
    去 space-between——main 收缩为内容宽、成绩列紧跟其后、时间列 margin-left:auto 贴右。
@@ -19277,19 +19452,19 @@ body #header .nav li a.has_nav_bubble {
 .comp_ev_score { flex-shrink: 0; white-space: nowrap; margin-left: 4px; margin-right: 10px; }
 .comp_ev_score .delta { display: inline-block; }
 /* 比赛/完赛动态里比赛名保持正文观感（type=58 报名全称 + type=59 完赛简称共用，
-   2026-11-22 20:04 张老师定）：回 td 基准 14px、去加粗——legacy #news .score 是
+   2026-11-22 20:04 张老师定）：回 td 基准 14px、去加粗——legacy :is(#news,#headlines) .score 是
    16px bold，news_article 只改了色，比赛名会跟着变 16px 粗体，需 (1,4,0) 提权压回。
    行高 24px→20px（2026-11-22 20:50 张老师报告「比赛链接行高应为 20px 与正文一致」：
-   legacy #news .score 还带 line-height:24px，此前只压了字号字重漏了行高；
+   legacy :is(#news,#headlines) .score 还带 line-height:24px，此前只压了字号字重漏了行高；
    20px = 行盒 30px 内正文实际字形行距口径，同 user_card scores th 判例）。
    成绩数值 news_finish_score 与破纪录动态数字同字号（16px bold 显式声明），
    色同破纪录新成绩亮灰 */
-#news .table td a.score.news_finish_comp {
+:is(#news,#headlines) .table td a.score.news_finish_comp {
   font-size: 14px;
   font-weight: normal;
   line-height: 20px;
 }
-#news .table td .news_finish_score {
+:is(#news,#headlines) .table td .news_finish_score {
   color: #b1b1a4;
   font-size: 16px;
   font-weight: bold;

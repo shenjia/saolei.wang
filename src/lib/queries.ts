@@ -119,6 +119,12 @@ export interface NewsItem {
    *  「24小时内第N次」；被合并掉的更早各条不进首页行集（newsHomeExtraSql）；未过 3BV/s 全站前 500 名闸的
    *  3BV/s 纪录行同样不进首页 */
   recordTimes24h: number;
+  /** 头条 BV 极值行（2026-12-12 张老师定）：该行因「级别全站 3BV 最大/最小录像」进头条时
+   *  换形态渲染「刷新了 最大高级BV纪录 275」，成绩位显示 BV 数字（无提升值/SUB 标签）；
+   *  仅头条板块带出（getNews 路径恒 undefined） */
+  bvExtreme?: "max" | "min";
+  /** BV 极值行的 board_3bv 值（配 bvExtreme） */
+  bvValue?: number;
 }
 
 export interface RankingUser extends UserBrief {
@@ -550,6 +556,206 @@ function newsTimesMap(rows: { id: bigint; times?: bigint | null }[]): Map<number
       .map((r) => [N(r.id), N(r.times as bigint)] as [number, number])
   );
 }
+
+// ---------- 首页头条板块（2026-12-12 张老师定，dev 先行） ----------
+//
+// 新闻流之上的固定 9 席精选（不翻页）。候选集＝**当前首页新闻口径可见行**的子集
+// （newsFeedSqlParts({home:true}) 全套：类型白名单 + 首创行/exp_time/ranked 闸 + 3BV/s 500 名闸 +
+// 同人合并隐藏——被新闻流合并掉的行头条同样不收，用户视角一致），再按以下任一条件命中：
+// ① 各级别 TOP30 好成绩：时间（user_scores.*_time 升序第 30 名）、3BV/s（*_3bvs 降序第 30 名）、
+//    STNB（user_stnb_best 按级别 stnb 降序第 30 名）——动态新成绩 ≥/≤ 对应阈值；
+// ② 各级别全站 3BV 最大/最小的录像（video JOIN video_info 现算极值，board_3bv 才是口径表）；
+// ③ SUB50 玩家（当前高级最好成绩 <50s）的破纪录动态；
+// ④ 刷出 SUB 标签的高级时间纪录（subMilestone 同口径：or ≥ g 且 cr < g，g∈{30..60 步5, 70..100 步10}）。
+// 排序＝热门录像同款质量系数（√(STNB/100) 限 0.7~1.4，无 metrics 兜底 STNB=100）
+// 除以动态天数^1.2 重力衰减——越新、质量越高越占优；同人同级别只留综合分最高的一条。
+// 值一律走 ? 参数；改口径必须升 home-headlines 缓存键版本。
+/** 头条收录名次阈值（各级别前 N 名） */
+const HEADLINE_RANK = 30;
+/** SUB50 玩家门槛（高级最好成绩毫秒） */
+const HEADLINE_SUB50_MS = 50000;
+/** SUB 大关档位（subMilestone 同款：60 以下每 5s、以上每 10s），降序排列 */
+const HEADLINE_SUB_GATES = [100, 90, 80, 70, 60, 55, 50, 45, 40, 35, 30];
+
+/** details.or（旧成绩）数值 SQL：老站字符串形态带引号，必须 REPLACE 掉再 CAST
+ *  （同 newsCrSql 的 CAST('"3500"')=0 坑） */
+function newsOrNumSql(a: string): string {
+  return `CAST(REPLACE(SUBSTRING_INDEX(SUBSTRING_INDEX(${a}.details_data, '"or":', -1), ',', 1), '"', '') AS SIGNED)`;
+}
+
+interface HeadlineGate {
+  /** 各级别时间第 30 名（毫秒，升序第 30；新成绩 ≤ 阈值入选） */
+  time: { beg: number; int: number; exp: number };
+  /** 各级别 3BV/s 第 30 名（score 域 ×1000，降序第 30；新成绩 ≥ 阈值入选） */
+  bvs: { beg: number; int: number; exp: number };
+  /** 各级别 STNB 第 30 名（user_stnb_best 降序第 30；录像 stnb ≥ 阈值入选） */
+  stnb: { beg: number; int: number; exp: number };
+  /** 各级别 IOE 第 30 名（2026-12-12 张老师定 TOP30 增加 IOE：IOE 无玩家维度落盘表，
+   *  按录像维度 video_metrics.ioe 降序第 30 名；录像 ioe ≥ 阈值入选） */
+  ioe: { beg: number; int: number; exp: number };
+  /** 各级别全站 3BV 最大/最小（video JOIN video_info，board_3bv 口径） */
+  bvMax: { beg: number; int: number; exp: number };
+  bvMin: { beg: number; int: number; exp: number };
+}
+
+async function headlineGateImpl(): Promise<HeadlineGate> {
+  const skip = HEADLINE_RANK - 1;
+  const [tB, tI, tE, bB, bI, bE, sB, sI, sE, bv, ioeRows] = await Promise.all([
+    prisma.userScores.findFirst({ where: { begTime: { gt: 0 } }, orderBy: { begTime: "asc" }, skip, select: { begTime: true } }),
+    prisma.userScores.findFirst({ where: { intTime: { gt: 0 } }, orderBy: { intTime: "asc" }, skip, select: { intTime: true } }),
+    prisma.userScores.findFirst({ where: { expTime: { gt: 0 } }, orderBy: { expTime: "asc" }, skip, select: { expTime: true } }),
+    prisma.userScores.findFirst({ where: { beg3bvs: { gt: 0 } }, orderBy: { beg3bvs: "desc" }, skip, select: { beg3bvs: true } }),
+    prisma.userScores.findFirst({ where: { int3bvs: { gt: 0 } }, orderBy: { int3bvs: "desc" }, skip, select: { int3bvs: true } }),
+    prisma.userScores.findFirst({ where: { exp3bvs: { gt: 0 } }, orderBy: { exp3bvs: "desc" }, skip, select: { exp3bvs: true } }),
+    prisma.userStnbBest.findFirst({ where: { level: "beg", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip, select: { stnb: true } }),
+    prisma.userStnbBest.findFirst({ where: { level: "int", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip, select: { stnb: true } }),
+    prisma.userStnbBest.findFirst({ where: { level: "exp", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip, select: { stnb: true } }),
+    prisma.$queryRawUnsafe<{ level: string; mx: bigint; mn: bigint }[]>(
+      `SELECT v.level, MAX(vi.board_3bv) AS mx, MIN(vi.board_3bv) AS mn
+       FROM video v JOIN video_info vi ON vi.id = v.id
+       WHERE v.status <> ${VIDEO_STATUS.BANNED} AND v.level IN ('beg','int','exp') GROUP BY v.level`
+    ),
+    // IOE 第 30 名（2026-12-12 TOP30 增加 IOE）：录像维度 video_metrics.ioe 按级别降序
+    prisma.$queryRawUnsafe<{ level: string; ioe: number }[]>(
+      `SELECT t.level, t.ioe FROM (
+         SELECT v.level AS level, vm.ioe AS ioe,
+           ROW_NUMBER() OVER (PARTITION BY v.level ORDER BY vm.ioe DESC) AS rn
+         FROM video v JOIN video_metrics vm ON vm.id = v.id
+         WHERE v.status <> ${VIDEO_STATUS.BANNED} AND v.level IN ('beg','int','exp') AND vm.ioe > 0
+       ) t WHERE t.rn = ${HEADLINE_RANK}`
+    ),
+  ]);
+  const mx = new Map(bv.map((r) => [r.level, N(r.mx)]));
+  const mn = new Map(bv.map((r) => [r.level, N(r.mn)]));
+  const ioe = new Map(ioeRows.map((r) => [r.level, r.ioe]));
+  return {
+    time: { beg: tB?.begTime ?? 0, int: tI?.intTime ?? 0, exp: tE?.expTime ?? 0 },
+    bvs: { beg: bB?.beg3bvs ?? 0, int: bI?.int3bvs ?? 0, exp: bE?.exp3bvs ?? 0 },
+    stnb: { beg: sB?.stnb ?? 0, int: sI?.stnb ?? 0, exp: sE?.stnb ?? 0 },
+    ioe: { beg: ioe.get("beg") ?? 0, int: ioe.get("int") ?? 0, exp: ioe.get("exp") ?? 0 },
+    bvMax: { beg: mx.get("beg") ?? 0, int: mx.get("int") ?? 0, exp: mx.get("exp") ?? 0 },
+    bvMin: { beg: mn.get("beg") ?? 0, int: mn.get("int") ?? 0, exp: mn.get("exp") ?? 0 },
+  };
+}
+
+/** 5 分钟缓存（排行/极值随录像库自动跟随）
+ *  v2（2026-12-12）：TOP30 增加 IOE 阈值，旧键缓存无 ioe 必须换键 */
+const fetchHeadlineGate = unstable_cache(headlineGateImpl, ["home-headlines-gate-v2"], {
+  revalidate: REVALIDATE_HOME_CACHE,
+});
+
+const HOME_HEADLINE_NUMBER = 9;
+
+/** 头条候选条件（一条大 OR）+ 参数：阈值序 time30(beg/int/exp) → bvs30 → stnb30 → ioe30 →
+ *  bvMax(beg/int/exp) → bvMin(beg/int/exp) → SUB50 */
+function headlineCondSql(g: HeadlineGate): { cond: string; params: number[] } {
+  const od = newsFieldSql("n", "od");
+  const lv = newsFieldSql("n", "lv");
+  const cr = newsCrSql("n");
+  const orv = newsOrNumSql("n");
+  const t20 = `n.type = ${NEWS_TYPE.PERSON_RECORD}`;
+  const perLvCr = (cmp: ">=" | "<=", vals: { beg: number; int: number; exp: number }) =>
+    `( (${lv} = '"beg"' AND ${cr} ${cmp} ?) OR (${lv} = '"int"' AND ${cr} ${cmp} ?) OR (${lv} = '"exp"' AND ${cr} ${cmp} ?) )`;
+  const perLv = (expr: () => string) =>
+    `( (v.level = 'beg' AND ${expr()}) OR (v.level = 'int' AND ${expr()}) OR (v.level = 'exp' AND ${expr()}) )`;
+  // ④ SUB 大关（2026-12-11 修正）：or/cr 在 details 里是毫秒，必须 ×1000 再与秒档比
+  // （首版漏乘 1000，`cr(毫秒) < 100(秒)` 恒假，条件从未命中过任何行）。
+  // 语义=subMilestone 同口径「跨过至少一道大关」：存在 g 使 or ≥ g×1000 且 cr < g×1000
+  // （g 降序枚举，or 跨过的最深档即 TS 升序首中档），只要有一档命中即入选。
+  const subCrossed = HEADLINE_SUB_GATES.map((gt) => `(${cr} < ${gt * 1000} AND ${orv} >= ${gt * 1000})`).join(" OR ");
+  // IOE 阈值防御：某级别样本不足 30（gate.ioe.x=0）时传不可能值挡住（ioe 原精度 ~1-4）
+  const ioeP = (v: number) => (v > 0 ? v : 99999);
+  const cond =
+    `(${t20} AND ${od} = '"time"' AND ${perLvCr("<=", g.time)}` +
+    ` OR ${t20} AND ${od} = '"3bvs"' AND ${perLvCr(">=", g.bvs)}` +
+    ` OR ${t20} AND ${perLv(() => "vm.stnb >= ?")}` +
+    ` OR ${t20} AND ${perLv(() => "vm.ioe >= ?")}` +
+    ` OR ${t20} AND ${perLv(() => "vi.board_3bv >= ?")}` +
+    ` OR ${t20} AND ${perLv(() => "vi.board_3bv <= ?")}` +
+    ` OR (${t20} AND us.exp_time > 0 AND us.exp_time < ?)` +
+    ` OR (${t20} AND ${od} = '"time"' AND ${lv} = '"exp"' AND (${subCrossed})))`;
+  return {
+    cond,
+    params: [
+      g.time.beg, g.time.int, g.time.exp,
+      g.bvs.beg, g.bvs.int, g.bvs.exp,
+      g.stnb.beg, g.stnb.int, g.stnb.exp,
+      ioeP(g.ioe.beg), ioeP(g.ioe.int), ioeP(g.ioe.exp),
+      g.bvMax.beg, g.bvMax.int, g.bvMax.exp,
+      g.bvMin.beg, g.bvMin.int, g.bvMin.exp,
+      HEADLINE_SUB50_MS,
+    ],
+  };
+}
+
+/** 头条综合分（同热门录像质量系数与重力衰减，去掉点击/评论项） */
+function headlineScoreSql(): string {
+  return (
+    `LEAST(GREATEST(SQRT(COALESCE(NULLIF(vm.stnb, 0), ${HOT_VIDEO_STNB_REF}) / ${HOT_VIDEO_STNB_REF}), ${HOT_VIDEO_QUALITY_MIN}), 1.4)` +
+    ` / POW((UNIX_TIMESTAMP() - n.create_time) / 86400 + 1, ${HOT_VIDEO_GRAVITY})`
+  );
+}
+
+async function getHomeHeadlinesImpl(): Promise<NewsItem[]> {
+  const [gate500, gate] = await Promise.all([getHomeBvsGate(), fetchHeadlineGate()]);
+  const base = newsFeedSqlParts({ home: true }, gate500);
+  const hc = headlineCondSql(gate);
+  // v/vi/vm 按关联录像带出级别 / board_3bv / stnb；us 判 SUB50 玩家（当前高级最好成绩）。
+  // ⚠️ level 列在 video 表不在 video_info（vi 只有 board_3bv/real_time）
+  const from =
+    "news n LEFT JOIN video_info vi ON vi.id = n.reference" +
+    " LEFT JOIN video v ON v.id = n.reference" +
+    " LEFT JOIN video_metrics vm ON vm.id = n.reference" +
+    " LEFT JOIN user_scores us ON us.id = n.`user`";
+  const score = headlineScoreSql();
+  const sqlText =
+    `SELECT t.id, t.lv, t.bv FROM (` +
+    ` SELECT n.id AS id, n.create_time AS ct, v.level AS lv, vi.board_3bv AS bv, ${score} AS score,` +
+    ` ROW_NUMBER() OVER (PARTITION BY n.\`user\`, v.level ORDER BY ${score} DESC, n.create_time DESC, n.id DESC) AS rn` +
+    ` FROM ${from} WHERE (${base.conds.join(" AND ")}) AND ${hc.cond}` +
+    `) t WHERE t.rn = 1 ORDER BY t.score DESC, t.ct DESC, t.id DESC LIMIT ${HOME_HEADLINE_NUMBER}`;
+  const rows = await prisma.$queryRawUnsafe<{ id: bigint; lv: string | null; bv: bigint | null }[]>(
+    sqlText, ...base.params, ...hc.params
+  );
+  if (!rows.length) return [];
+  const items = await getNews({ limit: rows.length, ids: rows.map((r) => r.id) });
+  // getNews ids 路径按 (create_time,id) 序返回，按综合分顺序重排；
+  // BV 极值行（2026-12-12 张老师定）按门极值在 JS 侧复判打标（与 SQL ②③ 分支同阈值），
+  // 渲染层据 bvExtreme 换形态「刷新了 最大高级BV纪录 275」；board_3bv 缺失/0 不标
+  const byId = new Map(items.map((it) => [N(it.id), it]));
+  return rows
+    .map((r) => {
+      const it = byId.get(N(r.id));
+      if (!it) return null;
+      const bv = r.bv === null ? 0 : N(r.bv);
+      if (bv > 0 && (r.lv === "beg" || r.lv === "int" || r.lv === "exp")) {
+        if (bv >= gate.bvMax[r.lv]) {
+          it.bvExtreme = "max";
+          it.bvValue = bv;
+        } else if (bv <= gate.bvMin[r.lv]) {
+          it.bvExtreme = "min";
+          it.bvValue = bv;
+        }
+      }
+      return it;
+    })
+    .filter((x): x is NewsItem => !!x);
+}
+
+/** 头条缓存：盐进键（同 getHomeNews 模式，参数即键成分），tag "home-news" 随审核收口一并失效
+ *  （v2：2026-12-11 修 SUB 大关条件毫秒/秒单位 bug；v3：2026-12-12 行集带出 lv/bv 供 BV 极值形态渲染；
+ *    v4：2026-12-12 TOP30 增加 IOE，收录范围变了必须升键版本；
+ *    v5：2026-12-12 pagesize 8→10；v6：2026-12-12 pagesize 10→9，行集变了必须升键版本） */
+const fetchHomeHeadlines = unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v6"], {
+  revalidate: REVALIDATE_HOME_CACHE,
+  tags: ["home-news"],
+});
+
+/** 首页头条板块（2026-12-12 dev 先行）：新闻流之上固定 9 席精选，不翻页 */
+export async function getHomeHeadlines(salt = ""): Promise<NewsItem[]> {
+  return fetchHomeHeadlines(salt);
+}
+registerPreheat("home-headlines", REVALIDATE_HOME_CACHE, () => getHomeHeadlines());
 
 /** newsFeedSqlParts 的筛选维度（与 getNews/getNewsPage/getNewsCount 的 opts 对齐） */
 interface NewsFeedSqlOpts {

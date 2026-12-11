@@ -8,7 +8,7 @@
 
 import { useEffect, useRef } from "react";
 import Link from "next/link";
-import { LEVEL_NAMES, LEVEL_SHORT, NEWS_TYPE, ORDER_NAMES, TITLES, TITLE_CLASSES, TITLE_CLASS_COLORS, TITLE_THRESHOLDS, type Level } from "@/lib/config";
+import { LEVEL_NAMES, LEVEL_SHORT, NEWS_TYPE, ORDER_NAMES, TITLES, TITLE_CLASSES, TITLE_CLASS_COLORS, TITLE_THRESHOLDS, type Level, type VideoLevel } from "@/lib/config";
 import { score3bvs, scoreTime, TIME_YEAR, isRecent } from "@/lib/format";
 import { RelTime } from "./RelTime";
 import type { NewsItem } from "@/lib/queries";
@@ -19,6 +19,7 @@ import { fmtTourScore } from "@/lib/tour-metric";
 import { useT as useTR, useLocale } from "./LocaleProvider";
 import { localizedText } from "@/lib/i18n/core";
 import { subMilestone } from "@/lib/sub-milestone";
+import { rareProbability } from "@/lib/bbv-probability";
 
 function formatScore(order: string, value: number): string {
   return order === "time" ? scoreTime(value) : score3bvs(value);
@@ -49,7 +50,7 @@ function ordinalEn(n: number): string {
   return `${n}${(["th", "st", "nd", "rd"] as const)[n % 10] ?? "th"}`;
 }
 
-export function NewsCellView({ news, title, classic }: { news: NewsItem; title: string; classic?: { name: string; color: string } | null }) {
+export function NewsCellView({ news, title, classic, rank }: { news: NewsItem; title: string; classic?: { name: string; color: string } | null; rank?: number }) {
                                                                                                                                              const tr = useTR();
   const locale = useLocale();
   const d = news.details as {
@@ -73,6 +74,8 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
   const bvFirst = isBv && d.kind === "first";
   const authorCells = news.author && (
     <>
+      {/* 头条行首金色编号（2026-12-12 张老师定）：1-8 综合分名次，仅头条板块传 rank */}
+      {rank !== undefined && <span className="hl_rank">{rank}</span>}
       <AvatarCell id={news.author.id} name={news.author.chineseName} englishName={news.author.englishName} sex={news.author.sex} className="author" gender="small" link />
       {/* 英文版动态里隐藏军衔名（2026-12-10 张老师定）：只留盾形徽章，hover 气泡仍出全称；
           中文站不传 hideName，形态不变 */}
@@ -174,47 +177,76 @@ export function NewsCellView({ news, title, classic }: { news: NewsItem; title: 
         {news.type === NEWS_TYPE.PERSON_RECORD && news.author && (
           <>
             {authorCells}
-            {(d.or ?? 0) > 0 ? tr("刷新了") : tr("创造了")}
-            <span className="record person">
-              {locale === "en" ? (LEVEL_SHORT[(d.lv ?? "sum") as Level] ?? d.lv) : (LEVEL_NAMES[(d.lv ?? "sum") as Level] ?? d.lv)}
-              {/* od 非法时按 3bvs 兜底显示（历史脏数据防御） */}
-              {/* en 级别名后一空格 + Time / 3BV/s（张老师 2026-12-09 定：无 Record 字样） */}
-              {locale === "en" ? " " : ""}
-              {tr((d.od ?? "") === "time" ? "时间纪录" : "3BVS纪录")}
-            </span>
-            {/* 新成绩配色（2026-10-16 四轮张老师试色）：亮灰 #b1b1a4 加粗（record_score），
-                提升值金 #fdc61a——颜色对调试验轮；「创造了」首创行同亮灰保持一致。
-                首创行此前 2026-10-14 曾定金色，如要回退只改本注释与 CSS 即可 */}
-            {(d.or ?? 0) > 0 ? (
+            {news.bvExtreme ? (
+              /* 头条 BV 极值形态（2026-12-12 张老师定）：因「级别全站 3BV 最大/最小录像」进头条的行
+                  换渲染「刷新了 最大高级BV纪录 275」——最大/最小前缀 + 级别名 + BV纪录，
+                  成绩位显示 BV 数字（同 record_score 亮灰粗体可点）；无提升值/SUB 标签 */
               <>
-                {/* 2026-10-16 张老师定：新成绩在前可点，后跟绝对提升值
-                    （formatDelta：时间负=更快、3BV/s +=更高；三轮已去箭头） */}
-                <Link href={`/video/${news.reference}`} target="_blank" prefetch={false} className="score record_score">
-                  {formatScore(d.od ?? "time", d.cr!)}
-                </Link>
-                {/* record_extra：宽度不够时整段隐藏（提升值），只留新成绩避免换行。
-                    五轮张老师定：去括号去+-，值前放箭头小三角（时间▼=数值下降即更快、3BV/s ▲=更高），
-                    颜色继承 .delta 金色，与排行页升降列同款箭头件 */}
-                <span className="record_extra" ref={extraRef}>
-                  <span className="delta">
-                    <DeltaArrow dir={(d.od ?? "time") === "time" ? "down" : "up"} />
-                    {formatDelta(d.od ?? "time", d.or!, d.cr!)}
-                  </span>
-                  {/* SUB 大关标签（2026-10-16 张老师定；2026-10-25 SUB60 以下改 5s 一档）：
-                      高级时间破纪录跨过整数大关时显示（≥60 每 10s、<60 每 5s 一档），
-                      形态同首页论坛新帖 board_tag 徽章，字色 inline 按军衔档色传入；
-                      置于 record_extra 内，窄屏自适应隐藏时与提升值一起收起 */}
-                  {subGate && (
-                    <span className="sub_tag" style={{ color: subGateColor(subGate) }}>
-                      SUB {subGate}
-                    </span>
-                  )}
+                {(d.or ?? 0) > 0 ? tr("刷新了") : tr("创造了")}
+                <span className="record person">
+                  {tr(news.bvExtreme === "max" ? "最大{lv}BV纪录" : "最小{lv}BV纪录", {
+                    lv: locale === "en" ? (LEVEL_SHORT[(d.lv ?? "sum") as Level] ?? d.lv) : (LEVEL_NAMES[(d.lv ?? "sum") as Level] ?? d.lv),
+                  })}
                 </span>
+                {" "}
+                <Link href={`/video/${news.reference}`} target="_blank" prefetch={false} className="score record_score bv_prob">
+                  {news.bvValue}
+                  {/* BV 下标（2026-12-12 张老师定）：同右侧稀有地图板块 .bv_unit 样式 */}
+                  <span className="bv_unit">BV</span>
+                  {/* hover 气泡：该 3BV 出现概率（2026-12-12 张老师定，与稀有地图板块一致）。
+                      用 DOM 气泡（xn_tip 同款机制）而非 data-tip 伪元素——伪元素方案在本
+                      环境渲染不出来（计算样式正常但不画），xn_tip 同 td 环境已验证可靠；
+                      rareProbability 数据缺段返回 null 时兜底 "0" */}
+                  <span className="bv_prob_tip">
+                    {tr("出现概率：")}{rareProbability((d.lv ?? "exp") as VideoLevel, news.bvValue ?? 0) ?? "0"}%
+                  </span>
+                </Link>
               </>
             ) : (
-              <Link href={`/video/${news.reference}`} target="_blank" prefetch={false} className="score record_score">
-                {formatScore(d.od ?? "time", d.cr!)}
-              </Link>
+              <>
+                {(d.or ?? 0) > 0 ? tr("刷新了") : tr("创造了")}
+                <span className="record person">
+                  {locale === "en" ? (LEVEL_SHORT[(d.lv ?? "sum") as Level] ?? d.lv) : (LEVEL_NAMES[(d.lv ?? "sum") as Level] ?? d.lv)}
+                  {/* od 非法时按 3bvs 兜底显示（历史脏数据防御） */}
+                  {/* en 级别名后一空格 + Time / 3BV/s（张老师 2026-12-09 定：无 Record 字样） */}
+                  {locale === "en" ? " " : ""}
+                  {tr((d.od ?? "") === "time" ? "时间纪录" : "3BVS纪录")}
+                </span>
+                {/* 新成绩配色（2026-10-16 四轮张老师试色）：亮灰 #b1b1a4 加粗（record_score），
+                    提升值金 #fdc61a——颜色对调试验轮；「创造了」首创行同亮灰保持一致。
+                    首创行此前 2026-10-14 曾定金色，如要回退只改本注释与 CSS 即可 */}
+                {(d.or ?? 0) > 0 ? (
+                  <>
+                    {/* 2026-10-16 张老师定：新成绩在前可点，后跟绝对提升值
+                        （formatDelta：时间负=更快、3BV/s +=更高；三轮已去箭头） */}
+                    <Link href={`/video/${news.reference}`} target="_blank" prefetch={false} className="score record_score">
+                      {formatScore(d.od ?? "time", d.cr!)}
+                    </Link>
+                    {/* record_extra：宽度不够时整段隐藏（提升值），只留新成绩避免换行。
+                        五轮张老师定：去括号去+-，值前放箭头小三角（时间▼=数值下降即更快、3BV/s ▲=更高），
+                        颜色继承 .delta 金色，与排行页升降列同款箭头件 */}
+                    <span className="record_extra" ref={extraRef}>
+                      <span className="delta">
+                        <DeltaArrow dir={(d.od ?? "time") === "time" ? "down" : "up"} />
+                        {formatDelta(d.od ?? "time", d.or!, d.cr!)}
+                      </span>
+                      {/* SUB 大关标签（2026-10-16 张老师定；2026-10-25 SUB60 以下改 5s 一档）：
+                          高级时间破纪录跨过整数大关时显示（≥60 每 10s、<60 每 5s 一档），
+                          形态同首页论坛新帖 board_tag 徽章，字色 inline 按军衔档色传入；
+                          置于 record_extra 内，窄屏自适应隐藏时与提升值一起收起 */}
+                      {subGate && (
+                        <span className="sub_tag" style={{ color: subGateColor(subGate) }}>
+                          SUB {subGate}
+                        </span>
+                      )}
+                    </span>
+                  </>
+                ) : (
+                  <Link href={`/video/${news.reference}`} target="_blank" prefetch={false} className="score record_score">
+                    {formatScore(d.od ?? "time", d.cr!)}
+                  </Link>
+                )}
+              </>
             )}
             {/* 首页同人合并徽标（2026-12-11 张老师定）：同一玩家同级别 24 小时内多次破纪录，
                 首页只留最新一条、行尾绿色「xN」；hover 上方出标准带三角气泡「24小时内第N次」。

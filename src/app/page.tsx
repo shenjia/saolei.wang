@@ -35,6 +35,7 @@
 
 import Link from "next/link";
 import {
+  getHomeHeadlines,
   getHomeNews,
   getHomeNewsCount,
   getHomeVideoFeedCount,
@@ -62,6 +63,7 @@ import { SiteStats } from "@/components/SiteStats";
 import { FlopSprites } from "@/components/FlopSprites";
 import { VideoHot } from "@/components/VideoHot";
 import { VideoRare } from "@/components/VideoRare";
+import { HeadlinesBoard } from "@/components/HeadlinesBoard";
 import { PracticeToday } from "@/components/PracticeToday";
 import StaleDayGuard from "@/components/StaleDayGuard";
 import { ReviewEntry } from "@/components/ReviewEntry";
@@ -94,7 +96,7 @@ export default async function HomePage() {
   // 访客（未登录）盐为空串，键空间与预热体系完全一致，路径零变化。
   const salts = await getFeedSalts();
 
-  const [news, newbies, hot, rare, newsTotal, videos, videoTotal, updates] = await Promise.all([
+  const [news, newbies, hot, rare, newsTotal, videos, videoTotal, updates, headlines] = await Promise.all([
     getHomeNews(salts.news),
     getNewbies(salts.news),
     // 热门录像（2026-10-20 张老师要求：替换原「排行前十」板块，数据源原 /video 右栏同款；
@@ -117,6 +119,8 @@ export default async function HomePage() {
     getHomeVideoFeedCount(salts.video),
     // 更新历史（2026-11-06 更新通告浮层；同日五轮张老师要求：未登录也弹，恒取）
     getSiteUpdates(),
+    // 头条板块（2026-12-12 dev 先行）：新闻流之上固定 9 席精选，盐同 news 联动实时化
+    getHomeHeadlines(salts.news),
   ]);
   // 2026-11-06 张老师定：总司令=动态阈值档（快照快于阈值即评定，不再按身份特判）
   const kingTh = await getThunderKingThreshold();
@@ -141,6 +145,10 @@ export default async function HomePage() {
   // （访客路径审核联动依旧依赖它）。
   const newsFeedKey = news.map((n) => String(n.id)).join("-");
   const videoFeedKey = videos.map((v) => `${v.id}:${v.status}`).join("-");
+  // 头条行军衔：与新闻流同口径（recordNewsExpTime 按行内快照+本盘 real_time 取有效评定时间）
+  const headlineTitles = headlines.map((n) =>
+    assessTitle(recordNewsExpTime(n.expTime, n.details, n.videoRealTime), kingTh)
+  );
 
   // 待审录像分池计数（2026-10-22 张老师要求：仅管理员登录态查一次；
   // 2026-11-09 张老师要求拆免核定/需核定双池——免核定可首页一键过，见 ReviewEntry；
@@ -202,10 +210,16 @@ export default async function HomePage() {
             2026-11-09 升级一键过/需手审双按钮，桌面与移动同组件两处挂载；
             2026-11-10 起管理员登录态恒挂载（初值 0 组件自隐），轮询自动显隐 */}
         {isMgr && <ReviewEntry mobile exempt={poolCounts.exempt} need={poolCounts.need} />}
+        {/* 头条板块（2026-12-12 dev 先行）：新闻之上固定 9 席精选，不翻页；
+            标题尾问号 = 热门录像同款规则气泡 */}
+        <HeadlinesBoard items={headlines} titles={headlineTitles} />
         <div id="news" className="box">
+          {/* 2026-12-12 张老师定：新闻标题改亮灰次级样式（同「录像」h1.gray），
+              金色 26px 大标题让位给上方头条板块 */}
           <NewsFeed
             key={newsFeedKey}
             title={t("新闻")}
+            titleClassName="gray"
             homeOnly
             initial={feed}
             pageSize={HOME_NEWS_NUMBER}
