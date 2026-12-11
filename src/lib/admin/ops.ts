@@ -769,6 +769,9 @@ async function dispatch(
       // 国家（2026-12-10 英文站注册）：显式传非空才修改，留空=保持不变。
       // 联动：非 CN → 地区强制「海外」（名次搬位由下方 areaFinal 统一处理）；
       //        CN → 地区必须落在省级白名单（历史遗留值须重选）
+      // 2026-12-11 张老师定口径：country 非 CN 一律 area=海外——含「country 留空
+      // 不修改」情形（此前只在显式改国籍时强制，管理员单独改地区会把外国人
+      // 搬进省级区、重新混入地区榜）。前注册/资料页两路径已是此口径。
       const countryRaw = toText(p.country, 2).toUpperCase();
       let countryFinal: string | undefined; // undefined=不修改
       if (countryRaw) {
@@ -777,7 +780,7 @@ async function dispatch(
       }
       const effectiveCountry = countryFinal ?? user.country;
       let areaFinal = areaRaw;
-      if (countryFinal !== undefined && effectiveCountry !== COUNTRY_CN) areaFinal = AREA_OVERSEAS;
+      if (effectiveCountry !== COUNTRY_CN) areaFinal = AREA_OVERSEAS;
       if (effectiveCountry === COUNTRY_CN && !areaLegal && areaRaw !== user.area)
         return { ok: false, error: "参数错误：国家为中国时地区必须是省级行政区" };
       const areaChanged = areaFinal !== user.area && (areaLegal || areaFinal === AREA_OVERSEAS);
