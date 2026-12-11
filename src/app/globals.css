@@ -5969,11 +5969,16 @@ body #page.ranking_old .ranking_box {
      放不下才由 StarNameRow 逐 px 缩（下限 10px，经 --star-name-px 下发） */
   font-size: var(--star-name-px, 16px);
 }
-/* 性别标记绝对定位（2026-12-09 21:41 张老师定，**仅 en 版**）：钉在行右缘，不占
-   文字流——人名量测/缩字号只看自身宽度；zh 版保持紧跟人名的原版式 */
+/* 性别标记浮动定位（2026-12-11 张老师定，**仅 en 版**）：不再预留 padding 压人名，
+   由 StarNameRow JS 定位到人名尾部（right:auto + left=文本尾+4px），图标浮在
+   padding 空间上；JS 未跑前回落 right:0。
+   人名行尽可能占满板块剩余宽度：两端借空间——左 -6px（12px 列间隙的一半）、
+   右 -28px（盒 padding 30px 留 2px 缓冲），行宽 93→127px；
+   "Zhang Shen Jia" 16px 自然宽 ≈112px + 性别预留 12px = 124 ≤ 127，不再缩字号 */
 body.en #daily_star .star_name {
   position: relative;
-  padding-right: 10px; /* 性别 8px 图标 + 2px 间隙 */
+  margin-left: -6px;
+  margin-right: -28px;
 }
 body.en #daily_star .star_name .gender {
   position: absolute;

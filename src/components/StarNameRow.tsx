@@ -4,8 +4,11 @@
 // 放不下时缩小人名字号（张老师：「必要时可缩小字体」）。
 //
 // 行内只有两件：[人名 a.avatar_link ─ 可缩] [性别 .gender ─ 8px 固定图标]。
-// 气泡按钮与军衔在下一行（.star_title），不在这里——右栏仅 93px（侧栏内容宽 210 − 头像 105 −
-// 间距 12），五件套塞一行时人名只剩 ~10px，英文站实测人名溢出压在图标上重叠成团。
+// 性别图标 en 版浮动（absolute）：量测为其预留「图标宽+2px」但不占文字流，
+// 定位到人名尾部（left=文本尾+2px），短名不再孤悬行右缘（2026-12-11 张老师定）。
+// 气泡按钮与军衔在下一行（.star_title），不在这里——en 行已借盒 padding/列间隙
+// 拓宽（93→127px），zh 版右栏仅 93px，五件套塞一行时人名只剩 ~10px，英文站实测
+// 人名溢出压在图标上重叠成团。
 //
 // 为什么是 JS 测量：CSS 无法在「放不放得下」之后才决定缩几号。挂载/尺寸变化时量一次：
 // 人名自然宽 + 性别图标宽 > 行宽 → 逐 px 缩人名字号（下限 10px），人名仍完整显示不换行。
@@ -38,6 +41,16 @@ export function StarNameRow({ children }: { children: ReactNode }) {
       if (!link) return;
       const text = link.firstChild?.nodeType === Node.TEXT_NODE ? link.firstChild.textContent : "";
       if (!text) return;
+      // 浮动性别图标（2026-12-11 张老师定，en 版 absolute）：不占文字流，但量测要为它
+      // 预留「图标宽 + 2px 间隙」，否则人名填满整行时图标会压在名字尾部；
+      // 量测完成后把图标定位到人名尾部（right:auto + left=文本尾+2px，贴着名字走），
+      // 短名字时图标不再孤悬在行右缘。zh 版性别在文档流内（fixedW 已计入）不动。
+      const gender = el.querySelector<HTMLElement>(".gender");
+      const genderFloating =
+        !!gender && getComputedStyle(gender).position === "absolute";
+      const genderReserve = genderFloating
+        ? gender.getBoundingClientRect().width + 4
+        : 0;
       const probe = document.createElement("span");
       probe.setAttribute("aria-hidden", "true");
       probe.style.cssText =
@@ -45,7 +58,7 @@ export function StarNameRow({ children }: { children: ReactNode }) {
       probe.textContent = text;
       link.appendChild(probe);
       const textW = () => probe.getBoundingClientRect().width;
-      // 固定项宽：性别标记已绝对定位（21:41 张老师定）不占文字流——只算
+      // 固定项宽：浮动性别已绝对定位不占文字流——只算
       // 仍在文档流内的兄弟元素 margin-box
       const fixedW = () => {
         let w = 0;
@@ -65,9 +78,14 @@ export function StarNameRow({ children }: { children: ReactNode }) {
         el.style.removeProperty("--star-name-px");
         const base = parseFloat(getComputedStyle(link).fontSize) || 14;
         const natural = textW();
-        // 可用宽 = 行宽 − 右 padding（性别图标预留）− 文档流内其他固定项
+        // 可用宽 = 行宽 − 右 padding − 文档流内其他固定项 − 浮动性别预留
         const cs = getComputedStyle(el);
-        const avail = el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - fixedW();
+        const avail =
+          el.clientWidth -
+          parseFloat(cs.paddingLeft) -
+          parseFloat(cs.paddingRight) -
+          fixedW() -
+          genderReserve;
         let size = base;
         if (natural + 0 > avail + 0.5) {
           size = Math.floor(Math.max(MIN_NAME_PX, (base * avail) / Math.max(natural, 1)));
@@ -76,9 +94,17 @@ export function StarNameRow({ children }: { children: ReactNode }) {
         el.style.setProperty("--star-name-px", `${size}px`);
         // 复核：按比例推算可能偏小一档，若仍放不下再逐 px 收
         let guard = 0;
-        while (size > MIN_NAME_PX && textW() + fixedW() > el.clientWidth + 0.5 && guard++ < 6) {
+        while (
+          size > MIN_NAME_PX &&
+          textW() + fixedW() + genderReserve > el.clientWidth + 0.5 &&
+          guard++ < 6
+        ) {
           size -= 1;
           el.style.setProperty("--star-name-px", `${size}px`);
+        }
+        if (genderFloating && gender) {
+          gender.style.right = "auto";
+          gender.style.left = `${textW() + 4}px`;
         }
       } finally {
         probe.remove();
