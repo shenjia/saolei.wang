@@ -9,13 +9,14 @@
 //   → { users: [{…, rank?}] }（nf=1 走 user_scores_nf）；缺 rank 即「未加入排行」。
 // 2026-10-20（STNB 榜）：带 bvBy + stnb=1 时回带 STNB 名次 → { users: [{…, stnbRank?}] }
 //   （bvBy 参数名沿用——STNB 榜排序枚举与 BV 榜同构复用）。
+// 2026-12-11（IOE 榜）：带 bvBy + ioe=1 时回带 IOE 名次 → { users: [{…, ioeRank?}] }（同构）。
 // 2026-11-10（进步/活跃榜搜索，张老师要求：逻辑与体验与雷界榜一致）：
 //   带 grow=1 → { users: [{…, growRank?}] }（rank_snapshot.delta>0 才在进步榜，快照口径）；
 //   带 active=1 → { users: [{…, actRank?}] }（user_activity_snapshot 全列降序、
 //   active_points>0 才在活跃榜，每分钟刷新快照口径）；与 by/bvBy 互斥。
 
 import { NextResponse } from "next/server";
-import { searchUsers, getBvBoardIndex, getStnbBoardIndex, getRankOfUsers } from "@/lib/queries";
+import { searchUsers, getBvBoardIndex, getStnbBoardIndex, getIoeBoardIndex, getRankOfUsers } from "@/lib/queries";
 import { getGrowRankOfUsers } from "@/lib/ranksnap";
 import { getActiveRankOfUsers, ACTIVE_BYS, type ActiveBy } from "@/lib/activerank";
 import { BV_RANKING_BYS, RANKING_BYS, parseBvRankingBy, type RankingBy } from "@/lib/config";
@@ -31,7 +32,7 @@ export async function GET(req: Request) {
   const locale = await getLocale();
   const users = await searchUsers(q, limit, locale === "en");
 
-  // BV / STNB 榜：附带名次（下拉「第 3,168 位」用）；stnb=1 区分两榜
+  // BV / STNB / IOE 榜：附带名次（下拉「第 3,168 位」用）；stnb=1 / ioe=1 区分三榜
   const bvRaw = p.get("bvBy") ?? "";
   const nf = p.get("nf") === "1";
   if ((BV_RANKING_BYS as readonly string[]).includes(bvRaw)) {
@@ -41,6 +42,15 @@ export async function GET(req: Request) {
         users: users.map((u) => {
           const hit = index.get(u.id);
           return hit ? { ...u, stnbRank: hit } : u;
+        }),
+      });
+    }
+    if (p.get("ioe") === "1") {
+      const { index } = await getIoeBoardIndex(parseBvRankingBy(bvRaw), nf);
+      return NextResponse.json({
+        users: users.map((u) => {
+          const hit = index.get(u.id);
+          return hit ? { ...u, ioeRank: hit } : u;
         }),
       });
     }

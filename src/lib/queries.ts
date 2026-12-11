@@ -4667,33 +4667,38 @@ export async function getStnbProfiles(ids: number[]): Promise<Map<number, StnbPr
 }
 
 /** 榜人口随排序列变化（与成绩榜同语义，异于 BV 榜恒定人口）：
- *  按总计 = 三级齐全；按级别 = 该级有有效成绩。 */
-function stnbPopulation(all: StnbRankingEntry[], by: BvRankingBy): StnbRankingEntry[] {
+ *  按总计 = 三级齐全；按级别 = 该级有有效成绩。STNB/IOE 榜共用（行结构同构）。 */
+function boardPopulation(all: StnbRankingEntry[], by: BvRankingBy): StnbRankingEntry[] {
   return all.filter((e) => e[by] > 0);
 }
 
 /** 排序口径（与 BV 榜一致）：所选列降序，同分用户 ID 小在前 */
-function sortStnb(list: StnbRankingEntry[], by: BvRankingBy): StnbRankingEntry[] {
+function boardSort(list: StnbRankingEntry[], by: BvRankingBy): StnbRankingEntry[] {
   return [...list].sort((a, b) => b[by] - a[by] || a.id - b.id);
 }
 
-/** 各级别全站最高 STNB（进度条分母）：从全量数组内存取 max，零额外查询。
- *  与 BV 榜 den（3BV 区间跨度）不同——STNB 榜分母=该级别全站最高记录（张老师 2026-10-20 定）。 */
-function stnbDenoms(all: StnbRankingEntry[]): { den: Record<VideoLevel, number>; totalDen: number } {
+/** 各级别全站最高指标（进度条分母）：从全量数组内存取 max，零额外查询。
+ *  与 BV 榜 den（3BV 区间跨度）不同——STNB/IOE 榜分母=该级别全站最高记录（张老师 2026-10-20 定）。
+ *  totalDen 精度按指标落库精度取（STNB 1 位小数 / IOE 3 位小数）。 */
+function boardDenoms(
+  all: StnbRankingEntry[],
+  digits: number = 1
+): { den: Record<VideoLevel, number>; totalDen: number } {
+  const p = Math.pow(10, digits);
   const den: Record<VideoLevel, number> = { beg: 0, int: 0, exp: 0 };
   for (const e of all) {
     if (e.beg > den.beg) den.beg = e.beg;
     if (e.int > den.int) den.int = e.int;
     if (e.exp > den.exp) den.exp = e.exp;
   }
-  return { den, totalDen: Math.round((den.beg + den.int + den.exp) * 10) / 10 };
+  return { den, totalDen: Math.round((den.beg + den.int + den.exp) * p) / p };
 }
 
 /** STNB 榜一页（by 复用 BvRankingBy：total/beg/int/exp 同构）。 */
 export async function getStnbRanking(by: BvRankingBy, page: number, take?: number, nf = false): Promise<StnbRankingResult> {
   const all = await fetchStnbCollection(nf);
-  const sorted = sortStnb(stnbPopulation(all, by), by);
-  const { den, totalDen } = stnbDenoms(all);
+  const sorted = boardSort(boardPopulation(all, by), by);
+  const { den, totalDen } = boardDenoms(all);
   const size = take ?? RANKING_PAGESIZE;
   const pageRows = sorted.slice((page - 1) * RANKING_PAGESIZE, (page - 1) * RANKING_PAGESIZE + size);
   const users = await rankingUserExtras(pageRows.map((e) => e.id));
@@ -4716,7 +4721,7 @@ export async function getStnbBoardIndex(by: BvRankingBy, nf = false): Promise<{
   total: number;
 }> {
   const all = await fetchStnbCollection(nf);
-  const sorted = sortStnb(stnbPopulation(all, by), by);
+  const sorted = boardSort(boardPopulation(all, by), by);
   const index = new Map<number, number>();
   sorted.forEach((e, i) => index.set(e.id, i + 1));
   return { index, total: sorted.length };
@@ -4732,6 +4737,140 @@ export async function getStnbRankOfUser(
   nf = false
 ): Promise<{ rank: number; page: number } | null> {
   const { index } = await getStnbBoardIndex(by, nf);
+  const rank = index.get(id);
+  if (!rank) return null;
+  return { rank, page: Math.floor((rank - 1) / RANKING_PAGESIZE) + 1 };
+}
+
+// ---------- IOE 榜（2026-12-11 张老师需求：排在 STNB 榜后，展示形态参考 STNB 榜） ----------
+// 口径与 STNB 榜完全同构，仅指标列换成 video_metrics.ioe（效率=3BV/点击数，落库 3 位小数）：
+//   · 录像须已通过审核（v.status=20 胜局）+ 用户正常（u.status=0），与 BV/STNB 榜同口径
+//   · 每级取历史最高 IOE
+//   · 运气盘限界与 3BV/s/STNB 成绩同款（MIN_3BV_FOR_3BVS：初 10 / 中 4 / 高 4）——
+//     小盘点击少、IOE 天然偏高，与 STNB 榜同限界保持全套指标榜口径一致
+//   · 默认混合统计；nf=true 时仅取 noflag=1（独立缓存键）
+//   · 每级最优盘：GROUP_CONCAT 组内按 ioe DESC, id ASC 取第一个（同分取影像 id 较小者）
+//   · 总计 = 三级历史最高 IOE 之和（三级齐全才计，缺级不上总计榜，与 STNB 榜同语义）
+// 数据源：IOE 无玩家维度落盘表（user_stnb_best 只落 STNB），走实时聚合 + 1h 缓存
+// （与 fetchStnbCompact 回退源同形态；聚合 SQL 本地实测 ~4s，缓存命中后零成本）。
+// 缓存载荷复用 STNB 紧凑元组形态与 inflateStnbRow（⚠️ 2MB 上限，见 STNB 块注释）。
+// 注意：改查询逻辑必须升缓存键版本号（unstable_cache 文件持久化）。
+const fetchIoeCompact = unstable_cache(
+  async (nf: boolean = false): Promise<StnbCompactRow[]> => {
+    const rows = await prisma.$queryRaw<
+      {
+        id: bigint;
+        chinese_name: string;
+        sex: number;
+        exp_time: number | null;
+        beg: number;
+        inter: number;
+        exp: number;
+        best_beg: string;
+        best_int: string;
+        best_exp: string;
+      }[]
+    >`
+      SELECT u.id, u.chinese_name, u.sex, us.exp_time,
+        SUM(CASE WHEN t.level = 'beg' THEN t.n ELSE 0 END) AS beg,
+        SUM(CASE WHEN t.level = 'int' THEN t.n ELSE 0 END) AS inter,
+        SUM(CASE WHEN t.level = 'exp' THEN t.n ELSE 0 END) AS exp,
+        MAX(CASE WHEN t.level = 'beg' THEN t.best END) AS best_beg,
+        MAX(CASE WHEN t.level = 'int' THEN t.best END) AS best_int,
+        MAX(CASE WHEN t.level = 'exp' THEN t.best END) AS best_exp
+      FROM (
+        SELECT v.user, v.level, MAX(m.ioe) AS n,
+          SUBSTRING_INDEX(GROUP_CONCAT(
+            CONCAT_WS(':', m.id, vi.real_time, vi.noflag, v.create_time)
+            ORDER BY m.ioe DESC, m.id ASC SEPARATOR ','), ',', 1) AS best
+        FROM video_metrics m
+          JOIN video v ON v.id = m.id
+          JOIN video_info vi ON vi.id = m.id
+        WHERE v.status = ${VIDEO_STATUS.REVIEWED} AND m.ioe > 0 AND vi.no_record = 0
+          ${nf ? Prisma.sql`AND vi.noflag = 1` : Prisma.empty}
+          AND vi.board_3bv >= CASE v.level
+            WHEN 'beg' THEN ${MIN_3BV_FOR_3BVS.beg}
+            WHEN 'int' THEN ${MIN_3BV_FOR_3BVS.int}
+            ELSE ${MIN_3BV_FOR_3BVS.exp} END
+        GROUP BY v.user, v.level
+      ) t
+      JOIN user u ON u.id = t.user AND u.status = 0
+      LEFT JOIN user_scores us ON us.id = t.user
+      GROUP BY u.id, u.chinese_name, u.sex, us.exp_time`;
+    return rows.map((r) => {
+      // ioe 落库即 3 位小数，MAX/SUM 走 float 会带精度尾差，统一回 3 位小数
+      const r3 = (v: number) => Math.round(N(v) * 1000) / 1000;
+      const beg = r3(r.beg);
+      const inter = r3(r.inter);
+      const exp = r3(r.exp);
+      return [
+        N(r.id),
+        r.chinese_name,
+        r.sex,
+        beg,
+        inter,
+        exp,
+        // 总计与 STNB 榜同语义：三级都有有效成绩才算（缺级不上总计榜）
+        beg > 0 && inter > 0 && exp > 0 ? Math.round((beg + inter + exp) * 1000) / 1000 : 0,
+        N(r.exp_time),
+        [r.best_beg, r.best_int, r.best_exp],
+      ] satisfies StnbCompactRow;
+    });
+  },
+  ["ioe-collection-v1"],
+  { revalidate: 3600, tags: ["ioe-collection"] }
+);
+
+/** IOE 榜全量数据入口：实时聚合出缓存后 inflate 成对象形态（行结构与 STNB 榜同构，
+ *  复用 StnbRankingEntry 系类型与 inflateStnbRow）。 */
+async function fetchIoeCollection(nf = false): Promise<StnbRankingEntry[]> {
+  const compact = await fetchIoeCompact(nf);
+  return compact.map(inflateStnbRow);
+}
+
+/** IOE 榜一页（by 复用 BvRankingBy：total/beg/int/exp 同构，与 STNB 榜完全同构）。 */
+export async function getIoeRanking(by: BvRankingBy, page: number, take?: number, nf = false): Promise<StnbRankingResult> {
+  const all = await fetchIoeCollection(nf);
+  const sorted = boardSort(boardPopulation(all, by), by);
+  const { den, totalDen } = boardDenoms(all, 3);
+  const size = take ?? RANKING_PAGESIZE;
+  const pageRows = sorted.slice((page - 1) * RANKING_PAGESIZE, (page - 1) * RANKING_PAGESIZE + size);
+  const users = await rankingUserExtras(pageRows.map((e) => e.id));
+  // 活跃度（同 STNB 榜口径）：随当页实时算，不进 1h 全量缓存
+  const acts = await activityInfo(pageRows.map((e) => e.id));
+  const rows = pageRows.map((e, i) => ({
+    ...e,
+    avatar: users.get(e.id)?.avatar ?? "",
+    englishName: users.get(e.id)?.englishName ?? "",
+    rank: (page - 1) * RANKING_PAGESIZE + i + 1,
+    act: acts.get(e.id)?.act,
+    actTip: acts.get(e.id)?.tip,
+  }));
+  return { rows, total: sorted.length, pageSize: RANKING_PAGESIZE, den, totalDen };
+}
+
+/** IOE 榜「用户 → 名次」索引（搜索下拉增强用）：一次内存排序构建 Map，零 DB 重活。 */
+export async function getIoeBoardIndex(by: BvRankingBy, nf = false): Promise<{
+  index: Map<number, number>;
+  total: number;
+}> {
+  const all = await fetchIoeCollection(nf);
+  const sorted = boardSort(boardPopulation(all, by), by);
+  const index = new Map<number, number>();
+  sorted.forEach((e, i) => index.set(e.id, i + 1));
+  return { index, total: sorted.length };
+}
+
+/**
+ * IOE 榜内求某人的名次与页码（「IOE 版我在哪里」，走 1 小时缓存全量数组，零 DB）。
+ * 不在榜（无有效 IOE 成绩 / 当前列缺级）返回 null。
+ */
+export async function getIoeRankOfUser(
+  id: number,
+  by: BvRankingBy,
+  nf = false
+): Promise<{ rank: number; page: number } | null> {
+  const { index } = await getIoeBoardIndex(by, nf);
   const rank = index.get(id);
   if (!rank) return null;
   return { rank, page: Math.floor((rank - 1) / RANKING_PAGESIZE) + 1 };

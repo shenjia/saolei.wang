@@ -31,12 +31,13 @@ import { toast, toastLoading } from "./Toast";
 import { useT, useLocale } from "./LocaleProvider";
 import { NfToggle } from "./NfToggle";
 
-export type RankingView = "all" | "bv" | "stnb" | "grow" | "active" | "area" | "world";
+export type RankingView = "all" | "bv" | "stnb" | "ioe" | "grow" | "active" | "area" | "world";
 
 const TABS: { key: RankingView; label: string; href: string }[] = [
   { key: "all", label: "雷界", href: "/ranking" },
   { key: "bv", label: "BV", href: "/ranking?view=bv" },
   { key: "stnb", label: "STNB", href: "/ranking?view=stnb" },
+  { key: "ioe", label: "IOE", href: "/ranking?view=ioe" },
   { key: "grow", label: "进步", href: "/ranking?view=grow" },
   { key: "active", label: "活跃", href: "/ranking?view=active" },
   { key: "area", label: "地区", href: "/ranking?view=area" },
@@ -48,6 +49,7 @@ const TAB_LABELS_EN: Record<RankingView, string> = {
   all: "CN",
   bv: "BV",
   stnb: "STNB",
+  ioe: "IOE",
   grow: "Rising",
   active: "Active",
   area: "Region",
@@ -63,6 +65,8 @@ interface SuggestUser {
   bvRank?: number;
   /** STNB 榜名次（同上） */
   stnbRank?: number;
+  /** IOE 榜名次（同上，2026-12-11） */
+  ioeRank?: number;
   /** 成绩榜名次（带 by 附加查询回带；缺失＝未加入排行） */
   rank?: number;
   /** 进步榜名次（2026-11-10，grow 模式回带；缺失＝未加入进步排行） */
@@ -103,10 +107,11 @@ export function RankingNav({
   // 后又冒出来盖住表格（2026-10-14 张老师要求：选中即收起）。记下刚选中的关键字，跳过这一轮。
   const pickedRef = useRef<string | null>(null);
 
-  // BV / STNB 榜模式：搜索框带 by 查榜内名次——下拉直接给出名次或「未加入 XX 排行」
+  // BV / STNB / IOE 榜模式：搜索框带 by 查榜内名次——下拉直接给出名次或「未加入 XX 排行」
   const bvMode = current === "bv";
   const stnbMode = current === "stnb";
-  const boardMode = bvMode || stnbMode; // 缓存数组榜（BV/STNB）公共分支
+  const ioeMode = current === "ioe";
+  const boardMode = bvMode || stnbMode || ioeMode; // 缓存数组榜（BV/STNB/IOE）公共分支
   const bvBy = boardMode ? (by ?? "total") : "";
   // 进步/活跃榜模式（2026-11-10 张老师要求：搜索与雷界榜一致）
   const growMode = current === "grow";
@@ -117,13 +122,13 @@ export function RankingNav({
 
   /** 榜间切换只在支持 NF 的榜单间保留模式，其余榜强制回到混合/原口径 */
   function tabHref(key: RankingView, fallback: string): string {
-    if (!nf || !(key === "all" || key === "bv" || key === "stnb")) return fallback;
+    if (!nf || !(key === "all" || key === "bv" || key === "stnb" || key === "ioe")) return fallback;
     return `${fallback}${fallback.includes("?") ? "&" : "?"}nf=1`;
   }
 
-  /** 定位/查询统一带的榜别参数（BV/STNB/进步/活跃；成绩榜 NF 独立使用 nf=1） */
+  /** 定位/查询统一带的榜别参数（BV/STNB/IOE/进步/活跃；成绩榜 NF 独立使用 nf=1） */
   function viewParam(): string | undefined {
-    return bvMode ? "bv" : stnbMode ? "stnb" : growMode ? "grow" : activeMode ? "active" : undefined;
+    return bvMode ? "bv" : stnbMode ? "stnb" : ioeMode ? "ioe" : growMode ? "grow" : activeMode ? "active" : undefined;
   }
 
   function toggleNf(next: boolean) {
@@ -136,18 +141,20 @@ export function RankingNav({
     router.push(`/ranking${query ? `?${query}` : ""}`);
   }
 
-  /** 该候选是否在榜（缓存数组榜看 bvRank/stnbRank、成绩榜看 rank、进步/活跃榜看
+  /** 该候选是否在榜（缓存数组榜看 bvRank/stnbRank/ioeRank、成绩榜看 rank、进步/活跃榜看
    *  growRank/actRank；都由搜索接口回带） */
   function inBoard(u: SuggestUser): boolean {
     return bvMode
       ? u.bvRank !== undefined
       : stnbMode
         ? u.stnbRank !== undefined
-        : growMode
-          ? u.growRank !== undefined
-          : activeMode
-            ? u.actRank !== undefined
-            : u.rank !== undefined;
+        : ioeMode
+          ? u.ioeRank !== undefined
+          : growMode
+            ? u.growRank !== undefined
+            : activeMode
+              ? u.actRank !== undefined
+              : u.rank !== undefined;
   }
 
   /** 下拉次级文字（各榜统一只显示名次，未在榜显示提示并置灰）。
@@ -160,11 +167,13 @@ export function RankingNav({
         ? u.bvRank!
         : stnbMode
           ? u.stnbRank!
-          : growMode
-            ? u.growRank!
-            : activeMode
-              ? u.actRank!
-              : u.rank!;
+          : ioeMode
+            ? u.ioeRank!
+            : growMode
+              ? u.growRank!
+              : activeMode
+                ? u.actRank!
+                : u.rank!;
       return {
         text: en ? t("第{n}位", { n: rank.toLocaleString("en-US").replace(/,/g, "") }) : `第 ${rank.toLocaleString("zh-CN")} 位`,
         inBoard: true,
@@ -175,13 +184,15 @@ export function RankingNav({
         ? t("未加入 BV 排行")
         : stnbMode
           ? t("未加入 STNB 排行")
-          : growMode
-            ? t("未加入进步排行")
-            : activeMode
-              ? t("未加入活跃排行")
-              : areaMode
-                ? t("未加入地区排行")
-                : t("未加入排行"),
+          : ioeMode
+            ? t("未加入 IOE 排行")
+            : growMode
+              ? t("未加入进步排行")
+              : activeMode
+                ? t("未加入活跃排行")
+                : areaMode
+                  ? t("未加入地区排行")
+                  : t("未加入排行"),
       inBoard: false,
     };
   }
@@ -212,6 +223,7 @@ export function RankingNav({
     if (boardMode) {
       qs.set("bvBy", bvBy);
       if (stnbMode) qs.set("stnb", "1");
+      if (ioeMode) qs.set("ioe", "1");
       if (nf) qs.set("nf", "1");
     } else if (growMode) {
       qs.set("grow", "1");
@@ -298,11 +310,12 @@ export function RankingNav({
     const timer = setTimeout(async () => {
       try {
         const qs = new URLSearchParams({ q: kw });
-        // 榜单名次：BV/STNB 带 bvBy（1 小时缓存数组内存查，零 DB）；成绩榜带 by（+nf）走索引区间统计；
+        // 榜单名次：BV/STNB/IOE 带 bvBy（1 小时缓存数组内存查，零 DB）；成绩榜带 by（+nf）走索引区间统计；
         // 进步/活跃榜带 grow/active（快照口径，2026-11-10）；地区内页另带 area（名次限定该地区人口）
         if (boardMode) {
           qs.set("bvBy", bvBy);
           if (stnbMode) qs.set("stnb", "1");
+          if (ioeMode) qs.set("ioe", "1");
           if (nf) qs.set("nf", "1");
         } else if (growMode) {
           qs.set("grow", "1");
@@ -330,11 +343,13 @@ export function RankingNav({
             ? first.bvRank !== undefined
             : stnbMode
               ? first.stnbRank !== undefined
-              : growMode
-                ? first.growRank !== undefined
-                : activeMode
-                  ? first.actRank !== undefined
-                  : first.rank !== undefined
+              : ioeMode
+                ? first.ioeRank !== undefined
+                : growMode
+                  ? first.growRank !== undefined
+                  : activeMode
+                    ? first.actRank !== undefined
+                    : first.rank !== undefined
           : false;
         if (list.length === 1 && !numeric && (!(boardMode || by || growMode || activeMode) || firstInBoard)) {
           setUsers(null);
@@ -345,7 +360,7 @@ export function RankingNav({
       }
     }, 250);
     return () => clearTimeout(timer);
-  }, [q, bvBy, boardMode, bvMode, stnbMode, by, current, numeric, areaMode, area, nf, growMode, activeMode]);
+  }, [q, bvBy, boardMode, bvMode, stnbMode, ioeMode, by, current, numeric, areaMode, area, nf, growMode, activeMode]);
 
   // 点击外部收起下拉
   useEffect(() => {
@@ -389,13 +404,15 @@ export function RankingNav({
               ? t("该玩家暂无已通过审核的录像，未加入 BV 排行")
               : stnbMode
                 ? t("该玩家暂无有效 STNB 成绩，未加入 STNB 排行")
-                : growMode
-                  ? t("该玩家近 30 天名次无提升，未加入进步排行")
-                  : activeMode
-                    ? t("该玩家近 7 天无活跃记录，未加入活跃排行")
-                    : areaMode
-                      ? t("该玩家未加入该地区排行（暂无成绩）")
-                      : t("该玩家未加入排行榜（暂无成绩）")
+                : ioeMode
+                  ? t("该玩家暂无有效 IOE 成绩，未加入 IOE 排行")
+                  : growMode
+                    ? t("该玩家近 30 天名次无提升，未加入进步排行")
+                    : activeMode
+                      ? t("该玩家近 7 天无活跃记录，未加入活跃排行")
+                      : areaMode
+                        ? t("该玩家未加入该地区排行（暂无成绩）")
+                        : t("该玩家未加入排行榜（暂无成绩）")
           );
           return;
         }

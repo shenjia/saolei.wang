@@ -9,7 +9,7 @@
 // 兼容旧 URL 参数 level/order/nf；page 参数保留兼容旧链接（首次渲染对应页）。
 
 import { redirect } from "next/navigation";
-import { getRankingTable, getRankingPageOfUser, getBvRanking, getBvRankOfUser, getStnbRanking, getStnbRankOfUser, getRankOfUsers } from "@/lib/queries";
+import { getRankingTable, getRankingPageOfUser, getBvRanking, getBvRankOfUser, getStnbRanking, getStnbRankOfUser, getIoeRanking, getIoeRankOfUser, getRankOfUsers } from "@/lib/queries";
 import { prisma } from "@/lib/db";
 import { ensureTodaySnapshot, getSumTimeDeltas } from "@/lib/ranksnap";
 import { parseRankingBy, byLevelOrder, parseBvRankingBy, areaDisplay, type VideoLevel } from "@/lib/config";
@@ -23,6 +23,7 @@ import { RankingFeed } from "@/components/RankingFeed";
 import { WorldTop100 } from "@/components/WorldTop100";
 import { BvRankingFeed } from "@/components/BvRankingFeed";
 import { StnbRankingFeed } from "@/components/StnbRankingFeed";
+import { IoeRankingFeed } from "@/components/IoeRankingFeed";
 import { RankingRules, JoinRankingHelp } from "@/components/RankingRules";
 import { GrowRankingView } from "@/components/GrowRankingView";
 import { ActiveRankingView } from "@/components/ActiveRankingView";
@@ -37,9 +38,15 @@ async function HeadTitle({ zh, en }: { zh: string; en: string }) {
 }
 
 /** 榜单降级文案（en 分流，2026-12-09 i18n） */
-async function FailNote({ kind }: { kind: "bv" | "stnb" }) {
+async function FailNote({ kind }: { kind: "bv" | "stnb" | "ioe" }) {
   const { t } = await getI18n();
-  return <p className="ranking_fail">{t(kind === "bv" ? "BV 排行数据暂时不可用，请稍后再试。" : "STNB 排行数据暂时不可用，请稍后再试。")}</p>;
+  const key =
+    kind === "bv"
+      ? "BV 排行数据暂时不可用，请稍后再试。"
+      : kind === "stnb"
+        ? "STNB 排行数据暂时不可用，请稍后再试。"
+        : "IOE 排行数据暂时不可用，请稍后再试。";
+  return <p className="ranking_fail">{t(key)}</p>;
 }
 
 // 雷界/NF 页底规则板块（2026-10-14 张老师要求：所有排行独立标准板块，口径见
@@ -202,6 +209,71 @@ function stnbRulesEn(den: Record<VideoLevel, number>, totalDen: number, nf = fal
   ];
 }
 
+// IOE 榜规则条目（2026-12-11 张老师需求：IOE 榜排在 STNB 榜后，规则板块同 STNB 形态；
+// 口径见 queries.fetchIoeCompact——与 STNB 榜同构，仅指标列换成 video_metrics.ioe）
+const IOE_RULES_BASE = [
+  <>
+    <b>统计口径</b>：取每位玩家各难度<i>已通过审核</i>胜局录像的历史最高 IOE（效率指标 =
+    3BV ÷ 点击数，即平均每次点击解决的 3BV，与录像评级「效率」轴同源），按初级 / 中级 /
+    高级分别统计。运气盘限界与 STNB 榜同款：初级 3BV &lt; <i>10</i> 的秒开盘不计入。
+  </>,
+  <>
+    <b>总计成绩</b>：初级、中级、高级都有有效 IOE 成绩才计算总计（三级最高值之和），
+    否则不上总计榜。
+  </>,
+];
+
+const IOE_RULES_SORT = [
+  <>
+    <b>排序规则</b>：按所选列的 IOE 降序排列；同分时注册较早（用户 ID 较小）的玩家排在
+    前面。点击表头可在初级 / 中级 / 高级 / 总计之间切换排序。
+  </>,
+];
+
+const IOE_RULES_SOURCE = [
+  <>
+    <b>数据来源</b>：与录像分析雷达同一套指标体系（video_metrics），NF 录像同样计入；
+    统计数据每小时更新一次，新过审的录像最迟 <i>1</i> 小时后计入榜单。
+  </>,
+];
+
+function ioeRules(den: Record<VideoLevel, number>, totalDen: number, nf = false) {
+  return [
+    IOE_RULES_BASE[0],
+    IOE_RULES_BASE[1],
+    <>
+      <b>进度条</b>：进度条分母为该难度全站最高 IOE 纪录（当前初级<i>{den.beg.toFixed(3)}</i>、
+      中级 <i>{den.int.toFixed(3)}</i>、高级 <i>{den.exp.toFixed(3)}</i>，总计 <i>{totalDen.toFixed(3)}</i>
+      ）；纪录刷新时分母随之更新。点击数值可查看对应录像。
+    </>,
+    IOE_RULES_SORT[0],
+    <>
+      <b>数据来源</b>：与录像分析雷达同一套指标体系（video_metrics），{nf ? "仅统计 NF 录像" : "NF 录像同样计入"}；
+      统计数据每小时更新一次，新过审的录像最迟 <i>1</i> 小时后计入榜单。
+    </>,
+  ];
+}
+
+function ioeRulesEn(den: Record<VideoLevel, number>, totalDen: number, nf = false) {
+  return [
+    <>
+      <b>Scope</b>: highest historical IOE (efficiency = 3BV per click, same source as the video radar &quot;Efficiency&quot; axis) among <i>approved</i> winning videos per difficulty, tracked separately for Beg / Int / Exp. Luck cap mirrors the STNB board: instant wins with Beg 3BV &lt; <i>10</i> are excluded.
+    </>,
+    <>
+      <b>Total score</b>: computed only when Beg, Int and Exp all have valid IOE (sum of the three bests); otherwise not on the Total board.
+    </>,
+    <>
+      <b>Progress bar</b>: the denominator is the site-best IOE record per difficulty (currently Beg <i>{den.beg.toFixed(3)}</i>, Int <i>{den.int.toFixed(3)}</i>, Exp <i>{den.exp.toFixed(3)}</i>, Total <i>{totalDen.toFixed(3)}</i>); it follows record updates. Click a value to open its video.
+    </>,
+    <>
+      <b>Sorting</b>: by IOE of the selected column, descending; ties broken by earlier registration (smaller user ID). Click headers to switch among Beg / Int / Exp / Total.
+    </>,
+    <>
+      <b>Data source</b>: same metric system as the video analysis radar (video_metrics), {nf ? "NF videos only" : "NF videos included"}; statistics refresh hourly — newly approved videos enter the board within <i>1</i> hour at the latest.
+    </>,
+  ];
+}
+
 function bvRulesEn(den: Record<VideoLevel, number>, totalDen: number, nf = false) {
   return [
     <>
@@ -257,7 +329,7 @@ export async function generateMetadata({
   // NF 开关不参与 title（2026-10-26 张老师要求：开启 NF 不改标题）
   const raw = sp.view ?? "";
   const view =
-    raw === "world" || raw === "bv" || raw === "stnb" || raw === "grow" || raw === "active" || raw === "area"
+    raw === "world" || raw === "bv" || raw === "stnb" || raw === "ioe" || raw === "grow" || raw === "active" || raw === "area"
       ? raw
       : "all";
   // en 标题（2026-12-09 张老师定）：默认榜叫 China Ranking，其余跟随 en 命名
@@ -270,20 +342,23 @@ export async function generateMetadata({
         ? "BV排行"
         : view === "stnb"
           ? "STNB排行"
-          : view === "grow"
-            ? "进步排行"
-            : view === "active"
-              ? "活跃排行"
-              : view === "area"
-                ? (sp.name ?? "").trim()
-                  ? `地区排行（${areaDisplay((sp.name ?? "").trim())}）`
-                  : "地区排行"
-                : "雷界排行";
+          : view === "ioe"
+            ? "IOE排行"
+            : view === "grow"
+              ? "进步排行"
+              : view === "active"
+                ? "活跃排行"
+                : view === "area"
+                  ? (sp.name ?? "").trim()
+                    ? `地区排行（${areaDisplay((sp.name ?? "").trim())}）`
+                    : "地区排行"
+                  : "雷界排行";
   // 中文键→en 标题映射（title 不走词典模板——页面 title 需要专属英文名）
   const EN_TITLES: Record<string, string> = {
     "雷界排行": "China Ranking",
     "BV排行": "BV Ranking",
     "STNB排行": "STNB Ranking",
+    "IOE排行": "IOE Ranking",
     "进步排行": "Rising Ranking",
     "活跃排行": "Active Ranking",
     "地区排行": "Region Ranking",
@@ -325,13 +400,15 @@ export default async function RankingPage({
         ? "bv"
         : sp.view === "stnb"
           ? "stnb"
-          : sp.view === "grow"
-            ? "grow"
-            : sp.view === "active"
-              ? "active"
-              : sp.view === "area"
-                ? "area"
-                : "all";
+          : sp.view === "ioe"
+            ? "ioe"
+            : sp.view === "grow"
+              ? "grow"
+              : sp.view === "active"
+                ? "active"
+                : sp.view === "area"
+                  ? "area"
+                  : "all";
   const nf = sp.view === "nf" || sp.nf === "1";
   let by = sp.by;
   if (!sp.view && !sp.by && (sp.level || sp.order || sp.nf)) {
@@ -563,6 +640,108 @@ export default async function RankingPage({
           title={stnbEn ? "STNB Ranking Rules" : "STNB 排行规则"}
           items={stnbEn ? stnbRulesEn(den, totalDen, nf) : stnbRules(den, totalDen, nf)}
           footer={session?.uid && me?.stnbRank === undefined ? <JoinRankingHelp en={stnbEn} /> : undefined}
+        />
+      </div>
+    );
+  }
+
+  // IOE 榜（2026-12-11 张老师需求）：排在 STNB 榜后，展示形态仿 STNB 榜（初级/中级/
+  // 高级/总计四列排序，默认总计），数值列替进度条。IOE 无玩家维度落盘表，数据走
+  // 1 小时缓存聚合（见 queries.getIoeRanking / fetchIoeCompact）。
+  if (view === "ioe") {
+    const ioeBy = parseBvRankingBy(sp.by);
+    const ioePage = Math.max(1, parseInt(sp.page ?? "1", 10) || 1);
+    const hl = Math.max(0, parseInt(sp.hl ?? "0", 10) || 0) || undefined;
+    const [ioeData, session] = await Promise.all([
+      // 降级兜底（同 BV/STNB 榜）：全量聚合冷缓存重建遇 DB 抖动时降级文案，不整页 500
+      getIoeRanking(ioeBy, ioePage, undefined, nf).catch((e: unknown) => {
+        console.error("[ranking] IOE 榜数据获取失败，降级显示", e);
+        return null;
+      }),
+      getSession(),
+    ]);
+
+    if (!ioeData) {
+      return (
+        <div id="page" className="main ranking_old">
+          <div className="box ranking_box">
+            <div className="page_head">
+              <HeadTitle zh="IOE排行" en="IOE Ranking" />
+              <RankingNav current="ioe" by={ioeBy} nf={nf} />
+            </div>
+            <FailNote kind="ioe" />
+          </div>
+        </div>
+      );
+    }
+
+    const { rows, total, pageSize, den, totalDen } = ioeData;
+    const { locale: ioeLocale } = await getI18n();
+    const ioeEn = ioeLocale === "en";
+    // 军衔 SUB 制按高级时间评定（与成绩榜同口径）；总司令=雷界第一人特判（两体系共用）
+    const kingTh = await getThunderKingThreshold();
+    const ioePairs = await dualTitles(
+      rows.map((u) => ({ userId: u.id, expTime: u.expTime, ranked: true, sex: u.sex }))
+    );
+    const titled = rows.map((u, i) => ({
+      ...u,
+      title: assessTitle(u.expTime, kingTh),
+      classic: ioePairs[i]?.c ?? null,
+    }));
+
+    // 登录态：搜索框空输入推荐「自己」+ 自己的名次（缓存数组查询，零 DB）
+    let me:
+      | {
+          id: number;
+          chineseName: string;
+          englishName: string;
+          sex: number;
+          ioeRank?: number;
+        }
+      | undefined;
+    if (session?.uid) {
+      const [u, mine] = await Promise.all([
+        prisma.user.findUnique({
+          where: { id: BigInt(session.uid) },
+          select: { id: true, chineseName: true, englishName: true, sex: true },
+        }),
+        getIoeRankOfUser(session.uid, ioeBy, nf),
+      ]);
+      if (u) {
+        me = {
+          id: Number(u.id),
+          chineseName: u.chineseName,
+          englishName: u.englishName,
+          sex: u.sex,
+          ioeRank: mine?.rank,
+        };
+      }
+    }
+
+    return (
+      <div id="page" className="main ranking_old">
+        <div className="box ranking_box">
+          <div className="page_head">
+            <HeadTitle zh="IOE排行" en="IOE Ranking" />
+            <RankingNav current="ioe" by={ioeBy} nf={nf} me={me} />
+          </div>
+          {/* key 含 by/page/hl：软导航时强制重挂载，否则 useState(initial) 保留旧数据 */}
+          <IoeRankingFeed
+            key={`ioe-${nf ? "nf" : "all"}-${ioeBy}-${ioePage}-${hl ?? 0}`}
+            initial={titled}
+            by={ioeBy}
+            nf={nf}
+            total={total}
+            pageSize={pageSize}
+            den={den}
+            totalDen={totalDen}
+            initialHl={hl}
+          />
+        </div>
+        <RankingRules
+          title={ioeEn ? "IOE Ranking Rules" : "IOE 排行规则"}
+          items={ioeEn ? ioeRulesEn(den, totalDen, nf) : ioeRules(den, totalDen, nf)}
+          footer={session?.uid && me?.ioeRank === undefined ? <JoinRankingHelp en={ioeEn} /> : undefined}
         />
       </div>
     );

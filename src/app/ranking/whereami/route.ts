@@ -1,5 +1,5 @@
 // 「我在哪里」查找定位（移植 2008 版 Ranking/Goto：按姓名或 ID 定位到对应页锚点）
-// GET /ranking/whereami?id=<uid>&name=<姓名>&q=<姓名或ID>&view=all|bv|stnb&nf=1&by=<排序列>
+// GET /ranking/whereami?id=<uid>&name=<姓名>&q=<姓名或ID>&view=all|bv|stnb|ioe&nf=1&by=<排序列>
 //   &format=json → { page }（底部「我在哪里」按钮轻量探测页码用）
 // → 302 到 /ranking?...&page=N#id_<uid>；兼容旧参数 level/order/nf/name/id
 // 2026-09-24：新增合并搜索框参数 q（纯数字按 ID、否则按姓名），原 name/id 仍可用
@@ -12,7 +12,7 @@
 //   快照口径零重活），302 回 /ranking?view=xxx（page+hl），落地同款锚点+高亮。
 
 import { NextRequest, NextResponse } from "next/server";
-import { findUserByName, getRankingPageOfUser, getBvRankOfUser, getStnbRankOfUser } from "@/lib/queries";
+import { findUserByName, getRankingPageOfUser, getBvRankOfUser, getStnbRankOfUser, getIoeRankOfUser } from "@/lib/queries";
 import { getGrowRankOfUsers } from "@/lib/ranksnap";
 import { getActiveRankOfUsers, ACTIVE_BYS, type ActiveBy } from "@/lib/activerank";
 import {
@@ -42,15 +42,21 @@ export async function GET(req: NextRequest) {
   // ---- BV 收集榜分支（2026-10-14）：名次不进成绩表体系，改走缓存数组 ----
   // 榜外（没传过录像 / 无已通过录像）→ json 回 page:0（前端弹气泡），302 则退回榜首
   // ---- STNB 榜分支（2026-10-20）：同构，名次走 getStnbRankOfUser 缓存数组 ----
-  if (p.get("view") === "bv" || p.get("view") === "stnb") {
-    const stnb = p.get("view") === "stnb";
+  // ---- IOE 榜分支（2026-12-11）：同构，名次走 getIoeRankOfUser 缓存数组 ----
+  const boardView = p.get("view");
+  if (boardView === "bv" || boardView === "stnb" || boardView === "ioe") {
     const bvBy = parseBvRankingBy(p.get("by") ?? "");
     const nf = p.get("nf") === "1";
-    const bqs = new URLSearchParams({ view: stnb ? "stnb" : "bv" });
+    const bqs = new URLSearchParams({ view: boardView });
     if (bvBy !== "total") bqs.set("by", bvBy);
     if (nf) bqs.set("nf", "1");
     if (id > 0) {
-      const hit = stnb ? await getStnbRankOfUser(id, bvBy, nf) : await getBvRankOfUser(id, bvBy, nf);
+      const hit =
+        boardView === "stnb"
+          ? await getStnbRankOfUser(id, bvBy, nf)
+          : boardView === "ioe"
+            ? await getIoeRankOfUser(id, bvBy, nf)
+            : await getBvRankOfUser(id, bvBy, nf);
       if (hit) {
         if (p.get("format") === "json") return NextResponse.json({ page: hit.page });
         bqs.set("page", String(hit.page));
