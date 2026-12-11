@@ -46,6 +46,9 @@ export function TourEventsFeed({
   author,
   /** 搜索框回显姓名（服务端按 uid 现查；空串=未搜索） */
   authorName,
+  /** 比赛冠军（2026-12-12 张老师定：type=5 结束行显示「比赛结束，冠军：XXX」；
+   *  服务端 getTourRanking 第 1 名现查，比赛级常量不随动态翻页变） */
+  champion,
   /** 其余 URL 参数（录像页码/搜索/级别/排序等）：动态翻页与切筛选时原样带住，
    *  避免「选了录像筛选再翻动态页就丢筛选」——与录像侧 tourParts 同口径 */
   otherParams,
@@ -63,6 +66,7 @@ export function TourEventsFeed({
   loggedIn: boolean;
   author?: number;
   authorName?: string;
+  champion?: { uid: number; name: string; englishName: string; sex: number; title: string; classic: { name: string; color: string } | null } | null;
   otherParams: Record<string, string | undefined>;
 }) {
   const router = useRouter();
@@ -215,9 +219,21 @@ export function TourEventsFeed({
                   </>
                 ) : null}
                 <span className="comp_ev_text">
-                  {/* 官方事件（报名开始/正式开始/正式结束）金色渲染（张老师 2026-11-18 晚定） */}
-                  {e.type === 1 || e.type === 3 || e.type === 5 ? (
+                  {/* 官方事件（报名开始/正式开始/正式结束）金色渲染（张老师 2026-11-18 晚定）；
+                      type=5 结束行 2026-12-12 张老师定改「比赛结束，冠军：XXX」（冠军头像+名字
+                      带主页链接，champion=服务端 getTourRanking 第 1 名，props 传入） */}
+                  {e.type === 1 || e.type === 3 ? (
                     <b className="comp_ev_official">{t(compEventText(e.type))}</b>
+                  ) : e.type === 5 ? (
+                    <>
+                      <b className="comp_ev_official">{t("比赛结束，冠军：")}</b>
+                      {champion && (
+                        <>
+                          <AvatarCell id={champion.uid} name={champion.name} englishName={champion.englishName} sex={champion.sex} gender="small" link />
+                          <TitleBadge title={champion.title} classic={champion.classic} link />
+                        </>
+                      )}
+                    </>
                   ) : e.type === 6 ? (
                     /* 窗口赛完赛事件（2026-11-22 张老师定）：「已完赛」金色（同官方事件）；
                        2026-11-23 张老师定：窗口到点但没有任何参赛录像的玩家＝弃赛，

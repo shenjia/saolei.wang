@@ -96,17 +96,17 @@ export async function HeadlinesBoard({
         </tr>
       );
     }
-    // ⑥行（比赛结束，2026-12-12 张老师口径：要说明第一名是谁）：
-    // 「比赛 全称 已结束，第一名 XXX」——XXX=第 1 名（头像+名字带主页链接）
+    // ⑥行（比赛结束，2026-12-12 张老师口径）：「结束！ X 人完赛，冠军：XXX」
+    // 三轮改版（张老师定）：去开头「比赛」二字；比赛全称与人名字体同款（.avatar_link）；
+    // 文案「结束！{n} 人完赛，冠军：」金色（同官方事件 .comp_ev_official）
     return (
       <tr key={`e${tour.comp.id}-${rank}`}>
         <td>
           <span className="hl_rank">{rank}</span>
-          {t("比赛（头条行）")}
-          <Link href={link} target="_blank" prefetch={false} className="score news_article news_finish_comp" title={fullName}>
+          <Link href={link} target="_blank" prefetch={false} className="avatar_link" title={fullName}>
             {fullName}
           </Link>
-          {t("已结束，第一名")}
+          <b className="comp_ev_official">{t("结束！{n} 人完赛，冠军：", { n: row.tour.finishCount })}</b>
           <AvatarCell id={row.tour.player.uid} name={row.tour.player.name} englishName={row.tour.player.englishName} sex={row.tour.player.sex} className="author" gender="small" link />
           <FitBadge title={meta.title} classic={meta.classic} link hideName={locale === "en"} />
         </td>
@@ -135,7 +135,7 @@ export async function HeadlinesBoard({
       <span
         className="star_help"
         data-tip={t(
-          "筛选器可按「纪录 / 比赛」分档查看：纪录=各级别时间 / 3BV/s / STNB 进入全站 TOP200 的新纪录、刷新全站 3BV 最大或最小界限的录像、SUB 大关（SUB100~SUB30）高级时间纪录；比赛=比赛报名/进行中、比赛结束（含第 1 名）与各比赛最佳比赛记录刷新，按动态时间倒序独立列出。全部档下所有符合头条标准的候选一起按“TOP质量系数（1.4 − 0.2·lg(TOP排名)，限 0.7~1.4）÷ 动态天数^1.2”排序取前 9 条：质量越高，停留时间越长。"
+          "筛选器可按「纪录 / 比赛」分档查看：纪录=各级别时间 / 3BV/s / STNB 进入全站 TOP200 的新纪录、刷新全站 3BV 最大或最小界限的录像、SUB 大关（SUB100~SUB30）高级时间纪录；比赛=比赛报名/进行中、比赛结束（含冠军与完赛人数）与各比赛最佳比赛记录刷新，按动态时间倒序独立列出。全部档下所有符合头条标准的候选一起按“TOP质量系数（1.4 − 0.2·lg(TOP排名)，限 0.7~1.4）÷ 动态天数^1.2”排序取前 9 条：质量越高，停留时间越长。"
         )}
       >
         <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">

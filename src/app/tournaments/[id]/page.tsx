@@ -238,6 +238,8 @@ export default async function CompetitionDetailPage({
               loggedIn={!!session}
               author={eventsAuthor}
               authorName={eventAuthor?.chineseName ?? ""}
+              // 比赛冠军（2026-12-12 张老师定：type=5 结束行「比赛结束，冠军：XXX」）
+              champion={ranking[0] ?? null}
               otherParams={otherParams}
             />
           </div>
