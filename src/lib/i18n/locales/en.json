@@ -1706,5 +1706,13 @@
   "每天 00:30 自动更新判定值。时间单位为秒，数值越小越好；其他项数值越大越好。表内仅列各档临界值，同分成绩归入较高档，因此各档人数可能略有差异。": "Thresholds refresh automatically at 00:30 every day. Time is measured in seconds and lower is better; all other metrics are higher-is-better. Only the threshold of each grade is listed. Ties are placed in the higher grade, so grade populations may differ slightly.",
   "等级": "Grade",
   "范围": "Range",
-  "新版评级分布正在生成，请稍后查看。": "The new rating distribution is being generated. Please check back later."
+  "新版评级分布正在生成，请稍后查看。": "The new rating distribution is being generated. Please check back later.",
+  "@软件下载页（2026-12-11 元扫雷 macOS 3.4.0beta）": "",
+  "软件下载": "Downloads",
+  "可参与排行": "Ranking eligible",
+  "macOS Apple 芯片版": "macOS (Apple Silicon)",
+  "中文插件": "Chinese plugin pack",
+  "使用说明": "User guide",
+  "常见问题": "FAQ",
+  "返回新手上路": "Back to Getting Started"
 }
