@@ -16,35 +16,73 @@
 import { useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { TitleBadge } from "./TitleBadge";
 
-/** 元素自然宽（单行不折形态）：克隆进 absolute max-content 探针量。
- *  探针挂在行内（继承字体等样式），位置钉 0,0 不影响布局。 */
-function naturalWidth(el: Element): number {
-  const ghost = el.cloneNode(true) as HTMLElement;
-  ghost.style.cssText =
-    "position:absolute;visibility:hidden;width:max-content;max-width:none;white-space:nowrap;pointer-events:none;margin:0;top:0;left:0;";
-  const host = el.parentElement ?? document.body;
-  host.appendChild(ghost);
-  const w = ghost.getBoundingClientRect().width;
-  ghost.remove();
-  return w;
-}
-
-/** 行「全部完整显示」所需宽：玩家名 + 其余子项（军衔徽章等）各自自然宽累加 */
+/** 行内全部子项自然宽（单行不折形态）：整行子项一次克隆进**单个** max-content 探针，
+ *  一次回流后连续读全部壳宽。
+ *  ⚠️ 性能（2026-12-11 手机卡顿修复）：原实现逐子项「各克隆→各 append→各读 rect→
+ *  各 remove」——每行 N 次强制同步回流；首页 60~80 行 × ~8 子项 = 数百次 layout
+ *  thrashing，弱机（6x CPU 节流实测）水合期主线程被堵 15s、点汉堡无响应（nova8
+ *  反馈根因）。改为每子项包一层 inline-block 收缩壳（块级子项也量到自然宽，与
+ *  单子项 max-content 探针同值），探针挂行内（继承字体样式），全程 1 次回流。 */
 function neededWidth(row: HTMLElement): number {
-  let need = 0;
   const link = row.querySelector<HTMLElement>(".avatar_link");
-  if (link) need += naturalWidth(link);
+  const kids: Element[] = [];
+  if (link) kids.push(link);
   for (const c of Array.from(row.children)) {
     if (c === link) continue;
-    const m = getComputedStyle(c);
-    need += naturalWidth(c) + parseFloat(m.marginLeft) + parseFloat(m.marginRight);
+    kids.push(c);
   }
   const rm = getComputedStyle(row);
-  need += parseFloat(rm.paddingLeft) + parseFloat(rm.paddingRight);
-  return need;
+  const padding = parseFloat(rm.paddingLeft) + parseFloat(rm.paddingRight);
+  if (!kids.length) return padding;
+  const probe = document.createElement("span");
+  probe.style.cssText =
+    "position:absolute;visibility:hidden;width:max-content;max-width:none;white-space:nowrap;pointer-events:none;margin:0;top:0;left:0;";
+  const shells: HTMLElement[] = [];
+  for (const c of kids) {
+    const shell = document.createElement("span");
+    // inline-block 收缩壳 = max-content 探针同款量宽语义：内容自然单行宽
+    shell.style.cssText = "display:inline-block;width:max-content;max-width:none;white-space:nowrap;";
+    shell.appendChild(c.cloneNode(true));
+    probe.appendChild(shell);
+    shells.push(shell);
+  }
+  // 宿主必须是行自身（与原逐子项 ghost 同宿主同字体上下文；tr 上非法，closest 已限 li/td）
+  row.appendChild(probe);
+  let need = 0;
+  for (let i = 0; i < kids.length; i++) {
+    // 一次回流后连续读：期间无 DOM 变更，不再触发布局
+    const w = shells[i].getBoundingClientRect().width;
+    if (kids[i] !== link) {
+      const m = getComputedStyle(kids[i]);
+      need += w + parseFloat(m.marginLeft) + parseFloat(m.marginRight);
+    } else {
+      need += w;
+    }
+  }
+  probe.remove();
+  return need + padding;
 }
 
 const setTight = (row: HTMLElement, over: boolean) => row.classList.toggle("fit_badge_tight", over);
+
+/** RO 回调 rAF 合帧（2026-12-11 性能修复）：toggling fit_badge_tight 会改行宽、
+ *  再次触发同一 RO——合帧保证每帧至多重测一次，切断 measure→resize→measure 抖动链 */
+function rafDebounced(fn: () => void): { schedule: () => void; cancel: () => void } {
+  let raf = 0;
+  return {
+    schedule: () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        fn();
+      });
+    },
+    cancel: () => {
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+    },
+  };
+}
 
 export function FitBadge(props: ComponentProps<typeof TitleBadge>) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -70,10 +108,12 @@ export function FitBadge(props: ComponentProps<typeof TitleBadge>) {
       if (over !== was) setTightState(over);
     };
     measure();
-    const ro = new ResizeObserver(() => measure());
+    const debounced = rafDebounced(measure);
+    const ro = new ResizeObserver(debounced.schedule);
     ro.observe(row);
     if (document.fonts?.ready) document.fonts.ready.then(measure).catch(() => {});
     return () => {
+      debounced.cancel();
       ro.disconnect();
       setTight(row, false);
     };
@@ -113,9 +153,11 @@ export function FitNamesScope({
     };
     for (const row of rows) {
       measureRow(row);
-      const ro = new ResizeObserver(() => measureRow(row));
+      const debounced = rafDebounced(() => measureRow(row));
+      const ro = new ResizeObserver(debounced.schedule);
       ro.observe(row);
       cleanups.push(() => {
+        debounced.cancel();
         ro.disconnect();
         setTight(row, false);
       });

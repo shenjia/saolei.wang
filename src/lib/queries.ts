@@ -290,6 +290,31 @@ export { videoScores } from "./format";
 
 // ---------- 首页 ----------
 
+/**
+ * 重缓存 fetcher single-flight（2026-12-11 首页 17s 慢响应巡检，BV 收集判例泛化）：
+ * unstable_cache 只缓存结果、不做并发去重——同键 miss/失效窗内 N 个并发请求会
+ * 各自执行重 fetcher 互抢 CPU/DB（12-10 实证 8 并发把 2.4s 拉到 26.1s；12-11 首页
+ * 头条+合并口径变重后，nginx 日志出现 13~17s 首页 TTFB 挤兑）。此包装在**调用层**
+ * 做进程内去重：同参数并发共享同一 Promise，成功/失败都立即删键（不缓存错误，
+ * 失败后下一请求可重试）。globalThis 挂载（模块级 Map 会因 Next 把 lib 打进多个
+ * server chunk 各持一份失效）。
+ */
+type SfMap = Map<string, Promise<unknown>>;
+const gSf = globalThis as typeof globalThis & { __queriesSingleFlight?: SfMap };
+const sfInFlight = gSf.__queriesSingleFlight ?? (gSf.__queriesSingleFlight = new Map());
+
+function singleFlight<A extends unknown[], R>(fn: (...args: A) => Promise<R>): (...args: A) => Promise<R> {
+  return (...args: A): Promise<R> => {
+    const key = JSON.stringify(args);
+    const hit = sfInFlight.get(key) as Promise<R> | undefined;
+    if (hit) return hit;
+    const p = fn(...args).finally(() => sfInFlight.delete(key));
+    sfInFlight.set(key, p);
+    return p;
+  };
+}
+
+
 // 2026-11-03 首页缓存永续化（张老师报告「点首页经常卡几秒」）：这两条此前裸查，
 // 每次首页请求都直打 DB；挂 5 分钟缓存后配合生产 cron 常态预热
 // （scripts/preheat-cron.sh，每分钟对活跃槽跑 slim 清单），缓存条目永不过期，
@@ -306,14 +331,17 @@ export async function getHomeNews(salt = "", limit = HOME_NEWS_NUMBER): Promise<
 }
 
 // 盐进键（keyArgs）：键空间有界——盐只随真实内容变化，无法被请求参数伪造
-const fetchHomeNewsCached = unstable_cache(
-  async (salt: string, limit: number) => getNews({ limit, home: true }),
-  // v3：2026-11-22 home 口径排除完赛纯保底动态（floorOnly 标记，张老师定）——
-  // 改 home 口径必须升版本换键，否则旧缓存条目（含纯保底行）最长 5 分钟不更新
-  // v4：2026-12-11 首页同人合并（被合并行出流 + recordTimes24h 新字段）
-  // v5：2026-12-12 白名单撤 STAR(54)/NEWBIE(10)——「全部」档不再显示这两类（张老师定）
-  ["home-news-live-v5"],
-  { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
+// singleFlight：首页新闻流（含合并相关子查询 ~2s）miss 窗内并发挤兑防护
+const fetchHomeNewsCached = singleFlight(
+  unstable_cache(
+    async (salt: string, limit: number) => getNews({ limit, home: true }),
+    // v3：2026-11-22 home 口径排除完赛纯保底动态（floorOnly 标记，张老师定）——
+    // 改 home 口径必须升版本换键，否则旧缓存条目（含纯保底行）最长 5 分钟不更新
+    // v4：2026-12-11 首页同人合并（被合并行出流 + recordTimes24h 新字段）
+    // v5：2026-12-12 白名单撤 STAR(54)/NEWBIE(10)——「全部」档不再显示这两类（张老师定）
+    ["home-news-live-v5"],
+    { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
+  )
 );
 
 export async function getNewbies(salt = "", limit = HOME_NEWBIE_NUMBER): Promise<NewsItem[]> {
@@ -321,10 +349,12 @@ export async function getNewbies(salt = "", limit = HOME_NEWBIE_NUMBER): Promise
 }
 
 // 入伍新兵随动态流水位同步刷新（2026-10-13 定：不单独走实时，复用 news 盐零探测成本）
-const fetchNewbiesCached = unstable_cache(
-  async (salt: string, limit: number) => getNews({ type: NEWS_TYPE.NEWBIE, limit }),
-  ["home-newbies-live-v1"],
-  { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
+const fetchNewbiesCached = singleFlight(
+  unstable_cache(
+    async (salt: string, limit: number) => getNews({ type: NEWS_TYPE.NEWBIE, limit }),
+    ["home-newbies-live-v1"],
+    { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
+  )
 );
 
 // 预热注册传空盐＝访客键（2026-11-09 登录态实时化后：预热体系服务访客路径，
@@ -459,9 +489,11 @@ async function homeBvsGateImpl(): Promise<HomeBvsGate> {
 }
 
 /** 5 分钟缓存：排行每天都在变，自动跟随（索引 user_scores_*_3bvs_idx，单查 ~40ms） */
-const fetchHomeBvsGate = unstable_cache(homeBvsGateImpl, ["home-bvs-gate-v1"], {
-  revalidate: REVALIDATE_HOME_CACHE,
-});
+const fetchHomeBvsGate = singleFlight(
+  unstable_cache(homeBvsGateImpl, ["home-bvs-gate-v1"], {
+    revalidate: REVALIDATE_HOME_CACHE,
+  })
+);
 
 async function getHomeBvsGate(): Promise<HomeBvsGate> {
   return fetchHomeBvsGate();
@@ -639,9 +671,11 @@ async function headlineGateImpl(): Promise<HeadlineGate> {
 
 /** 5 分钟缓存（排行/极值随录像库自动跟随）
  *  v4（2026-12-11）：下线①TOP20 成绩——gate 结构去掉全部 20 名档与 IOE 阈值，必须换键 */
-const fetchHeadlineGate = unstable_cache(headlineGateImpl, ["home-headlines-gate-v4"], {
-  revalidate: REVALIDATE_HOME_CACHE,
-});
+const fetchHeadlineGate = singleFlight(
+  unstable_cache(headlineGateImpl, ["home-headlines-gate-v4"], {
+    revalidate: REVALIDATE_HOME_CACHE,
+  })
+);
 
 const HOME_HEADLINE_NUMBER = 9;
 
@@ -931,10 +965,13 @@ async function getHomeHeadlinesImpl(): Promise<HeadlineRow[]> {
  *    v8：2026-12-12 五类新口径（①TOP20 成绩 video 路 ②TOP200 新纪录 ③BV 界限 ④比赛第 1 名
  *        ⑤SUB 大关 + TOP 质量系数），行集/结构全变必须升键；
  *    v9：2026-12-11 张老师定「TOP 成绩先下掉」——①video 路整体移除（四类），行集/结构变升键 */
-const fetchHomeHeadlines = unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v9"], {
-  revalidate: REVALIDATE_HOME_CACHE,
-  tags: ["home-news"],
-});
+// singleFlight：头条五类查询（多路聚合，miss 窗内单条 2~4s）并发挤兑防护
+const fetchHomeHeadlines = singleFlight(
+  unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v9"], {
+    revalidate: REVALIDATE_HOME_CACHE,
+    tags: ["home-news"],
+  })
+);
 
 /** 首页头条板块（2026-12-12 四类口径）：新闻流之上固定 9 席精选，不翻页 */
 export async function getHomeHeadlines(salt = ""): Promise<HeadlineRow[]> {
@@ -1560,8 +1597,10 @@ async function getNewsCountImpl(opts: {
 // 2026-10-15 上线前性能审计：news 23 万行无 type 索引时该 count 是全表扫描。
 // 键空间有界的组合（首页 home / 版块 type(s) / 级别 level）缓存 60s；
 // 带 userId 的组合每用户一档、键空间无界，直查不走缓存（用户页另有索引兜底）。
-const fetchNewsCountNoUser = unstable_cache(
-  async (opts: Omit<Parameters<typeof getNewsCountImpl>[0], "userId">) => getNewsCountImpl(opts),
+// singleFlight：home 口径 count 走合并相关子查询（1.8s+）miss 窗内并发挤兑防护
+const fetchNewsCountNoUser = singleFlight(
+  unstable_cache(
+    async (opts: Omit<Parameters<typeof getNewsCountImpl>[0], "userId">) => getNewsCountImpl(opts),
   // v11：2026-11-22 home 口径排除完赛纯保底动态（floorOnly 标记，张老师定）。
   // v10：2026-11-22 home 白名单扩入完赛动态（NEWS_TYPE.TOUR_FINISH，张老师定）——
   //  行集与计数口径同变，换键防旧计数（少了 59 行）最长 5 分钟不更新。
@@ -1577,16 +1616,19 @@ const fetchNewsCountNoUser = unstable_cache(
   // v12：2026-12-11 首页同人合并——被合并掉的行不再计数，换键防旧总数滞后
   // v13：2026-12-12 白名单撤 STAR(54)/NEWBIE(10)——home 计数行集同变（张老师定）
   ["news-count-v13"],
-  { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
+    { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
+  )
 );
 
 // 登录态实时盐版（2026-11-09）：首页计数条随水位变化即时重建；访客键=salt""
-const fetchNewsCountLive = unstable_cache(
-  async (salt: string, opts: Omit<Parameters<typeof getNewsCountImpl>[0], "userId">) =>
-    getNewsCountImpl(opts),
-  // v5 与 fetchNewsCountNoUser v13 同步（白名单撤 STAR/NEWBIE；v4＝首页同人合并）
-  ["news-count-live-v5"],
-  { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
+const fetchNewsCountLive = singleFlight(
+  unstable_cache(
+    async (salt: string, opts: Omit<Parameters<typeof getNewsCountImpl>[0], "userId">) =>
+      getNewsCountImpl(opts),
+    // v5 与 fetchNewsCountNoUser v13 同步（白名单撤 STAR/NEWBIE；v4＝首页同人合并）
+    ["news-count-live-v5"],
+    { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
+  )
 );
 
 export async function getNewsCount(opts: Parameters<typeof getNewsCountImpl>[0]): Promise<number> {
@@ -1618,15 +1660,17 @@ registerPreheat("news-count", REVALIDATE_HOME_CACHE, () => getHomeNewsCount());
 // 缓存 60 秒：后台封禁/解封最多 1 分钟内体现在榜单。
 // 2026-10-16 限时封禁：缓存重建前先清扫到期限时封禁（解禁+连坐录像恢复），
 // 保证黑名单不含「已到期」账号。
-const fetchBannedUserIds = unstable_cache(
-  async (): Promise<number[]> => {
-    await liftExpiredBans();
-    const rows = await prisma.user.findMany({ where: { status: { not: 0 } }, select: { id: true } });
-    return rows.map((r) => N(r.id));
-  },
-  ["banned-user-ids-v1"],
-  // 2026-11-03 首页缓存永续化：60→REVALIDATE_HOME_CACHE（配合预热自驱，过期重建由预热承担）
-  { revalidate: REVALIDATE_HOME_CACHE }
+const fetchBannedUserIds = singleFlight(
+  unstable_cache(
+    async (): Promise<number[]> => {
+      await liftExpiredBans();
+      const rows = await prisma.user.findMany({ where: { status: { not: 0 } }, select: { id: true } });
+      return rows.map((r) => N(r.id));
+    },
+    ["banned-user-ids-v1"],
+    // 2026-11-03 首页缓存永续化：60→REVALIDATE_HOME_CACHE（配合预热自驱，过期重建由预热承担）
+    { revalidate: REVALIDATE_HOME_CACHE }
+  )
 );
 
 /** 「上榜」口径通用排除条件（无封禁用户时返回空对象，可直接展开进 where） */
@@ -1696,7 +1740,7 @@ async function getTopUsersImpl(
 }
 
 // 2026-10-15 性能审计：首页右栏排行前十，榜内成员极少变动，缓存 60s
-const fetchTopUsers = unstable_cache(getTopUsersImpl, ["top-users-v2"], { revalidate: REVALIDATE_HOME_CACHE });
+const fetchTopUsers = singleFlight(unstable_cache(getTopUsersImpl, ["top-users-v2"], { revalidate: REVALIDATE_HOME_CACHE }));
 
 export async function getTopUsers(
   limit = HOME_TOP_NUMBER
@@ -2417,12 +2461,14 @@ const fetchFeedDedupIdsImpl = async (
 };
 // 2026-11-09 登录态实时化：salt 进键（访客 "" = 原键空间）；2026-11-25 纪录盘集合
 // 并入待审 record_pending（SQL 口径变更），键升 v5 避免部署后命中旧缓存结果
-const fetchFeedDedupIds = unstable_cache(fetchFeedDedupIdsImpl, ["feed-dedup-v5"], {
-  revalidate: REVALIDATE_HOME_CACHE,
-  // 审核联动（2026-11-09）：一键过/屏蔽后审核收口 revalidateTag("home-video-feed")
-  // 即时打脏 + kick 预热重建，不等 300s TTL（屏蔽录像最长 5 分钟仍挂首页的根因）
-  tags: ["home-video-feed"],
-});
+const fetchFeedDedupIds = singleFlight(
+  unstable_cache(fetchFeedDedupIdsImpl, ["feed-dedup-v5"], {
+    revalidate: REVALIDATE_HOME_CACHE,
+    // 审核联动（2026-11-09）：一键过/屏蔽后审核收口 revalidateTag("home-video-feed")
+    // 即时打脏 + kick 预热重建，不等 300s TTL（屏蔽录像最长 5 分钟仍挂首页的根因）
+    tags: ["home-video-feed"],
+  })
+);
 
 /** 首页发现流去重总数（与 fetchFeedDedupIds 口径严格一致）：
  *  Σ 每组 (用户,级别) 的 min(非纪录盘数, 配额) + 纪录盘总数。
@@ -2466,10 +2512,12 @@ const fetchFeedDedupCountImpl = async (
   return N(rows[0]?.c);
 };
 // v5：2026-11-25 纪录盘集合并入待审 record_pending（同 fetchFeedDedup-v5）
-const fetchFeedDedupCount = unstable_cache(fetchFeedDedupCountImpl, ["feed-dedup-count-v5"], {
-  revalidate: REVALIDATE_HOME_CACHE,
-  tags: ["home-video-feed"], // 同 fetchFeedDedupIds：审核收口即时打脏
-});
+const fetchFeedDedupCount = singleFlight(
+  unstable_cache(fetchFeedDedupCountImpl, ["feed-dedup-count-v5"], {
+    revalidate: REVALIDATE_HOME_CACHE,
+    tags: ["home-video-feed"], // 同 fetchFeedDedupIds：审核收口即时打脏
+  })
+);
 
 /** 首页「最新录像」发现流总数（去重口径，2026-10-23）——
  *  仅首页 SSR 与 /api/video/more 的 feedPage 分支使用；/video 列表仍用 getVideoCount 全量口径。
@@ -2673,7 +2721,7 @@ async function getHotVideosImpl(limit = 10): Promise<VideoListItem[]> {
 
 // 2026-10-28 v10：衰减分母改按发布天数+1（张老师指令），升键作废旧缓存
 // 2026-11-03 首页缓存永续化：60→REVALIDATE_HOME_CACHE
-const fetchHotVideos = unstable_cache(getHotVideosImpl, ["hot-videos-v10"], { revalidate: REVALIDATE_HOME_CACHE });
+const fetchHotVideos = singleFlight(unstable_cache(getHotVideosImpl, ["hot-videos-v10"], { revalidate: REVALIDATE_HOME_CACHE }));
 
 /** 席位数默认值即 config.HOME_HOT_VIDEO_NUMBER（page 与预热零参调用天然同参） */
 export async function getHotVideos(limit = HOME_HOT_VIDEO_NUMBER): Promise<VideoListItem[]> {
@@ -2730,9 +2778,11 @@ async function getRareVideosImpl(): Promise<VideoListItem[]> {
 }
 
 // 2026-12-11 v1：首版（概率 < 0.01% 全量候选，稀有倍数×质量系数÷天数^1.2）
-const fetchRareVideos = unstable_cache(getRareVideosImpl, ["rare-videos-v1"], {
-  revalidate: REVALIDATE_HOME_CACHE,
-});
+const fetchRareVideos = singleFlight(
+  unstable_cache(getRareVideosImpl, ["rare-videos-v1"], {
+    revalidate: REVALIDATE_HOME_CACHE,
+  })
+);
 
 /** 首页右栏「稀有地图」：席位数收敛在 getRareVideosImpl（与预热注册天然同参） */
 export async function getRareVideos(): Promise<VideoListItem[]> {
@@ -3440,7 +3490,7 @@ async function getSiteStatsImpl(): Promise<SiteStats> {
 // 在 20 万级表上全表扫描（EXPLAIN 证实 ALL），是全站最重的单点。缓存 60s
 // 2026-11-03 首页缓存永续化：60→REVALIDATE_HOME_CACHE
 // 2026-11-13 练习盘数改完成口径（SUM(wins)），缓存键升 v3 令旧缓存（plays 口径）立即失效
-const fetchSiteStats = unstable_cache(getSiteStatsImpl, ["site-stats-v3"], { revalidate: REVALIDATE_HOME_CACHE });
+const fetchSiteStats = singleFlight(unstable_cache(getSiteStatsImpl, ["site-stats-v3"], { revalidate: REVALIDATE_HOME_CACHE }));
 
 export async function getSiteStats(): Promise<SiteStats> {
   return fetchSiteStats();

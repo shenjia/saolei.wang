@@ -117,11 +117,22 @@ export function NewsCellView({ news, title, classic, rank }: { news: NewsItem; t
     };
 
     evaluate();
-    const ro = new ResizeObserver(evaluate);
+    // RO/fonts 回调 rAF 合帧（2026-12-11 性能修复）：本组件与行内 FitBadge 各挂一个
+    // RO，FitBadge toggling 改行宽会级联触发本 RO 再克隆整格重测——合帧每帧至多一次
+    let raf = 0;
+    const schedule = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        evaluate();
+      });
+    };
+    const ro = new ResizeObserver(schedule);
     ro.observe(cell);
     // 字体晚到会改变文字宽度，加载完再校一次
-    document.fonts?.ready.then(evaluate);
+    document.fonts?.ready.then(schedule);
     return () => {
+      if (raf) cancelAnimationFrame(raf);
       ro.disconnect();
       extra.style.display = "";
     };
