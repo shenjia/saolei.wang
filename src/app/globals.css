@@ -19552,10 +19552,11 @@ body.en .comp_rank_row .title em {
 .fit_badge_tight .title em {
   display: none; /* tight：军衔名整段隐藏，只留徽章（同 .vs_name_tight 口径） */
 }
-/* 恒隐藏军衔名作用域（2026-12-11 张老师定「不测量了」）：FitNamesScope 容器类——
-   录像表行（VideoRows 的 TitleBadge 不经 FitBadge）军衔名整段隐藏，只留徽章。
-   原逐行 JS 测量（cloneNode 探针 + ResizeObserver）已整体撤下，性能根因消除 */
-.fit_scope_hidden .title em {
+/* fit_scope_hidden 作用域（2026-12-11 张老师定「不测量了」→ 12-12 改口径「中文版
+   永久显示军衔名，只有英文版隐藏」）：FitNamesScope 容器类——仅英文版军衔名整段
+   隐藏只留徽章，中文版恒显示。原逐行 JS 测量（cloneNode 探针 + ResizeObserver）
+   已整体撤下，性能根因消除，零 JS 零回流 */
+body.en .fit_scope_hidden .title em {
   display: none;
 }
 .comp_rank_name:hover { color: #a6e22e; }
