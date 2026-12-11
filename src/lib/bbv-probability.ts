@@ -1,11 +1,12 @@
 // 3BV 出现概率配置（2026-11-02 张老师提供 3BV概率.xlsx，原样收录）。
 // 来源：初/中/高级标准盘 3BV 出现次数分布——每级别一份「分母（样本总盘数）+ 逐 3BV 计数」，
 // 概率 = counts[b3bv - min] / denominator（百分比再 ×100）。
-// 消费方：个人主页收集墙 hover 气泡（BbvCollection.tsx），格式化见 bbvProbabilityPercent。
+// 消费方：个人主页收集墙 hover 气泡（BbvCollection.tsx），格式化见 bbvProbabilityPercent；
+// 首页「稀有地图」板块（queries.ts getRareVideos），口径见文件尾 RARE_MAP_PROBABILITY_PCT 段。
 // ⚠️ 计数含 0 行（样本中未出现），原样保留不做清洗；初级 50/52/53 数学不可达值同为 0，
 // 收集墙本身就不渲染（UNREACHABLE_3BV），两边口径互不影响。
 
-import type { VideoLevel } from "./config";
+import { UNREACHABLE_3BV, type VideoLevel } from "./config";
 
 interface BbvProbSeries {
   /** 样本总盘数（概率分母） */
@@ -56,4 +57,56 @@ export function bbvProbabilityPercent(level: VideoLevel, b3bv: number): string |
   // < 0.005：精确到第一个非零数字（用科学计数法指数定位，避开 log10 浮点毛刺）
   const e = Number(pct.toExponential().split("e")[1]);
   return pct.toFixed(-e);
+}
+
+// ---------- 首页「稀有地图」板块口径（2026-12-11 张老师定，dev 先行） ----------
+// 消费方：queries.ts getRareVideos（候选集 + 稀有倍数）。与上面的收集墙气泡同源同表。
+
+/** 稀有地图纳入门槛：该级别 3BV 的出现概率（%）低于此值 */
+export const RARE_MAP_PROBABILITY_PCT = 0.01;
+
+/** 该 3BV 的出现概率（稀有地图板块专用格式）：默认同 BV 收集墙气泡（bbvProbabilityPercent）。
+ *  收集墙格式对 ≥0.005% 只留 2 位小数，会把 0.0052% 显示成「0.01%」，与稀有地图
+ *  「出现概率低于 0.01%」的纳入口径自相矛盾——落在 [0.005%, 0.01%) 的值多给位数（0.0052%）。
+ *  消费方：VideoRare.tsx；2026-12-12 起头条 BV 极值行 hover 气泡同用（张老师定：与稀有地图板块一致）。 */
+export function rareProbability(level: VideoLevel, b3bv: number): string | null {
+  const conf = BBV_PROBABILITY[level];
+  const count = conf?.counts[b3bv - conf.min];
+  if (count == null || count === 0) return bbvProbabilityPercent(level, b3bv);
+  const pct = (count * 100) / conf.denominator;
+  if (pct >= 0.005 && pct < RARE_MAP_PROBABILITY_PCT) return String(parseFloat(pct.toFixed(4)));
+  return bbvProbabilityPercent(level, b3bv);
+}
+
+/**
+ * 该级别全部「稀有」3BV 值（升序）：收录区间内概率 < 门槛的值，外加样本中出现 0 次的值
+ * （样本未出现，视同最稀）；源表空格（null，无数据）与数学不可达值（UNREACHABLE_3BV，
+ * 收集墙同样不渲染）不收。
+ */
+export function bbvRareValues(level: VideoLevel): number[] {
+  const conf = BBV_PROBABILITY[level];
+  const dead = new Set(UNREACHABLE_3BV[level] ?? []);
+  const out: number[] = [];
+  for (let i = 0; i < conf.counts.length; i++) {
+    const count = conf.counts[i];
+    if (count == null) continue;
+    const b3bv = conf.min + i;
+    if (dead.has(b3bv)) continue;
+    if (count === 0 || (count * 100) / conf.denominator < RARE_MAP_PROBABILITY_PCT) out.push(b3bv);
+  }
+  return out;
+}
+
+/**
+ * 稀有倍数 = 门槛 ÷ 出现概率（≥1，越大越稀有）；不稀有或无数据返回 null。
+ * 样本出现 0 次的值按「出现 1 次」计（分母是样本总盘数，概率不可能真为 0，取样本能分辨的
+ * 最小档，避免除零）。
+ */
+export function bbvRarity(level: VideoLevel, b3bv: number): number | null {
+  const conf = BBV_PROBABILITY[level];
+  const count = conf?.counts[b3bv - conf.min];
+  if (count == null) return null;
+  const pct = ((count || 1) * 100) / conf.denominator;
+  if (count !== 0 && pct >= RARE_MAP_PROBABILITY_PCT) return null;
+  return RARE_MAP_PROBABILITY_PCT / pct;
 }

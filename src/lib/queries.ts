@@ -56,6 +56,7 @@ import type { TourMetricKey } from "./tour-metric";
 import { decodeLegacyEntities, scoreTime, videoCommentNotice } from "./format";
 import { liftExpiredBans } from "./ban";
 import { AVATAR_UPLOAD_PREFIX } from "./avatar";
+import { bbvRarity, bbvRareValues } from "./bbv-probability";
 import { registerPreheat, kickPreheat } from "./preheat";
 import { dualTitles, classicTitle, getThunderKingId, getThunderKingThreshold, type TitlePair } from "./title-system";
 import { DIST_BUCKET_ALL, MIN_DIST_SIZE, gradeOf } from "./videoscore";
@@ -2254,6 +2255,65 @@ export async function getHotVideos(limit = HOME_HOT_VIDEO_NUMBER): Promise<Video
   return fetchHotVideos(limit);
 }
 registerPreheat("hot-videos", REVALIDATE_HOME_CACHE, () => getHotVideos());
+
+// ---------- 首页「稀有地图」板块（2026-12-11 张老师定，dev 先行） ----------
+//
+// 收集所在级别 3BV 出现概率 < 0.01% 的录像（概率数据同个人主页 BV 收集墙，
+// 稀有值集合与稀有倍数见 lib/bbv-probability.ts）。不限上传时间——候选全集仅数千条，
+// 全量取回内存排序；缓存 5 分钟 + 自驱预热（同热门录像）。
+// 稀有度 = 稀有倍数（0.01% ÷ 出现概率）× STNB 质量系数 ÷ (发布天数 + 1)^1.2
+// ——与热门录像同构：热门的「点击 + 评论×20」项换成稀有倍数，质量系数与时间重力衰减
+// 原样复用（越稀有、越新、成绩越好越占优）。
+// 低于级别 3BV 下限的运气盘（初 1 / 中 29 以下 / 高 99 以下）恰是最稀有的地图，照常纳入
+// ——本板块衡量地图稀有度，不涉及成绩登记。屏蔽录像不进前台。改口径必须升 rare-videos 缓存键。
+const HOME_RARE_VIDEO_NUMBER = 5;
+
+async function getRareVideosImpl(): Promise<VideoListItem[]> {
+  // 各级别「level + 稀有 3BV 值 IN 列表」条件（值来自站内常量表，非用户输入，全程参数化）
+  const condParts: Prisma.Sql[] = [];
+  for (const level of VIDEO_LEVELS) {
+    const vals = bbvRareValues(level);
+    if (vals.length) {
+      condParts.push(Prisma.sql`(v.level = ${level} AND vi.board_3bv IN (${Prisma.join(vals)}))`);
+    }
+  }
+  const nowSec = Math.floor(Date.now() / 1000);
+  const rows = await prisma.$queryRaw<
+    { id: bigint; level: string; b3bv: number | bigint; stnb: number | null; ct: number | bigint }[]
+  >`
+    SELECT v.id, v.level, vi.board_3bv AS b3bv,
+      COALESCE(NULLIF(m.stnb, 0), ${HOT_VIDEO_STNB_REF}) AS stnb,
+      v.create_time AS ct
+    FROM video v
+    JOIN video_info vi ON vi.id = v.id
+    LEFT JOIN video_metrics m ON m.id = v.id
+    WHERE v.status <> ${VIDEO_STATUS.BANNED}
+      AND (${Prisma.join(condParts, " OR ")})`;
+  const scored: { id: number; score: number }[] = [];
+  for (const r of rows) {
+    const rarity = bbvRarity(r.level as VideoLevel, N(r.b3bv));
+    if (rarity == null) continue;
+    const quality = Math.min(
+      Math.max(Math.sqrt(N(r.stnb) / HOT_VIDEO_STNB_REF), HOT_VIDEO_QUALITY_MIN),
+      HOT_VIDEO_QUALITY_MAX
+    );
+    const days = (nowSec - N(r.ct)) / 86400 + 1;
+    scored.push({ id: N(r.id), score: (rarity * quality) / Math.pow(days, HOT_VIDEO_GRAVITY) });
+  }
+  scored.sort((a, b) => b.score - a.score || b.id - a.id);
+  return getVideosByIds(scored.slice(0, HOME_RARE_VIDEO_NUMBER).map((s) => s.id));
+}
+
+// 2026-12-11 v1：首版（概率 < 0.01% 全量候选，稀有倍数×质量系数÷天数^1.2）
+const fetchRareVideos = unstable_cache(getRareVideosImpl, ["rare-videos-v1"], {
+  revalidate: REVALIDATE_HOME_CACHE,
+});
+
+/** 首页右栏「稀有地图」：席位数收敛在 getRareVideosImpl（与预热注册天然同参） */
+export async function getRareVideos(): Promise<VideoListItem[]> {
+  return fetchRareVideos();
+}
+registerPreheat("rare-videos", REVALIDATE_HOME_CACHE, () => getRareVideos());
 
 // （2026-10-20 张老师要求 /video 列表改通栏、右栏「统计」板块下线——
 //  getVideoBoxStats 与 VideoBoxStats 接口已随板块一并删除，无调用方）

@@ -5868,6 +5868,7 @@ body #page.ranking_old .ranking_box {
    2026-10-26 热门录像标题复用同款问号与规则气泡；
    2026-10-30 录像详情页「录像评级」标题复用（张老师定：问号紧贴标题文字左侧间距为 0，
    其他板块维持 6px 视觉间隙——用更窄的选择器单独覆盖） */
+#video_rare h2 .star_help,
 #daily_star h2 .star_help,
 #video_hot h2 .star_help,
 #user_view .radar.box h2 .star_help,
@@ -5885,12 +5886,14 @@ body #page.ranking_old .ranking_box {
 #video_view .radar.box h2.vr_h .star_help {
   margin-left: 2px;
 }
+#video_rare h2 .star_help:hover,
 #daily_star h2 .star_help:hover,
 #video_hot h2 .star_help:hover,
 #user_view .radar.box h2 .star_help:hover,
 #video_view .radar.box h2.vr_h .star_help:hover {
   color: #b1b1a4;
 }
+#video_rare h2 .star_help::after,
 #daily_star h2 .star_help::after,
 #video_hot h2 .star_help::after,
 #user_view .radar.box h2 .star_help::after,
@@ -5915,6 +5918,7 @@ body #page.ranking_old .ranking_box {
   transition: opacity 0.08s;
   z-index: 9999;
 }
+#video_rare h2 .star_help:hover::after,
 #daily_star h2 .star_help:hover::after,
 #video_hot h2 .star_help:hover::after,
 #user_view .radar.box h2 .star_help:hover::after,
@@ -16518,6 +16522,110 @@ a.cheat_rep_link:hover {
    级别名 14→13、军衔徽章 14→12（保持原有比例关系），NF 小标 11px 不动。 */
 #video_hot .video_hot_table td {
   font-size: 14px;
+}
+
+/* ===== 首页「稀有地图」板块（2026-12-11 张老师定，dev 先行）=====
+   右栏热门录像之下的同构板块（#video_rare，组件 VideoRare.tsx）：行样式与 #video_hot
+   完全同款——紧凑行距 4px 8px 4px 0、内容 14px、级别名 13px；第三列把时间成绩换成
+   「3BV 数 + BV」，BV 数据不是成绩：静态不按级别区分颜色，统一亮灰数字 +
+   暗灰 BV 小标后缀（2026-12-11 张老师定：统一灰色 + BV 缩字号做下标观感；
+   实现同录像区 NF 小标——只缩字号不加 vertical-align，数字与行内文字同基线对齐、
+   BV 底端不超数字底端，前留 3px 空隙）；行 hover 时数字按级别变色（同 #video_hot
+   颜色切换规则，BV 小标保持暗灰），链接即 hover 气泡宿主。
+   标题尾问号复用 .star_help 规则（上方选择器组已并进 #video_rare）。 */
+#video_rare .video_hot_table td {
+  padding: 4px 8px 4px 0;
+  white-space: nowrap;
+  font-size: 14px;
+}
+#page #video_rare td.level {
+  padding-left: 5px;
+  font-size: 13px;
+  font-weight: bold;
+  color: #999994;
+}
+#video_rare .video_hot_table td.score {
+  text-align: left;
+  font-weight: bold;
+  padding-left: 6px;
+  padding-right: 0;
+  color: #ddddcf;
+}
+#video_rare td.score .bv_unit {
+  color: #999994;
+  font-size: 11px;
+  margin-left: 3px;
+}
+#video_rare td.score a {
+  color: inherit;
+  position: relative;
+  display: inline-block;
+}
+/* 行 hover 数字按级别变色（同 #video_hot 颜色切换规则，2026-12-11 张老师定）；
+   BV 小标保持暗灰不跟随（自身 color 规则压过继承） */
+#video_rare tbody tr:hover td.score.lv_beg a {
+  color: #a6e22e;
+}
+#video_rare tbody tr:hover td.score.lv_int a {
+  color: #f79646;
+}
+#video_rare tbody tr:hover td.score.lv_exp a {
+  color: #fdc61d;
+}
+#video_rare td.user .title {
+  margin-left: 5px;
+}
+#video_rare td.user .title em {
+  font-size: 12px;
+}
+/* en 版同 #video_hot 口径：军衔只留徽章不显名、作者名缩号 14→13 */
+body.en #video_rare td.user .title em {
+  display: none;
+}
+body.en #video_rare td.user .avatar_link {
+  font-size: 13px;
+}
+/* BV 数字 hover 气泡（该 3BV 的出现概率，朝上弹出）：视觉同军衔徽章条件气泡
+   （#1e1f1c 暗底 + #656355 描边 + 下指小三角）。右对齐锚点——气泡右缘贴数字右缘、
+   向左上方弹出：数字在行尾右列，居中弹会探出板块右缘（窄视口板块是横滑容器，
+   溢出即凭空出横向滚动条）。 */
+#video_rare td.score a[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  background: #1e1f1c;
+  color: #f8f8f2;
+  border: 1px solid #656355;
+  border-radius: 3px;
+  padding: 1px 7px;
+  font-size: 12px;
+  font-weight: normal;
+  line-height: 1.6;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.08s;
+  z-index: 9999;
+}
+#video_rare td.score a[data-tip]::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border: 6px solid transparent;
+  border-bottom: 0;
+  border-top: 7px solid #1e1f1c;
+  filter: drop-shadow(1px 0 0 #656355) drop-shadow(-1px 0 0 #656355);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.08s;
+  z-index: 10000;
+}
+#video_rare td.score a[data-tip]:hover::after,
+#video_rare td.score a[data-tip]:hover::before {
+  opacity: 1;
 }
 
 /* ===== 首页更新通告浮层（2026-11-06 张老师要求）=====

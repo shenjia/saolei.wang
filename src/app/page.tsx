@@ -40,6 +40,7 @@ import {
   getHomeVideoFeedCount,
   getHomeVideoFeedPage,
   getHotVideos,
+  getRareVideos,
   getNewbies,
 } from "@/lib/queries";
 import { getPoolCounts } from "@/lib/admin/data";
@@ -60,6 +61,7 @@ import { SystemText } from "@/components/SystemText";
 import { SiteStats } from "@/components/SiteStats";
 import { FlopSprites } from "@/components/FlopSprites";
 import { VideoHot } from "@/components/VideoHot";
+import { VideoRare } from "@/components/VideoRare";
 import { PracticeToday } from "@/components/PracticeToday";
 import StaleDayGuard from "@/components/StaleDayGuard";
 import { ReviewEntry } from "@/components/ReviewEntry";
@@ -92,7 +94,7 @@ export default async function HomePage() {
   // 访客（未登录）盐为空串，键空间与预热体系完全一致，路径零变化。
   const salts = await getFeedSalts();
 
-  const [news, newbies, hot, newsTotal, videos, videoTotal, updates] = await Promise.all([
+  const [news, newbies, hot, rare, newsTotal, videos, videoTotal, updates] = await Promise.all([
     getHomeNews(salts.news),
     getNewbies(salts.news),
     // 热门录像（2026-10-20 张老师要求：替换原「排行前十」板块，数据源原 /video 右栏同款；
@@ -102,6 +104,9 @@ export default async function HomePage() {
     // 2026-10-26 更名回「热门录像」，改按近 30 天点击 + 他人有效评论排序）
     // 席位数收敛在 getHotVideos 签名默认值（config.HOME_HOT_VIDEO_NUMBER），与预热注册天然同参
     getHotVideos(),
+    // 稀有地图（2026-12-11 张老师定，dev 先行）：所在级别 3BV 出现概率 < 0.01% 的录像，最多 5 条；
+    // 口径见 queries.ts getRareVideos
+    getRareVideos(),
     // 首页新闻流总数（仅 NEWS_HOME_TYPES 口径；注册/头像/发帖/评论动态不进首页）
     getHomeNewsCount(salts.news),
     // 首页「最新录像」发现流（2026-10-23 起走去重口径：首页 feed 与 /api/video/more
@@ -314,6 +319,9 @@ export default async function HomePage() {
             原 /video 右栏同款紧凑行。原 #top 排行前十板块与 getTopUsers 查询一并撤下；
             2026-10-26 更名回「热门录像」，口径改为近 30 天点击 + 他人有效评论综合热度） */}
         <VideoHot videos={hot} />
+        {/* 稀有地图（2026-12-11 张老师定，dev 先行）：热门录像之下的同构板块，
+            第三列时间成绩换成 3BV 数（hover 出现概率气泡） */}
+        <VideoRare videos={rare} />
         <SiteStats />
       </li>
     </ul>
