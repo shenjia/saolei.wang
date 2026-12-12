@@ -72,10 +72,24 @@ async function weekUsage(keys: { id: bigint; name: string }[]): Promise<{
   };
 }
 
+/** 各 key 今日（+08:00）调用次数（2026-12-12 张老师定：列表「今日/累计调用次数」列）。
+ *  口径同 weekUsage：hour = FLOOR((t+28800)/3600)，今日首桶 = dayStart(0) 对应天序号 × 24 */
+async function todayUsage(keys: { id: bigint }[]): Promise<Map<number, number>> {
+  const todayBase = Math.floor((dayStart(0) + 28800) / 86400);
+  const rows = await prisma.$queryRaw<Array<{ k: bigint; c: bigint }>>`
+    SELECT \`key\` AS k, CAST(SUM(calls) AS SIGNED) AS c
+    FROM api_key_usage WHERE hour >= ${todayBase * 24} GROUP BY \`key\`
+  `;
+  const m = new Map<number, number>(rows.map((r) => [N(r.k), N(r.c)]));
+  for (const k of keys) if (!m.has(Number(k.id))) m.set(Number(k.id), 0);
+  return m;
+}
+
 export default async function AdminApiKeysPage() {
   await requireAdmin("administrator");
   const keys = await prisma.apiKey.findMany({ orderBy: { id: "desc" } });
   const usage = await weekUsage(keys.map((k) => ({ id: k.id, name: k.name })));
+  const today = await todayUsage(keys);
 
   return (
     <>
@@ -104,7 +118,7 @@ export default async function AdminApiKeysPage() {
                 <th>合作方</th>
                 <th>状态</th>
                 <th>限速</th>
-                <th>调用次数</th>
+                <th>今日/累计调用次数</th>
               <th>最近使用</th>
               <th>签发时间</th>
               <th>备注</th>
@@ -124,7 +138,11 @@ export default async function AdminApiKeysPage() {
                 <td className="sub" style={{ whiteSpace: "nowrap" }}>
                   {k.ratePerMin === 0 ? "不限" : `${k.ratePerMin}/分`}
                 </td>
-                <td>{Number(k.requestCount).toLocaleString("zh-CN")}</td>
+                <td style={{ whiteSpace: "nowrap" }}>
+                  <span style={{ color: "#a6e22e" }}>{today.get(Number(k.id)) ?? 0}</span>
+                  {" / "}
+                  {Number(k.requestCount).toLocaleString("zh-CN")}
+                </td>
                 <td className="sub">
                   {Number(k.lastUsedAt) > 0 ? formatDate(Number(k.lastUsedAt), "Y-m-d H:i") : "—"}
                 </td>

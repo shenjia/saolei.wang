@@ -1743,5 +1743,7 @@
   "因为检测到作弊行为，您已被列入低信任组，上传录像数量将受限制，所有录像均需人工审核。请公平游戏，远离作弊。": "Cheating was detected: you have been placed in the low-trust group, your upload quota is limited, and all uploads require manual review. Play fair and stay away from cheating.",
   "经管理员复核，您在排行模式中的作弊行为已确认成立：已转入低信任用户组（上传录像限 5 部/日，全部人工审核），排名模式禁用 7 天。请公平游戏，远离作弊。": "After admin review, the cheating in ranked mode is confirmed: you have been moved to the low-trust group (uploads limited to 5/day, all manually reviewed) and ranked mode is disabled for 7 days. Play fair and stay away from cheating.",
   "经管理员复核，之前您在排行模式中出现的疑似作弊行为属于误报，现已恢复。给您带来不便，敬请谅解。": "After admin review, the suspected cheating in ranked mode was a false positive and has been restored. We apologize for the inconvenience.",
-  "经系统检测，您在排行模式中存在作弊行为，已将您移入低信任用户组（7 天内上传录像每日限 5 部且需人工审核），排行模式禁用 7 天。如有异议请联系管理员。": "System detection found cheating in ranked mode: you have been moved to the low-trust group (uploads limited to 5/day with manual review for 7 days) and ranked mode is disabled for 7 days. Contact an admin if you wish to appeal."
+  "经系统检测，您在排行模式中存在作弊行为，已将您移入低信任用户组（7 天内上传录像每日限 5 部且需人工审核），排行模式禁用 7 天。如有异议请联系管理员。": "System detection found cheating in ranked mode: you have been moved to the low-trust group (uploads limited to 5/day with manual review for 7 days) and ranked mode is disabled for 7 days. Contact an admin if you wish to appeal.",
+  "@管理后台": "",
+  "今日/累计调用次数": "Today / Total calls"
 }
