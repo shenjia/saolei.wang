@@ -67,7 +67,7 @@ export async function HeadlinesBoard({
             <span className="hl_rank">{rank}</span>
             <AvatarCell id={row.tour.player.uid} name={row.tour.player.name} englishName={row.tour.player.englishName} sex={row.tour.player.sex} className="author" gender="small" link />
             <FitBadge title={meta.title} classic={meta.classic} link hideName={locale === "en"} />
-            {t("刷新了")}
+            {t("刷新了")}{" "}
             <Link href={link} target="_blank" prefetch={false} className="score news_article news_finish_comp" title={fullName}>
               {localizedText(locale, tour.comp.shortName, tour.comp.shortNameEn)}
             </Link>
@@ -106,7 +106,7 @@ export async function HeadlinesBoard({
           <span className="hl_rank">{rank}</span>
           <Link href={link} target="_blank" prefetch={false} className="avatar_link" title={fullName}>
             {fullName}
-          </Link>
+          </Link>{" "}
           <b className="comp_ev_official">{t("已结束！冠军：")}</b>
           <AvatarCell id={row.tour.player.uid} name={row.tour.player.name} englishName={row.tour.player.englishName} sex={row.tour.player.sex} className="author" gender="small" link />
           <FitBadge title={meta.title} classic={meta.classic} link hideName={locale === "en"} />
