@@ -484,7 +484,7 @@ export async function deleteStarSpeech(operatorId: number): Promise<void> {
  * star_vote 明细同日同人只一行（唯一键 date+user 兜底并发），事务写明细 + 计数 +1；
  * 同一事务里明细插入冲突即回滚 = 已投过（error="已投过票"）。
  * 彻底堵隐身浏览器无限刷——去重不再依赖 localStorage。
- * 2026-12-11 张老师定：无感言也可投（占位文案「该玩家还没有准备好感言」+ 赞踩照常），
+ * 2026-12-11 张老师定：无感言也可投（占位文案「该玩家没有准备感言」+ 赞踩照常），
  * 只闸「今日无 star 行」；本人当日发表感言时计数与明细已有清零重投口径（setStarSpeech）。
  */
 export async function voteStarSpeech(
