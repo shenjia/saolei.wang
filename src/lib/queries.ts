@@ -4527,8 +4527,13 @@ async function getAreaRankingImpl(order: AreaOrder = "activity"): Promise<AreaRo
     bestId: N(r.abest_id),
     bestName: r.abest_name,
     bestEnglishName: r.abest_english_name,
-    bestExpTime: r.abest_exp_time,
-    bestSumTime: r.abest_sum_time,
+    // ⚠️ abest_exp_time/abest_sum_time 是 CAST(... AS UNSIGNED)——$queryRaw 返回
+    // BigInt（类型标注 number 是假的），裸传进 unstable_cache 值会让 Next 落盘
+    // JSON.stringify 抛「Do not know how to serialize a BigInt」→ 条目永远无法
+    // 持久化 → 地区榜每次渲染都重算 4.6s 窗口聚合 + 慢性 unhandledRejection
+    // （2026-12-12 排查实证，23:1x 修复）。其余 CAST AS UNSIGNED 字段本就过 N()。
+    bestExpTime: N(r.abest_exp_time),
+    bestSumTime: N(r.abest_sum_time),
     bestSex: r.abest_sex,
     noActiveLeader: N(r.abest_id) === 0,
     powerLeadId: N(r.best_id),
