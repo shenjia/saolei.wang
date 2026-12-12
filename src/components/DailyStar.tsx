@@ -69,14 +69,16 @@ export async function DailyStar() {
   // 感言双渲染（2026-11-13 张老师定）：移动版放头像右侧排名下方（star_right 内），
   // 桌面版保持 star_body 下方通栏（九轮口径）；CSS 按 881/880 断点互斥显隐。
   // StarSpeechVote/DeleteButton 均无固定 id，双实例互不干扰（同时只有一份可见）。
-  // 无感言占位（2026-12-11 张老师定）：深灰「该玩家还没有准备好感言」，赞踩照常可投
-  // （voteStarSpeech 已放开空感言闸）；管理员「删除」仅在有感言时渲染（空态无可删）。
+  // 无感言占位（2026-12-11 张老师定；2026-12-12 文案缩短为 11 字）：深灰「该玩家没有准备感言」，
+  // 赞踩照常可投（voteStarSpeech 已放开空感言闸）；管理员「删除」仅在有感言时渲染（空态无可删）。
+  // 文案 11 字是几何需要：感言行容器 210px − 占位文案 ≈131px − 赞踩前距 8px，剩 71px，
+  // 原文案 12 字（143px）只剩 59px，赞两位数+管理员踩数（徐文森 11 赞判例）必超换行。
   const speechBlock = (
     <>
       {star.speech ? (
         <>“{star.speech}”</>
       ) : (
-        <span className="star_speech_none">{t("该玩家还没有准备好感言")}</span>
+        <span className="star_speech_none">{t("该玩家没有准备感言")}</span>
       )}
       <StarSpeechVote
         up={star.speechUp}
