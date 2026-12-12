@@ -262,12 +262,14 @@ export function RankingHead({
         </th>
         {cols.map((c) => (
           <th key={c.by}>
+            {/* prefetch={false}：同 RankingNav——预取 flight 竞态污染软导航 <title> */}
             <Link
               href={buildUrl(base, {
                 ...params,
                 by: c.by === "sum_time" ? undefined : c.by,
                 page: undefined,
               })}
+              prefetch={false}
               className={c.by === by ? `current${c.by === "act" ? " act_cur" : ""}` : ""}
               title={locale === "en" ? `Sort by ${headerLabel(c)}` : `按${levelTitle(c)}排列`}
             >

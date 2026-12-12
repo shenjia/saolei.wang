@@ -329,6 +329,7 @@ export function StnbRankingFeed({
               className="back"
               href={rankingHref(by)}
               title={t("返回 STNB 排行第一页")}
+              prefetch={false}
             >
               {t("回到榜首")}
             </Link>
@@ -361,6 +362,7 @@ export function StnbRankingFeed({
                 <th key={c}>
                   <Link
                     href={rankingHref(c)}
+                    prefetch={false}
                     className={c === by ? "current" : ""}
                     title={
                       locale === "en"

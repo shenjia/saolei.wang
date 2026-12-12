@@ -367,6 +367,7 @@ export function IoeRankingFeed({
                 <th key={c}>
                   <Link
                     href={rankingHref(c)}
+                    prefetch={false}
                     className={c === by ? "current" : ""}
                     title={
                       locale === "en"

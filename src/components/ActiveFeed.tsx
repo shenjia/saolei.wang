@@ -343,6 +343,7 @@ export function ActiveFeed({
               <th key={c.by}>
                 <Link
                   href={buildUrl("/ranking", { view: "active", by: c.by === "act" ? undefined : c.by })}
+                  prefetch={false}
                   className={c.by === by ? `current${c.by === "act" ? " act_cur" : ""}` : ""}
                   data-tip={t(c.tip)}
                 >
@@ -362,6 +363,7 @@ export function ActiveFeed({
                 {u.area ? (
                   <Link
                     href={buildUrl("/ranking", { view: "area", name: u.area })}
+                    prefetch={false}
                     title={t("查看{area}雷友排行", { area: t(areaDisplay(u.area)) })}
                   >
                     {/* 地区名过词典（2026-12-09 张老师报：英文站地区列没翻译）——

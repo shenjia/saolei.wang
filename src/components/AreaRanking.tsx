@@ -96,6 +96,7 @@ export function AreaRanking({
                     <th key={o.key}>
                       <Link
                         href={buildUrl("/ranking", { view: "area", order: o.key === "activity" ? undefined : o.key })}
+                        prefetch={false}
                         className={o.key === order ? (o.key === "activity" ? "current act_cur" : "current") : ""}
                       >
                         {o.label}
@@ -124,7 +125,7 @@ export function AreaRanking({
                       第&nbsp;<em>{i + 1}</em>&nbsp;位
                     </td>
                     <td className="name">
-                      <Link href={buildUrl("/ranking", { view: "area", name: r.area })} title={`查看${areaDisplay(r.area)}雷友排行`}>
+                      <Link href={buildUrl("/ranking", { view: "area", name: r.area })} prefetch={false} title={`查看${areaDisplay(r.area)}雷友排行`}>
                         {areaDisplay(r.area)}
                       </Link>
                     </td>

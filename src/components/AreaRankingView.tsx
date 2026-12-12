@@ -172,6 +172,7 @@ export async function AreaRankingView({
               {areaEn ? `${areaDisplay(area)} Ranking` : `${areaDisplay(area)}地区排行`}
               <Link
                 href="/ranking?view=area"
+                prefetch={false}
                 className="button small area_back_btn"
                 title={areaEn ? "Back to the region overview with map" : "回到带地图的地区排行总榜"}
               >

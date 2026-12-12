@@ -463,12 +463,17 @@ export function RankingNav({
           {/* en 隐藏「地区」tab（2026-12-09 张老师定）；雷界→CN / 进步→Rising / 活跃→Active / 世界→World */}
           {TABS.filter((tb) => !(en && tb.key === "area")).map((tb) => {
             const label = en ? TAB_LABELS_EN[tb.key] : tb.label;
+            // prefetch={false}（2026-12-12 张老师报障）：排行页带 loading.tsx，tab 预取的
+            // flight 会与真实导航竞态污染 <title>——点 3BV/s 排序标签页标题变成
+            // 别的榜名（生产实测预取 IOE payload 覆写进步导航的标题）。
+            // 关预取零体感损失：导航时 loading 骨架照常显示。所有 /ranking 同路由
+            // Link（tab/表头/翻页）都须带上，勿回退
             return tb.key === current ? (
               <span key={tb.key} className="current">
                 {label}
               </span>
             ) : (
-              <Link key={tb.key} href={tabHref(tb.key, tb.href)}>
+              <Link key={tb.key} href={tabHref(tb.key, tb.href)} prefetch={false}>
                 {label}
               </Link>
             );

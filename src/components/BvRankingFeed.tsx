@@ -299,6 +299,7 @@ export function BvRankingFeed({
               className="back"
               href={rankingHref(by)}
               title={t("返回 BV 排行第一页")}
+              prefetch={false}
             >
               {t("回到榜首")}
             </Link>
@@ -331,6 +332,7 @@ export function BvRankingFeed({
                 <th key={c}>
                   <Link
                     href={rankingHref(c)}
+                    prefetch={false}
                     className={c === by ? "current" : ""}
                     title={
                       locale === "en"
