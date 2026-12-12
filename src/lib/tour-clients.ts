@@ -30,3 +30,18 @@ export function parseTourClients(raw: unknown): TourClient[] {
   const set = new Set(arr.map((s) => s.trim()).filter(Boolean));
   return TOUR_CLIENTS.filter((c) => set.has(c));
 }
+
+/** 比赛是否接受某软件名的录像（2026-12-12 张老师需求：收比赛录像时校验客户端支持）。
+ *  口径：clients 空=未设置 → 不限制（历史比赛兼容——回填前老比赛照常收全部客户端，
+ *  前台「支持软件」行也不显示）；设置了名单则 software 必须精确在列。
+ *  software 取录像解析出的规范软件名（parsed.program，= video_info.software 列，
+ *  与注册表键同一数据契约）；缺失（null/undefined/空）在已设名单时一律不放行——
+ *  无法证明支持即视为不支持，保守口径。 */
+export function tourAcceptsSoftware(
+  clientsRaw: string,
+  software: string | null | undefined
+): boolean {
+  const allowed = parseTourClients(clientsRaw);
+  if (allowed.length === 0) return true;
+  return software != null && software !== "" && (allowed as readonly string[]).includes(software);
+}

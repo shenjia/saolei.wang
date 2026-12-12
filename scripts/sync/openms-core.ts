@@ -298,7 +298,8 @@ export async function importOne(row: Row, leiUid: number): Promise<Outcome> {
   // 失败不阻断导入；批量回填不写「更新成绩」动态，此处同为静默绑定保持一致
   let tournamentId: number | null = null;
   try {
-    tournamentId = await matchTourByRace(parsed.race, parsed.player, row.uploadSec);
+    // 第 4 参传软件名（2026-12-12 张老师需求）：比赛设了支持客户端名单时不在列不挂接
+    tournamentId = await matchTourByRace(parsed.race, parsed.player, row.uploadSec, parsed.program);
   } catch (e) {
     log(`  ! 开源站 #${row.id} 比赛匹配失败（不阻断）: ${e instanceof Error ? e.message : String(e)}`);
   }

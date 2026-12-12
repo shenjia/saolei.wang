@@ -186,7 +186,9 @@ export async function uploadVideo(
      标识字样的盘会挂错）；两路都不中 → 不挂接 */
   let compAttach: { id: bigint; code: string } | null = null;
   try {
-    const compId = await matchTourByRace(parsed.race, parsed.player, Math.floor(Date.now() / 1000));
+    // 第 4 参传录像软件名（2026-12-12 张老师需求）：比赛设了「支持客户端」名单时，
+    // 不在列的客户端即使窗内+标识匹配成功也不挂接（不计分、不吃参赛上传豁免）
+    const compId = await matchTourByRace(parsed.race, parsed.player, Math.floor(Date.now() / 1000), parsed.program);
     if (compId) {
       const a = await prisma.tournament.findUnique({
         where: { id: BigInt(compId) },
@@ -233,7 +235,8 @@ export async function uploadVideo(
      （2026-11-18 张老师定稿）。运气盘（noRecord=1，3BV 低于级别下限）不进纪录链，不豁免。
      参赛录像豁免（2026-11-22 张老师定）：比赛标识匹配且在有效期内的录像不受上传
      数量限制——上方 matchTourByRace 三路命中（race=未过期个人会话且上传时刻在
-     个人窗口内 / race=进行中比赛 code / 签名末尾=code，均自带起止有效期判定）
+     个人窗口内 / race=进行中比赛 code / 签名末尾=code，均自带起止有效期判定，
+     2026-12-12 起还须录像客户端在该比赛「支持客户端」名单内）
      即 compAttach 非空即豁免；匹配失败（null）照常吃闸，保守不放开。参赛录像
      既免拦截也不计数（countWeeklyUploads 已排除 competition_id 非空行，
      2026-11-22 与排名局同口径），竞赛期批量上传不吃正常额度。

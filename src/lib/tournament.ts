@@ -14,7 +14,7 @@ import { getVideosByIds, type VideoListItem } from "@/lib/queries";
 import { publishNews } from "@/lib/news";
 import { NEWS_TYPE } from "@/lib/config";
 import { dualTitles } from "@/lib/title-system";
-import { parseTourClients, type TourClient } from "@/lib/tour-clients";
+import { parseTourClients, tourAcceptsSoftware, type TourClient } from "@/lib/tour-clients";
 import {
   LEVELS,
   LEVEL_NAMES,
@@ -1720,18 +1720,24 @@ export async function getTourRanking(compId: number, limit: number | null = 10):
  *  无论 race 命中还是签名末尾命中，都要求上传时间落在比赛窗口内：
  *  时间过后玩家会忘了改标识，race 命中不能豁免窗口。
  *  race 精确优先，退签名末尾（全等 → 「玩家名+标识」后缀枚举，2026-11-22
- *  411431 案）；都不在窗内 → 不绑定。 */
+ *  411431 案）；都不在窗内 → 不绑定。
+ *  客户端支持闸（2026-12-12 张老师需求）：所有命中路（会话/集体赛 code）均要求
+ *  录像软件名（parsed.program，= video_info.software 规范名）在该比赛
+ *  tournament.clients 名单内——不支持客户端的盘即使窗内+标识匹配成功也不算进
+ *  比赛（不挂接、不计分、不吃参赛上传豁免）。clients 空=未设置 → 不限制
+ *  （历史比赛兼容，tourAcceptsSoftware 同口径）。 */
 export async function matchTourByRace(
   race: string | null | undefined,
   signature: string,
-  createTimeSec: number
+  createTimeSec: number,
+  software?: string | null
 ): Promise<number | null> {
   const ts = BigInt(Math.floor(createTimeSec));
   const nowB = BigInt(Math.floor(Date.now() / 1000));
   // 窗口赛个人会话判据（2026-11-19 张老师定）：race 命中一个**未过期**的个人会话
   // 且上传时刻落在该会话窗口内 → 挂接该比赛；过期会话标识失效不再录入
   if (race) {
-    const sess = await matchSession(race, ts, nowB);
+    const sess = await matchSession(race, ts, nowB, software);
     if (sess) return sess;
   }
   // 窗口条件对象（race 分支不带 code 条件，签名分支在外面拼）
@@ -1742,10 +1748,10 @@ export async function matchTourByRace(
   if (race) {
     const hit = await prisma.tournament.findFirst({
       where: { code: race, ...windowWhere },
-      select: { id: true },
+      select: { id: true, clients: true },
       orderBy: { id: "asc" },
     });
-    if (hit) return Number(hit.id);
+    if (hit && tourAcceptsSoftware(hit.clients, software)) return Number(hit.id);
   }
   const sig = signature.trim();
   if (!sig) return null;
@@ -1755,7 +1761,7 @@ export async function matchTourByRace(
   // 共享 code 匹配**之前**（个人标识全局唯一，精确度高于 code 后缀，防二者
   // 恰好同时命中时错挂集体赛）。窗口赛计分按各玩家自己的会话窗过滤
   // （computePlayerScores），冒用他人窗口标识无计分收益，防冒充面不变。
-  const sessHit = await matchSession(sig, ts, nowB);
+  const sessHit = await matchSession(sig, ts, nowB, software);
   if (sessHit) return sessHit;
   // 签名「玩家名+个人标识」形态（2026-11-22 411431 案张老师定）：元扫雷等外部
   // 软件署名末尾是「名字 空格 标识」（如 "Wang Zi Cheng Yao Y3AQWS"），上面的
@@ -1767,43 +1773,51 @@ export async function matchTourByRace(
     const races = await prisma.tournamentWindowSession.findMany({ select: { race: true } });
     for (const r of races) {
       if (!sig.endsWith(r.race)) continue;
-      const hit = await matchSession(r.race, ts, nowB);
+      const hit = await matchSession(r.race, ts, nowB, software);
       if (hit) return hit;
     }
   } catch { /* 后缀匹配失败不阻断，继续集体赛 code 匹配 */ }
   const candidates = await prisma.tournament.findMany({
     where: { ...windowWhere, code: { not: null } },
-    select: { id: true, code: true },
+    select: { id: true, code: true, clients: true },
     orderBy: { id: "asc" },
   });
   for (const c of candidates) {
-    if (c.code && sig.endsWith(c.code)) return Number(c.id);
+    if (c.code && sig.endsWith(c.code) && tourAcceptsSoftware(c.clients, software)) return Number(c.id);
   }
   return null;
 }
 
 /** 比赛标识反查（**展示兜底专用**，2026-11-26 张老师定）：录像上传时刻必须落在
  *  比赛窗口内才认比赛——赛后玩家常忘改标识，窗外只显示原始标识文本，不识别成比赛录像。
- *  权威挂接关系（video.tournament_id）不走此兜底，后台手动挂接的窗外历史盘照常展示。 */
+ *  权威挂接关系（video.tournament_id）不走此兜底，后台手动挂接的窗外历史盘照常展示。
+ *  客户端支持闸（2026-12-12 张老师需求）：与挂接判据同口径——比赛设了 clients 名单
+ *  而录像软件名不在列时反查不命中（否则不挂接的盘详情页却显示比赛行，口径打架）。
+ *  software 传入 video.software（= video_info.software 列）。 */
 export async function findTourByCodeInWindow(
   code: string,
-  createTimeSec: number
+  createTimeSec: number,
+  software?: string | null
 ): Promise<{ id: bigint; shortName: string; shortNameEn: string } | null> {
   const ts = BigInt(Math.floor(createTimeSec));
   const hit = await prisma.tournament.findFirst({
     where: { code, startTime: { lte: ts }, endTime: { gte: ts } },
-    select: { id: true, shortName: true, shortNameEn: true },
+    select: { id: true, shortName: true, shortNameEn: true, clients: true },
   });
-  return hit ? { ...hit, shortNameEn: hit.shortNameEn ?? "" } : null;
+  if (!hit || !tourAcceptsSoftware(hit.clients, software)) return null;
+  return { id: hit.id, shortName: hit.shortName, shortNameEn: hit.shortNameEn ?? "" };
 }
 
 /** 个人会话标识判据（共用）：race 命中**未过期**会话且上传时刻在会话窗内 → 返回比赛 id。
  *  抽出复用于两个入口（2026-11-22 408465 案张老师定）：race 字段（EVF 内嵌）+
- *  签名末尾（Arbiter AVF 无 race 字段，窗口赛玩家只能把个人标识写进署名末尾）。 */
+ *  签名末尾（Arbiter AVF 无 race 字段，窗口赛玩家只能把个人标识写进署名末尾）。
+ *  客户端支持闸（2026-12-12 张老师需求）：会话所属比赛设了 clients 名单时，
+ *  录像软件名不在列 → 该会话不命中（软件缺失同拦，保守口径）。 */
 async function matchSession(
   race: string,
   ts: bigint,
-  nowB: bigint
+  nowB: bigint,
+  software?: string | null
 ): Promise<number | null> {
   const sess = await prisma.tournamentWindowSession.findUnique({
     where: { race },
@@ -1815,6 +1829,11 @@ async function matchSession(
     sess.startTime <= ts &&
     ts <= sess.endTime // 上传时刻在个人窗口内
   ) {
+    const tour = await prisma.tournament.findUnique({
+      where: { id: sess.tournamentId },
+      select: { clients: true },
+    });
+    if (tour && !tourAcceptsSoftware(tour.clients, software)) return null;
     return Number(sess.tournamentId);
   }
   return null;

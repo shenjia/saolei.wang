@@ -135,7 +135,7 @@ export default async function VideoViewPage({
     : null;
   const raceComp =
     !linkedComp && video.race
-      ? await findTourByCodeInWindow(video.race, Number(video.createTime))
+      ? await findTourByCodeInWindow(video.race, Number(video.createTime), video.software)
       : null;
   const raceCompShown = linkedComp ?? raceComp;
 

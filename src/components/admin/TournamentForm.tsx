@@ -534,19 +534,36 @@ export function TournamentForm() {
       </div>
 
       {/* 支持客户端（2026-12-11 张老师需求）：本比赛接受哪些客户端打的录像——
-          前台详情页/列表页「比赛规则」下「支持软件」行展示图标；全不勾=前台不显示该行 */}
+          前台详情页/列表页「比赛规则」下「支持软件」行展示图标；全不勾=前台不显示该行。
+          选项前图标（2026-12-12 张老师需求）：口径同前台 TourBlock「支持软件」行——
+          16px 灰度，Vienna 像素风保硬边（image-rendering: pixelated）、Arbiter 压暗
+          （brightness 0.72），与前台展示同一视觉语言 */}
       <div style={labelStyle}>
         支持客户端（可多选，前台展示为「支持软件」行；全不勾则前台不显示该行）
-        <div style={{ display: "flex", gap: 16 }}>
-          {TOUR_CLIENTS.map((k) => (
-            <label
-              key={k}
-              style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "#f8f8f2", cursor: "pointer" }}
-            >
-              <input type="checkbox" checked={clients.includes(k)} onChange={() => toggleClient(k)} />
-              {TOUR_CLIENT_META[k].nameZh}
-            </label>
-          ))}
+        <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
+          {TOUR_CLIENTS.map((k) => {
+            const m = TOUR_CLIENT_META[k];
+            return (
+              <label
+                key={k}
+                style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "#f8f8f2", cursor: "pointer" }}
+              >
+                <input type="checkbox" checked={clients.includes(k)} onChange={() => toggleClient(k)} />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={m.icon}
+                  alt=""
+                  width={16}
+                  height={16}
+                  style={{
+                    filter: m.dim ? "grayscale(1) brightness(0.72)" : "grayscale(1)",
+                    imageRendering: m.pixel ? "pixelated" : "auto",
+                  }}
+                />
+                {m.nameZh}
+              </label>
+            );
+          })}
         </div>
       </div>
 
