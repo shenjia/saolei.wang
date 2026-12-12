@@ -110,7 +110,7 @@ function tourStatus(start: number, end: number): string {
   return "已结束（全局搜索比赛状态）";
 }
 
-/** 性别标记（2026-12-12 起走 GenderMark 统一出口：偏好关闭者显示金色 GG / 粉色 MM） */
+/** 性别标记（2026-12-12 起走 GenderMark 统一出口：偏好关闭者显示 GG / MM（sprite 原色 蓝/红）） */
 function Gender({ sex }: { sex: number }) {
   return <GenderMark sex={sex} />;
 }

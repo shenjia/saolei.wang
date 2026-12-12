@@ -1,6 +1,6 @@
 // 性别显示偏好写入（2026-12-12 张老师需求，观看者维度——军衔/称号体系同机制）：
 // POST { icon: boolean } —— 写观看者自己的 user.gender_icon（默认 true=全站性别用
-// ♂/♀ 图标；false=全站性别换金色 GG / 粉色 MM 文字下标，语言同录像 NF 小标）
+// ♂/♀ 图标；false=全站性别换 GG / MM 文字下标（sprite 原色 蓝/红），语言同录像 NF 小标）
 // 响应 { ok: true, icon }；未登录 401
 
 import { NextResponse } from "next/server";

@@ -4,7 +4,7 @@
 // · 观看者偏好「使用图标」（默认）→ legacy .gender ♂/♀ 雪碧图（size："" 14px /
 //   "small" 8px / "big" 20px，与旧标记逐字节一致）
 // · 观看者在 /account 关闭「使用图标」→ 全站所有玩家的性别标记换
-//   金色 GG / 粉色 MM 文字下标（.gender_txt，语言同录像成绩 NF 小标：小号、金色口径）
+//   GG / MM 文字下标（.gender_txt，语言同录像成绩 NF 小标：小号；配色=性别 sprite 原色 蓝 #61c3d8 / 红 #f92672）
 // 偏好走 GenderPrefProvider 上下文（layout 服务端按登录用户 user.gender_icon 注入 +
 // localStorage 覆盖广播），SSR 首屏即正确形态、切换即时全站生效。
 // titles 页的「（GG）」条件图标是称号条件文案，非性别标记，不走本组件。

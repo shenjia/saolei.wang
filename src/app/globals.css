@@ -22993,10 +22993,11 @@ body.en .user_card .ucd_badge_row .ucd_msg_name {
 }
 
 /* ---- 性别文字标记 .gender_txt（2026-12-12 张老师需求）----
-   /account「性别」行的「使用图标」开关关闭后，全站该用户的性别标记换
-   金色 GG / 粉色 MM 下标（GenderMark 统一出口）。语言同录像成绩 NF 小标：
-   11px 小字、基线下沉、左距 1px；金=NF/赞助金额同口径金 #fdc61d；
-   粉=女性侧亮粉（暗底明底都可读）。big 档（个人主页 /account 大标记）13px 一档 */
+   /account「性别」行的「使用图标」开关关闭后，全站性别标记换
+   GG / MM 下标（GenderMark 统一出口）。语言同录像成绩 NF 小标：
+   11px 小字、基线下沉、左距 1px。配色=性别图标 sprite 原色
+   （gender14x14.png 实测：男 #61c3d8 蓝 / 女 #f92672 红）。
+   big 档（个人主页 /account 大标记）13px 一档 */
 .gender_txt {
   display: inline-block;
   margin: 0 0 0 1px;
@@ -23006,10 +23007,10 @@ body.en .user_card .ucd_badge_row .ucd_msg_name {
   vertical-align: -2px;
 }
 .gender_txt.gg {
-  color: #fdc61d;
+  color: #61c3d8;
 }
 .gender_txt.mm {
-  color: #ff7ab2;
+  color: #f92672;
 }
 .gender_txt.big {
   font-size: 13px;

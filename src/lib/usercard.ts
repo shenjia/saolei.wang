@@ -129,7 +129,7 @@ export async function getHeaderUser(
   avatarOrigUrl: string;
   sex: number;
   avatarIsDefault: boolean;
-  /** 性别显示偏好（2026-12-12 观看者维度）：true=全站性别用图标（默认）；false=金色 GG / 粉色 MM 下标 */
+  /** 性别显示偏好（2026-12-12 观看者维度）：true=全站性别用图标（默认）；false=GG / MM 文字下标（sprite 原色 蓝/红） */
   genderIcon: boolean;
 } | null> {
   const u = await prisma.user.findUnique({

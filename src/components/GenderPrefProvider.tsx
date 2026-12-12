@@ -5,7 +5,7 @@
 // - 服务端：layout 按登录用户 user.gender_icon 解析注入（默认 true=图标）
 // - 客户端：localStorage("gender_icon") 覆盖——切换时登录用户双写（库 + localStorage，
 //   其他设备按库、本设备即时生效）；未登录改本地（/account 开关需登录，机制上兼容）
-// - GenderMark 按最终偏好渲染：true=legacy ♂/♀ 雪碧图；false=金色 GG / 粉色 MM 文字下标
+// - GenderMark 按最终偏好渲染：true=legacy ♂/♀ 雪碧图；false=GG / MM 文字下标（sprite 原色 蓝/红）
 //
 // localStorage 读取走 useSyncExternalStore：SSR/首次 hydration 用服务端值
 // （无闪烁不一致警告），此后按本地存储值重渲染；setLocalGenderIcon 切换后
@@ -53,7 +53,7 @@ export function GenderPrefProvider({
   return <Ctx.Provider value={icon}>{children}</Ctx.Provider>;
 }
 
-/** 当前观看者的性别显示偏好（true=图标；false=金色 GG / 粉色 MM 文字下标） */
+/** 当前观看者的性别显示偏好（true=图标；false=GG / MM 文字下标（sprite 原色 蓝/红）） */
 export function useGenderPref(): boolean {
   return useContext(Ctx);
 }

@@ -168,7 +168,7 @@ export default async function AccountManagePage({
                   </tr>
                   {/* 性别（2026-12-12 张老师需求）：年龄行上方一行——当前性别标记 +
                       行尾「使用图标」开关（默认开）。偏好是观看者维度（军衔体系同机制）：
-                      关=全站所有玩家性别标记换金色 GG / 粉色 MM 文字下标（同录像 NF
+                      关=全站所有玩家性别标记换 GG / MM 文字下标（sprite 原色 蓝/红）（同录像 NF
                       小标语言）。偏好存 user.gender_icon */}
                   <tr>
                     <th>{t("性别")}</th>

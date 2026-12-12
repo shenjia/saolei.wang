@@ -54,7 +54,7 @@ model User {
 
   // 性别显示偏好（2026-12-12 张老师需求，观看者维度——军衔/称号体系同机制）：
   // true=全站所有玩家的性别标记显示 legacy ♂/♀ 雪碧图图标（默认）；
-  // false=金色 GG / 粉色 MM 文字下标（语言同录像成绩 NF 小标）。
+  // false=GG / MM 文字下标（语言同录像成绩 NF 小标；配色=性别 sprite 原色 蓝 #61c3d8 / 红 #f92672）。
   // /account 年龄行上方「性别」行内开关；layout 注入 GenderPrefProvider +
   // 客户端 localStorage 覆盖广播（GenderMark 统一出口）
   genderIcon Boolean @default(true) @map("gender_icon")

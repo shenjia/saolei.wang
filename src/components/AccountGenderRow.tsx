@@ -4,7 +4,7 @@
 // （样式复用行内开关 acct_gsw 同款）。偏好是观看者维度——军衔/称号体系同机制：
 // 切换先 setLocalGenderIcon 广播（本页全站所有性别标记即时换形态），登录用户再
 // POST /api/account/gender-icon 写库（user.gender_icon，其他设备随库生效），失败回弹。
-// 关=全站性别标记换金色 GG / 粉色 MM 文字下标（.gender_txt，同录像 NF 小标语言）。
+// 关=全站性别标记换 GG / MM 文字下标（sprite 原色 蓝/红）（.gender_txt，同录像 NF 小标语言）。
 
 import { useState } from "react";
 import { toast } from "./Toast";
