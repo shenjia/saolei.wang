@@ -228,6 +228,7 @@ export default async function HomePage() {
     return { title: r.tour.player.title, classic: r.tour.player.classic };
   };
   const headlineMeta = headlineData.rows.map(headlineMetaOf);
+  const headlineSubMeta = headlineData.subRows.map(headlineMetaOf);
   const headlineCompMeta = headlineData.compRows.map(headlineMetaOf);
 
   // 待审录像分池计数（2026-10-22 张老师要求：仅管理员登录态查一次；
@@ -292,7 +293,7 @@ export default async function HomePage() {
         {isMgr && <ReviewEntry mobile exempt={poolCounts.exempt} need={poolCounts.need} />}
         {/* 头条板块（2026-12-12 dev 先行）：新闻之上固定 9 席精选，不翻页；
             标题尾问号 = 热门录像同款规则气泡 */}
-        <HeadlinesBoard items={headlineData.rows} metas={headlineMeta} compItems={headlineData.compRows} compMetas={headlineCompMeta} />
+        <HeadlinesBoard items={headlineData.rows} metas={headlineMeta} subItems={headlineData.subRows} subMetas={headlineSubMeta} compItems={headlineData.compRows} compMetas={headlineCompMeta} />
         <div id="news" className="box">
           {/* 2026-12-12 张老师定：新闻标题改亮灰次级样式（同「录像」h1.gray），
               金色 26px 大标题让位给上方头条板块 */}

@@ -1033,9 +1033,13 @@ async function getHeadlineCompRows(
 }
 
 /** 两路候选 → 统一 TOP 质量系数打分 → 同人同级别去重（③行无级别按同人去重）→ 综合分序前 9。
- *  另产出比赛档独立列表 compRows（2026-12-12 张老师二轮定）：③⑤⑥行按动态时刻倒序取前 9，
- *  不与新闻路抢席位——共享池实测比赛行按衰减必然掉出前 9，比赛档恒空（12-11 张老师指正） */
-async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; compRows: HeadlineRow[] }> {
+ *  另产出两份独立档列表（2026-12-12 张老师定）：
+ *  compRows=比赛档：③⑤⑥行按动态时刻倒序取前 9，不与新闻路抢席位——共享池实测比赛行
+ *  按衰减必然掉出前 9，比赛档恒空（12-11 张老师指正）；
+ *  subRows=晋升档（12-12 五轮定「晋升档重新拉取 9 条、同一算法排序」）：带 SUB 大关标签的
+ *  news 候选独立成池（同人同级别同规则去重），按同一综合分降序取前 9、独立编号——
+ *  不是全部档 9 席的子集过滤（SUB 行综合分低于全档第 9 时也能进晋升档） */
+async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: HeadlineRow[]; compRows: HeadlineRow[] }> {
   const [gate500, gate] = await Promise.all([getHomeBvsGate(), fetchHeadlineGate()]);
   const base = newsFeedSqlParts({ home: true }, gate500);
   const hc = headlineCondSql(gate);
@@ -1063,12 +1067,17 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; compRows: 
   const { tour: tourRows, start: startRows, end: endRows } = await getHeadlineCompRows(now);
 
   // 统一打分 + 去重池：key=uid:level（③行 level 缺失→uid:tour，同人多比赛留综合分最高一条）
-  const pool = new Map<string, { score: number; row: HeadlineRow }>();
-  const push = (key: string, rank: number, ct: number, row: HeadlineRow) => {
+  type PoolEntry = { score: number; row: HeadlineRow };
+  const pool = new Map<string, PoolEntry>();
+  // 晋升档独立候选池（12-12 五轮张老师定）：仅收带 SUB 大关标签的 news 行，同人同级别
+  // 同规则去重（key 与全部档一致），按同一综合分竞争——晋升档=本池综合分降序前 9
+  const subPool = new Map<string, PoolEntry>();
+  const pushTo = (map: Map<string, PoolEntry>, key: string, rank: number, ct: number, row: HeadlineRow) => {
     const score = headlineScore(rank, ct, now);
-    const prev = pool.get(key);
-    if (!prev || score > prev.score) pool.set(key, { score, row });
+    const prev = map.get(key);
+    if (!prev || score > prev.score) map.set(key, { score, row });
   };
+  const push = (key: string, rank: number, ct: number, row: HeadlineRow) => pushTo(pool, key, rank, ct, row);
 
   for (const r of newsRows) {
     const lvKey = (r.lv ?? null) as HeadlineLvKey | null;
@@ -1090,11 +1099,21 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; compRows: 
     const subG = subMilestone(odV, r.lv ?? undefined, orvV, crV);
     if (subG) rank = Math.min(rank, subG); // ④SUB 档秒值当排名（张老师定）
     if (!Number.isFinite(rank)) continue;
-    push(`${N(r.uid)}:${validLv ?? "none"}`, rank, N(r.ct), {
+    const key = `${N(r.uid)}:${validLv ?? "none"}`;
+    push(key, rank, N(r.ct), {
       kind: "news",
       score: 0,
       news: { id: N(r.id) } as unknown as NewsItem, // 占位，getNews 后回填
     });
+    // ④SUB 档行同步进晋升档独立池（12-12 五轮张老师定：晋升档从候选池重排 9 条，
+    // 非全部档 9 席的子集过滤——SUB 行综合分低于全档第 9 时也能进晋升档）
+    if (subG) {
+      pushTo(subPool, key, rank, N(r.ct), {
+        kind: "news",
+        score: 0,
+        news: { id: N(r.id) } as unknown as NewsItem,
+      });
+    }
   }
   // ③ 同人多比赛留综合分最高一条（行主体=玩家）；⑤⑥ 每赛一条（行主体=比赛，key=赛 id）
   for (const t of tourRows) {
@@ -1112,14 +1131,18 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; compRows: 
   const sorted = [...pool.values()].sort(
     (a, b) => b.score - a.score || (a.row.kind === "tourEnd" ? -1 : 0) - (b.row.kind === "tourEnd" ? -1 : 0)
   ).slice(0, HOME_HEADLINE_NUMBER);
+  // 晋升档独立列表（12-12 五轮张老师定）：SUB 候选按同一综合分降序独立取前 9、独立编号；
+  // 仅 news 行，无 ⑥ 行 tie-break 诉求，纯分数降序即可
+  const subSorted = [...subPool.values()].sort((a, b) => b.score - a.score).slice(0, HOME_HEADLINE_NUMBER);
   // news 行回填完整 NewsItem（作者/详情/称号），BV 极值行打标（渲染层换形态「刷新了 最大高级BV纪录 275」）
-  const newsIds = sorted
+  // 全部档与晋升档共用一次 getNews（两档 news 行可能重叠，同一 id 只查一次）
+  const newsIds = [...sorted, ...subSorted]
     .filter((s) => s.row.kind === "news")
     .map((s) => BigInt((s.row as { news: { id: number } }).news.id));
   if (newsIds.length) {
     const items = await getNews({ limit: newsIds.length, ids: newsIds });
     const byId = new Map(items.map((it) => [N(it.id), it]));
-    for (const s of sorted) {
+    for (const s of [...sorted, ...subSorted]) {
       if (s.row.kind !== "news") continue;
       const nid = s.row.news.id;
       const it = byId.get(nid);
@@ -1147,6 +1170,13 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; compRows: 
       s.row.score = s.score;
       return s.row;
     });
+  // 晋升档行集（12-12 五轮张老师定）：同防御规则（subPool 仅 news 行，author 缺失同样丢弃）
+  const subRows = subSorted
+    .filter((s) => !!(s.row as { news: NewsItem }).news.author)
+    .map((s) => {
+      s.row.score = s.score;
+      return s.row;
+    });
   // 比赛档独立列表（张老师 2026-12-12 二轮定）：三类行按动态时刻倒序取前 9，
   // 同一比赛三类行并存（报名/结束/刷新是不同事件，内容互不重复）
   const compCands: { ct: number; row: HeadlineRow }[] = [];
@@ -1157,7 +1187,7 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; compRows: 
     (a, b) => b.ct - a.ct || (a.row.kind === "tourEnd" ? -1 : 0) - (b.row.kind === "tourEnd" ? -1 : 0)
   );
   const compRows = compCands.slice(0, HOME_HEADLINE_NUMBER).map((x) => x.row);
-  return { rows, compRows };
+  return { rows, subRows, compRows };
 }
 
 /** 头条缓存：盐进键（同 getHomeNews 模式，参数即键成分），tag "home-news" 随审核收口一并失效
@@ -1176,18 +1206,21 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; compRows: 
  *        （钳 ≤ endTime）、比赛候选去 90 天窗口、⑥行带完赛人数、同刻⑥压③ tie-break，
  *        行集/结构变必须升键；
  *    v13：2026-12-12 张老师四轮——③行改每赛最近三条（type4 按玩家去重）、⑥行去完赛人数
- *        （文案「已结束！冠军：」），行集/结构变必须升键 */
+ *        （文案「已结束！冠军：」），行集/结构变必须升键；
+ *    v16：2026-12-12 张老师五轮——晋升档改查询层独立 subRows（SUB 候选同算法重排前 9，
+ *        非全部档子集过滤），返回结构变必须升键 */
 // singleFlight：头条多类查询（多路聚合，miss 窗内单条 2~4s）并发挤兑防护
 const fetchHomeHeadlines = singleFlight(
-  unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v15"], {
+  unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v16"], {
     revalidate: REVALIDATE_HOME_CACHE,
     tags: ["home-news"],
   })
 );
 
 /** 首页头条板块（2026-12-12 四类口径）：rows=全部档统一动态排序前 9；
+ *  subRows=晋升档独立列表（SUB 候选同算法重排前 9，12-12 五轮定）；
  *  compRows=比赛档独立列表（③⑤⑥按动态时刻倒序前 9，不与新闻抢席位） */
-export async function getHomeHeadlines(salt = ""): Promise<{ rows: HeadlineRow[]; compRows: HeadlineRow[] }> {
+export async function getHomeHeadlines(salt = ""): Promise<{ rows: HeadlineRow[]; subRows: HeadlineRow[]; compRows: HeadlineRow[] }> {
   return fetchHomeHeadlines(salt);
 }
 registerPreheat("home-headlines", REVALIDATE_HOME_CACHE, () => getHomeHeadlines());
