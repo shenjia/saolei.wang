@@ -907,10 +907,11 @@ function headlineScore(rank: number, createTimeSec: number, now: number): number
 }
 
 /** ③⑤⑥ 路候选（张老师 2026-12-12 头条比赛分类口径）：
- *  ③各比赛的最佳比赛记录刷新（12-12 五轮定：每赛最近三条 = 第一名成绩被刷新的
- *    最近三次（getTourBestRefreshes 全局最优演进，末条必为冠军的最终总分），
+ *  ③各比赛的最佳比赛记录刷新（12-12 六轮定：每赛最近三条 = 第一名成绩被刷新的
+ *    最近三段「在位期」（getTourBestRefreshes 全局最优演进后，同一人连刷合并为
+ *    一条取段末，除非中间被别人刷新过第一名），末条必为冠军的最终总分，
  *    不是「最后提交成绩的三个玩家」——后者实测出「最后完赛的三个人，根本不是
- *    前三名」；成绩=刷新时刻的第一名总分，行时刻=刷新所用录像的上传时刻）
+ *    前三名」；成绩=段末刷新时刻的第一名总分，行时刻=段末刷新所用录像的上传时刻）
  *  ⑤比赛启动报名（未结束比赛：报名中/进行中，行时刻取对应赛事动态）
  *  ⑥比赛结束（已结束比赛 + 冠军是谁；12-12 四轮定完赛人数不上头条）。
  *  候选不设时间窗口（张老师 12-12 三轮定「有 20 场比赛比赛档就该有 9 条」——
@@ -971,10 +972,22 @@ async function getHeadlineCompRows(
           const conf = parseScoreConfig(c.scoreMode, c.scoreConfig);
           const metric = conf?.metric ?? "time";
           const byUid = new Map(ranking.map((r) => [r.uid, r]));
-          // ③ 记录刷新行（张老师 12-12 五轮定）：每赛最近三条「第一名成绩被刷新」
-          // （全局最优演进，末条=冠军的最终总分）；刷新玩家理论上必在排名里
-          // （有有效盘才有刷新），快照里查不到的极端态丢弃
-          const updates = (await getTourBestRefreshes(cid)).slice(-3).reverse();
+          // ③ 记录刷新行（张老师 12-12 六轮定）：同一人连刷合并成一条（中间没有被
+          // 别人刷新过第一名就视为一段连刷），取该段最后一次（最终总分+时刻）；
+          // 合并后再取最近三条。刷新玩家理论上必在排名里（有有效盘才有刷新），
+          // 快照里查不到的极端态丢弃
+          const raw = await getTourBestRefreshes(cid);
+          const reigns: { uid: number; score: number; t: number }[] = [];
+          for (const rf of raw) {
+            const last = reigns[reigns.length - 1];
+            if (last && last.uid === rf.uid) {
+              last.score = rf.score;
+              last.t = rf.t;
+            } else {
+              reigns.push({ ...rf });
+            }
+          }
+          const updates = reigns.slice(-3).reverse();
           for (const rf of updates) {
             const rr = byUid.get(rf.uid);
             if (!rr) continue;
@@ -1166,7 +1179,7 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; compRows: 
  *        （文案「已结束！冠军：」），行集/结构变必须升键 */
 // singleFlight：头条多类查询（多路聚合，miss 窗内单条 2~4s）并发挤兑防护
 const fetchHomeHeadlines = singleFlight(
-  unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v14"], {
+  unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v15"], {
     revalidate: REVALIDATE_HOME_CACHE,
     tags: ["home-news"],
   })
