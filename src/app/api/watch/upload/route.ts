@@ -1,4 +1,6 @@
-// 客户端练习录像上传 API「live」（2026-12-12 张老师需求）：
+// 客户端练习录像上传 API「watch/upload」（2026-12-12 张老师需求建；
+// 2026-12-13 由 /api/upload/live 改名归入 /api/watch/* 家族，与 feed/viewers
+// 等旁观族接口同命名空间）：
 // 桌面客户端每打完一局（含踩雷败局）POST 一份完整 EVF，服务端**暂存不入库**
 // ——灌进 live-rep 既有存储（data/live-rep/<uid>/，24h 轮转 / 每人 ≤20 条），
 // 在线练习列表 / 旁观 feed / 正在练习通知全部复用既有机制，零额外改动：
@@ -11,7 +13,7 @@
 //   · 5 分钟没收到新录像即从在线练习列表移除（LIVE_API_STALE_MS，
 //     state.src="api" 判停窗口，不进 60s 网页宽限，到点准时退场）。
 //
-// 协议：POST /api/upload/live?gameId=<id>，body＝EVF 原始字节
+// 协议：POST /api/watch/upload?gameId=<id>，body＝EVF 原始字节
 //（Content-Type: application/octet-stream）。
 // 鉴权（2026-12-13 扩展）：桌面客户端（元扫雷插件）走
 // Authorization: Bearer <90 天用户 token>（/connect 授权页签发，见

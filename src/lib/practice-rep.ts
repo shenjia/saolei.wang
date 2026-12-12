@@ -85,7 +85,7 @@ export { PRACTICE_REP_SOFTWARE };
  * 与上传校验同一套站内解析/判定代码，不另造轮子。
  * 校验项（任一不符记 issue）：
  *   ① 事件数 >0（空流＝incomplete）
- *   ② 客户端声明 won 与重放终局一致（declaredWon 缺省＝不比对——/api/upload/live
+ *   ② 客户端声明 won 与重放终局一致（declaredWon 缺省＝不比对——/api/watch/upload
  *      客户端上传不声明胜负，重放判定即权威结果，2026-12-12）
  *   ③ 用时：EVF 头 rtime 与事件流末端差 ≤50ms（flop 显示口径）
  *   ④ 胜局时重放已完成 3BV = 全盘 3BV（全盘 3BV 本身是客户端写的，重放无法独立验证）

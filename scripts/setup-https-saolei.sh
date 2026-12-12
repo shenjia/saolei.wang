@@ -348,6 +348,33 @@ server {
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
     }
 
+    # 旧路径兼容（2026-12-13）：客户端上传/旁观名单 API 改名——/api/upload/live →
+    # /api/watch/upload、/api/watchers → /api/watch/list（归入 /api/watch/* 家族）。
+    # 已发出去的桌面插件旧版本仍打旧路径，内部重写到新路径（客户端无感知、
+    # 不重定向、带查询串）；桌面插件全量更新到新路径后可移除。
+    # ⚠️ 判例：改 API 路径必须同批配这条（见上方 /api/live/ 2026-11-28 事故）。
+    location = /api/upload/live {
+        limit_req zone=saolei_general burst=20 nodelay;
+        rewrite ^ /api/watch/upload break;
+        proxy_pass http://saolei_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
+    location = /api/watchers {
+        limit_req zone=saolei_general burst=20 nodelay;
+        rewrite ^ /api/watch/list break;
+        proxy_pass http://saolei_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    }
+
     location = /api/ping {
         access_log off;
         return 204;

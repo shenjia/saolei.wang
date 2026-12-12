@@ -1,5 +1,8 @@
-// 正在旁观自己（2026-12-12 张老师需求，客户端 API「watchers」）：
-// 返回当前正在旁观自己的用户数量与名单，名单行格式「中文名(军衔)」。
+// 正在旁观自己（2026-12-12 张老师需求，客户端 API「watch/list」；
+// 2026-12-13 由 /api/watchers 改名归入 /api/watch/* 家族）：
+// 返回当前正在旁观自己的用户数量与名单，名单行格式「中文名(军衔)」，
+// 平行数组 minutes（已旁观分钟数）与 colors（军衔标准色 #rrggbb，
+// 2026-12-13 增，供桌面插件浮层按站内口径渲染军衔彩字）。
 // 数据源与心跳响应 viewerList 完全同源（lib/live-rep activeViewersWithNames：
 // 观众 15s 内拉过旁观 feed 判活 + 姓名军衔 5min 缓存），不另造口径。
 // 只读自己的旁观者：无需粉丝闸（看别人观众名单才走 /api/watch/viewers 的闸）。
@@ -12,6 +15,7 @@ import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { requireUserToken } from "@/lib/usertoken";
 import { activeViewersWithNames } from "@/lib/live-rep";
+import { TITLE_COLORS } from "@/lib/config";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -32,5 +36,10 @@ export async function GET(req: Request) {
   // 与行序严格对齐；张老师 12-12 定）。军衔括号为半角，如需全角改此一行。
   const watchers = kept.map((r) => `${r.name}(${r.title})`);
   const minutes = kept.map((r) => r.min);
-  return NextResponse.json({ ok: true, count: watchers.length, watchers, minutes });
+  // 军衔标准色（2026-12-13 张老师需求「军衔按网站标准颜色渲染」，桌面插件
+  // 浮层气泡用）：与 /api/watch/viewers 的 titleColor 同源同公式——
+  // TITLE_COLORS[军衔] ?? 士兵灰。平行数组与行序严格对齐；未知军衔/预备役
+  // 回落口径同 watch/viewers（#939387），旧客户端忽略该字段不受影响。
+  const colors = kept.map((r) => TITLE_COLORS[r.title] ?? "#939387");
+  return NextResponse.json({ ok: true, count: watchers.length, watchers, minutes, colors });
 }

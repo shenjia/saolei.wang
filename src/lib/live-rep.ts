@@ -45,7 +45,7 @@ const KEEP_MS = 24 * 60 * 60 * 1000;
 /** state 超过此时时长未心跳＝玩家已断线，观众轮询时触发封口（3s 心跳 × 4 倍余量） */
 export const LIVE_STALE_MS = 12_000;
 
-/** 客户端上传来源（/api/upload/live，2026-12-12 张老师需求）判停窗口：客户端按
+/** 客户端上传来源（/api/watch/upload，2026-12-12 张老师需求）判停窗口：客户端按
  *  完整局粒度上传（无 3s 心跳），一局高级远超 12s——「5 分钟没收到新录像即从
  *  在线练习列表移除」单独定窗 */
 export const LIVE_API_STALE_MS = 5 * 60_000;
@@ -294,7 +294,7 @@ export interface LiveRepState {
    *  0/缺省＝本局尚未拉过快照（下一心跳立即拉） */
   snapAt?: number;
   /** 状态来源（2026-12-12 客户端上传 API）：缺省＝网页心跳（12s 判停）；
-   *  "api"＝客户端完整局上传（/api/upload/live，5 分钟判停，见 staleMsFor） */
+   *  "api"＝客户端完整局上传（/api/watch/upload，5 分钟判停，见 staleMsFor） */
   src?: string;
 }
 
@@ -656,7 +656,7 @@ export interface ClientLiveUploadResult {
 }
 
 /**
- * 客户端完整局上传落盘（/api/upload/live，2026-12-12 张老师需求）：
+ * 客户端完整局上传落盘（/api/watch/upload，2026-12-12 张老师需求）：
  * 桌面客户端每打完一局（含踩雷败局）上传完整 EVF，替代网页心跳的「拉权威快照」
  * 一环——落盘/封口/在线练习列表/旁观 feed 全部复用本模块既有机制，列表侧零改动。
  *
