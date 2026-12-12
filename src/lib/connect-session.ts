@@ -7,14 +7,18 @@
 //      （status 0→1 + 写 uid，不签发 token）；
 //   ③ APP 每 interval 秒轮询 poll → pollConnectSession：status=1 时
 //      原子消费（updateMany status=1→3 抢占成功才继续）→ 签发 90 天
-//      user_token（issueUserToken，库里仍只有 hash）→ 明文随响应返回一次。
+//      user_token（issueUserToken，库里仍只有 hash，记 partner 来源）
+//      → 明文随响应返回一次。
 //
 // 安全口径：
 // · code 只存 sha256——库被拖走也无法伪造轮询/诱导授权；
 // · poll 签发走「原子置 3」抢占，并发双取只有一个成功（防重放双签发）；
 // · 会话短寿命（默认 10 分钟），过期后一切动作作废；
 // · start/poll 校验同源 partner（api_key.name），A key 发起的会话 B key 查不到；
-// · client_ip 落库供授权页做「异地发起」警告（防钓鱼转发 code）。
+// · client_ip 落库供授权页做「异地发起」警告（防钓鱼转发 code）；
+// · 签发把 app 展示名写入 user_token.partner（upload 可反查 api_key 打
+//   from_site 来源标；A 形态下 upload 携带 key 时优先用 keyId 直查，
+//   partner 作审计与兜底）。
 
 import { randomBytes } from "crypto";
 import { prisma } from "@/lib/db";
@@ -40,7 +44,8 @@ function nowSec(): number {
 
 /**
  * ① 发起授权会话：生成 code、落库 pending，返回 { code, expireAt }。
- * 明文 code 仅此次返回（随后库中只有 sha256）。
+ * 明文 code 仅此次返回（随后库中只有 sha256）。partner 落 key 合作方名
+ * （同源校验维度；与 app 展示名对齐时 upload 反查才能命中）。
  */
 export async function createConnectSession(
   appKey: string,
@@ -100,6 +105,7 @@ export interface ConnectPollResult {
 /**
  * ③ APP 轮询：同源 partner 校验 + 状态机 + 原子消费签发。
  * · status=1 → updateMany 抢占（1→3）成功才签发 token（并发双取只中一个）；
+ *   签发时把 app 展示名写入 user_token.partner（upload 据此打 from_site 标）；
  * · 返回 invalid=code 不存在；expired=会话过期；consumed=已被拉走过（重放）。
  */
 export async function pollConnectSession(
@@ -124,7 +130,8 @@ export async function pollConnectSession(
     if (grab.count === 0) return { status: "consumed" };
 
     const uid = Number(row.uid);
-    const token = await issueUserToken(uid, app.tokenTtl);
+    // partner=app 展示名（与 api_key.name 对齐，upload 反查打来源标）
+    const token = await issueUserToken(uid, app.tokenTtl, app.name);
     const auth = await prisma.userAuth.findUnique({
       where: { id: BigInt(uid) },
       select: { username: true },

@@ -30,6 +30,9 @@ interface TokenRow {
   uid: number;
   username: string;
   role: number;
+  /** 签发来源（/connect device flow 落的 app 名，如「元扫雷」）；login 签发为空串。
+   *  2026-11-12 免 key 化后 upload 据此反查 api_key.id 打 from_site 来源标。 */
+  partner: string;
 }
 
 /** 进程内缓存：hash → 身份快照，60s 过期（封禁/吊销变更最迟 60s 生效） */
@@ -56,8 +59,14 @@ export function connectRateLimit(uid: number): boolean {
  * 签发用户 token（校验通过后调用）：
  * 落库 sha256 哈希 + 过期时刻，返回明文（仅此一次）。
  * ttlSeconds 缺省 7 天（login 口径）；/connect 授权页传 90 天。
+ * partner=签发来源（/connect device flow 传 app 名，upload 据此打 from_site 标；
+ * login 签发不传，为空串）。
  */
-export async function issueUserToken(uid: number, ttlSeconds = USER_TOKEN_TTL): Promise<string> {
+export async function issueUserToken(
+  uid: number,
+  ttlSeconds = USER_TOKEN_TTL,
+  partner = ""
+): Promise<string> {
   const token = generateUserToken();
   const now = Math.floor(Date.now() / 1000);
   await prisma.userToken.create({
@@ -65,6 +74,7 @@ export async function issueUserToken(uid: number, ttlSeconds = USER_TOKEN_TTL): 
       user: BigInt(uid),
       tokenHash: sha256(token),
       status: 1,
+      partner,
       createTime: BigInt(now),
       expireTime: BigInt(now + ttlSeconds),
     },
@@ -102,7 +112,12 @@ export async function requireUserToken(req: Request): Promise<TokenRow | null> {
     ]);
     if (!user || user.status === -1 || !auth) return null;
 
-    const ident: TokenRow = { uid: Number(row.user), username: auth.username, role: auth.role };
+    const ident: TokenRow = {
+      uid: Number(row.user),
+      username: auth.username,
+      role: auth.role,
+      partner: row.partner ?? "",
+    };
     cache.set(h, { ident, at: now });
     if (cache.size > 10000) cache.clear(); // 防膨胀：粗暴清空即可，误清只是多一次查库
     return ident;

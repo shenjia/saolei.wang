@@ -1044,6 +1044,7 @@ model UserToken {
   user       BigInt @db.BigInt // user.id
   tokenHash  String @unique @map("token_hash") @db.Char(64) // sha256(token) hex
   status     Int    @default(1) @db.TinyInt // 1=有效 0=吊销
+  partner    String @default("") @db.VarChar(50) // 签发来源（/connect device flow 落 app 名，如「元扫雷」）；upload 据此打 from_site 标
   createTime BigInt @default(0) @map("create_time") @db.BigInt // 签发时刻 Unix 秒
   expireTime BigInt @map("expire_time") @db.BigInt // 过期时刻 Unix 秒
 

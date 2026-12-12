@@ -68,7 +68,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "操作过于频繁，请稍后再试" }, { status: 429 });
   }
 
-  const token = await issueUserToken(session.uid, app.tokenTtl);
+  const token = await issueUserToken(session.uid, app.tokenTtl, app.name); // partner=app 名，upload 反查打 from_site 标
 
   return NextResponse.json({
     token,
