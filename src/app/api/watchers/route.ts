@@ -1,0 +1,30 @@
+// 正在旁观自己（2026-12-12 张老师需求，客户端 API「watchers」）：
+// 返回当前正在旁观自己的用户数量与名单，名单行格式「中文名(军衔)」。
+// 数据源与心跳响应 viewerList 完全同源（lib/live-rep activeViewersWithNames：
+// 观众 15s 内拉过旁观 feed 判活 + 姓名军衔 5min 缓存），不另造口径。
+// 只读自己的旁观者：无需粉丝闸（看别人观众名单才走 /api/watch/viewers 的闸）。
+// 闸口：LIVE_ENABLED 紧急开关（与 /api/watch/* 一致）→ 登录。
+
+import { NextResponse } from "next/server";
+import { getSession } from "@/lib/auth";
+import { activeViewersWithNames } from "@/lib/live-rep";
+
+export const dynamic = "force-dynamic";
+export const runtime = "nodejs";
+
+function liveEnabled(): boolean {
+  return process.env.LIVE_ENABLED !== "0";
+}
+
+export async function GET() {
+  if (!liveEnabled()) return NextResponse.json({ error: "Not Found" }, { status: 404 });
+  const session = await getSession();
+  if (!session) return NextResponse.json({ error: "请先登录" }, { status: 401 });
+  const rows = await activeViewersWithNames(session.uid);
+  const kept = rows.filter((r) => r.name); // 查不到名的 uid（已注销）整行剔除
+  // 名单行「中文名(军衔)」+ 平行数组 minutes（已旁观分钟数，本轮连续口径——
+  // 与行序严格对齐；张老师 12-12 定）。军衔括号为半角，如需全角改此一行。
+  const watchers = kept.map((r) => `${r.name}(${r.title})`);
+  const minutes = kept.map((r) => r.min);
+  return NextResponse.json({ ok: true, count: watchers.length, watchers, minutes });
+}

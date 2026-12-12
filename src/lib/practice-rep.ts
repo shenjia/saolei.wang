@@ -85,12 +85,13 @@ export { PRACTICE_REP_SOFTWARE };
  * 与上传校验同一套站内解析/判定代码，不另造轮子。
  * 校验项（任一不符记 issue）：
  *   ① 事件数 >0（空流＝incomplete）
- *   ② 客户端声明 won 与重放终局一致
+ *   ② 客户端声明 won 与重放终局一致（declaredWon 缺省＝不比对——/api/upload/live
+ *      客户端上传不声明胜负，重放判定即权威结果，2026-12-12）
  *   ③ 用时：EVF 头 rtime 与事件流末端差 ≤50ms（flop 显示口径）
  *   ④ 胜局时重放已完成 3BV = 全盘 3BV（全盘 3BV 本身是客户端写的，重放无法独立验证）
  * 返回 null＝EVF 解析失败/畸形（调用方拒绝落盘并计 400）。
  */
-export function checkPracticeEvf(buf: Uint8Array, declaredWon: boolean): PracticeRepCheck | null {
+export function checkPracticeEvf(buf: Uint8Array, declaredWon?: boolean): PracticeRepCheck | null {
   let v: ReturnType<typeof parseEvf>;
   try {
     v = parseEvf(buf);
@@ -125,10 +126,12 @@ export function checkPracticeEvf(buf: Uint8Array, declaredWon: boolean): Practic
   const tailMs = v.events.length ? Math.round(v.events[v.events.length - 1].time * 1000) : 0;
   const issues: string[] = [];
   if (!evLines.length) issues.push("无点击事件");
-  const expected = declaredWon ? "win" : "loss";
-  if (outcome !== expected) {
-    const name = (o: string) => (o === "win" ? "胜局" : o === "loss" ? "败局" : "未完成");
-    issues.push(`声明${name(expected)}，重放判定为${name(outcome)}`);
+  if (declaredWon !== undefined) {
+    const expected = declaredWon ? "win" : "loss";
+    if (outcome !== expected) {
+      const name = (o: string) => (o === "win" ? "胜局" : o === "loss" ? "败局" : "未完成");
+      issues.push(`声明${name(expected)}，重放判定为${name(outcome)}`);
+    }
   }
   if (Math.abs(v.rtimeMs - tailMs) > 50) issues.push(`用时不符（头 ${v.rtimeMs}ms / 流末 ${tailMs}ms）`);
   if (outcome === "win" && cnt.solvedBv !== v.bbbv) issues.push(`胜局已完成 3BV ${cnt.solvedBv} ≠ 全盘 ${v.bbbv}`);

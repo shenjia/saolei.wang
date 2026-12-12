@@ -45,6 +45,16 @@ const KEEP_MS = 24 * 60 * 60 * 1000;
 /** state 超过此时时长未心跳＝玩家已断线，观众轮询时触发封口（3s 心跳 × 4 倍余量） */
 export const LIVE_STALE_MS = 12_000;
 
+/** 客户端上传来源（/api/upload/live，2026-12-12 张老师需求）判停窗口：客户端按
+ *  完整局粒度上传（无 3s 心跳），一局高级远超 12s——「5 分钟没收到新录像即从
+ *  在线练习列表移除」单独定窗 */
+export const LIVE_API_STALE_MS = 5 * 60_000;
+
+/** 判停窗口按来源取值：src="api"（客户端上传）＝5 分钟，网页心跳＝12s */
+export function staleMsFor(s?: { src?: string } | null): number {
+  return s?.src === "api" ? LIVE_API_STALE_MS : LIVE_STALE_MS;
+}
+
 /** 列表宽限（2026-12-02 方案A 张老师定）：心跳停后此时间内、且本场/最近一场有
  *  封口 rep 的玩家保留在「正在练习」列表，灰点标「上一局已结束」、点击不跳转
  *  ——治局间空档（重开→新局首格前心跳停发）造成的列表人数 1↔0 闪烁（郭维兵
@@ -164,8 +174,11 @@ export function viewerCount(streamerUid: number): number {
 /** 心跳/feed 响应下发的观众行（2026-11-30「xx来了」用）：uid + 姓名 + 军衔
  *  （title：2026-11-30 张老师需求「『XX来了』文案在名字后加军衔徽章」——徽章按**军衔名**
  *  渲染，客户端按观看者体系决定显不显示（人神界体系不加））。
- *  en（2026-12-10 英文站名单显示英文名）：english_name，为空串＝无英文名，客户端回落中文 */
-export type LiveViewerRow = { uid: number; name: string; en: string; title: string };
+ *  en（2026-12-10 英文站名单显示英文名）：english_name，为空串＝无英文名，客户端回落中文
+ *  min（2026-12-12 客户端 API「watchers」需求）：本轮连续旁观分钟数——按 firstAt
+ *  （本轮首次进入时刻，宽限期内回来沿用原计时）起算向下取整，与练习页气泡
+ *  「已旁观 N 分钟」同一口径 */
+export type LiveViewerRow = { uid: number; name: string; en: string; title: string; min: number };
 
 /* 观众姓名短缓存（2026-11-30）：心跳每 3s 一次，不能每次都打库——uid→{name, title, at}，
  * TTL 内直接复用；与观众 Map 同样挂 globalThis（Turbopack dev 下 API route bundle
@@ -236,7 +249,9 @@ export async function activeViewersWithNames(streamerUid: number): Promise<LiveV
   }
   return rows.map((r) => {
     const c = viewerNameCache.get(r.uid);
-    return { uid: r.uid, name: c?.name ?? "", en: c?.en ?? "", title: c?.title || "预备役" };
+    /* min：本轮连续旁观分钟数（firstAt 起算向下取整，与气泡「已旁观 N 分钟」同口径） */
+    const min = Math.max(0, Math.floor((Date.now() - r.firstAt) / 60_000));
+    return { uid: r.uid, name: c?.name ?? "", en: c?.en ?? "", title: c?.title || "预备役", min };
   });
 }
 
@@ -278,6 +293,9 @@ export interface LiveRepState {
   /** 上次成功快照时刻（2026-11-30 无观众降频用）：换局即作废（按 gameId 采信）；
    *  0/缺省＝本局尚未拉过快照（下一心跳立即拉） */
   snapAt?: number;
+  /** 状态来源（2026-12-12 客户端上传 API）：缺省＝网页心跳（12s 判停）；
+   *  "api"＝客户端完整局上传（/api/upload/live，5 分钟判停，见 staleMsFor） */
+  src?: string;
 }
 
 export interface LiveRepMeta {
@@ -356,14 +374,15 @@ export function getIndex(uid: number): LiveRepIndex {
 export function currentSessionReps(uid: number): LiveRepMeta[] {
   const s = getState(uid);
   if (!s || !s.sessionId || s.allow === false) return [];
-  if (Date.now() - s.lastAt >= LIVE_STALE_MS) return [];
+  if (Date.now() - s.lastAt >= staleMsFor(s)) return [];
   return getIndex(uid).reps.filter((r) => r.sessionId === s.sessionId);
 }
 
-/** 玩家是否「正在练习」（可被旁观）：有活跃 state 且心跳在 LIVE_STALE_MS 内且未关旁观 */
+/** 玩家是否「正在练习」（可被旁观）：有活跃 state 且心跳在判停窗口内（按来源
+ *  取 staleMsFor：网页心跳 12s / 客户端上传 5 分钟）且未关旁观 */
 export function isLiveNow(uid: number): boolean {
   const s = getState(uid);
-  return !!s && Date.now() - s.lastAt < LIVE_STALE_MS && s.allow !== false;
+  return !!s && Date.now() - s.lastAt < staleMsFor(s) && s.allow !== false;
 }
 
 /** 玩家名缓存（2026-11-27 20:11 张老师定：EVF 玩家标识与排行模式一致「#id 玩家名」，
@@ -491,7 +510,7 @@ export async function heartbeat(uid: number, gameId: string, level: VideoLevel, 
    * ⚠️ 必须在上方「换局封口」**之后**判定：seal() 抄的是 state 里的 sessionId，
    *    旧局要归到上一场——先封口再换会话，旧 rep 才不会被错标进新场。 */
   const now = Date.now();
-  const stale = !!prev && now - prev.lastAt >= LIVE_STALE_MS;
+  const stale = !!prev && now - prev.lastAt >= staleMsFor(prev);
   const switched = !!prev && prev.gameId !== gameId;
   const newSession = !prev || (switched && stale) || !prev.sessionId;
   const sessionId = newSession ? newSessionId() : (prev!.sessionId as string);
@@ -624,6 +643,62 @@ export async function heartbeat(uid: number, gameId: string, level: VideoLevel, 
   return { ok: true, sealed };
 }
 
+export interface ClientLiveUploadResult {
+  ok: boolean;
+  error?: string;
+  /** 本局胜负（重放校验的判定值，由路由传入——服务端不信任客户端声明） */
+  won: boolean;
+  /** 本次是否封口成功（同 gameId 二传＝原位替换，也算封口） */
+  sealed: boolean;
+  /** 是否重复上传（index 已有同 gameId）——路由据此跳过活跃值，防客户端重试双计 */
+  existed: boolean;
+  sessionId?: string;
+}
+
+/**
+ * 客户端完整局上传落盘（/api/upload/live，2026-12-12 张老师需求）：
+ * 桌面客户端每打完一局（含踩雷败局）上传完整 EVF，替代网页心跳的「拉权威快照」
+ * 一环——落盘/封口/在线练习列表/旁观 feed 全部复用本模块既有机制，列表侧零改动。
+ *
+ * 会话语义与 heartbeat 同款：有活跃 state（判停窗口内——客户端来源按
+ * staleMsFor 取 5 分钟）→ 沿用会话；超时/从未旁观/无会话 → 开新一场。
+ * 完整局即时封口进 reps；state 标 src:"api" + allow:true（＝用户在排行模式玩
+ * 且开启旁观——2026-12-12 张老师口径），lastAt 每次上传刷新即 5 分钟滑动窗口。
+ */
+export function clientLiveUpload(
+  uid: number,
+  gameId: string,
+  level: VideoLevel,
+  evf: Uint8Array,
+  meta: { won: boolean; scoreMs: number },
+): ClientLiveUploadResult {
+  if (!isSafeGameId(gameId)) {
+    return { ok: false, error: "gameId 非法", won: false, sealed: false, existed: false };
+  }
+  const idx = getIndex(uid);
+  const existed = idx.reps.some((r) => r.gameId === gameId);
+  const prev = getState(uid);
+  const now = Date.now();
+  const stale = !!prev && now - prev.lastAt >= staleMsFor(prev);
+  const switched = !!prev && prev.gameId !== gameId;
+  const newSession = !prev || !prev.sessionId || (switched && stale);
+  const sessionId = newSession ? newSessionId() : (prev!.sessionId as string);
+  atomicWrite(stateFile(uid), JSON.stringify({
+    gameId,
+    lastAt: now,
+    level,
+    allow: true, // 相当于「允许旁观」开启；under16 由路由年龄闸拦截，不会走到这
+    sessionId,
+    won: meta.won,
+    progress: 100, // 完整局恒 100
+    scoreMs: meta.scoreMs,
+    src: "api",
+  } satisfies LiveRepState));
+  atomicWrite(pendingFile(uid, gameId), evf);
+  const sealed = seal(uid, gameId);
+  return { ok: true, won: meta.won, sealed, existed, sessionId };
+}
+
 /** 封口：pending → reps，加入 index（去重、限量、过期间缀清理）。返回是否新封口。
  *  @param abandoned 玩家放弃的局（换局封口，未发 final）——见 LiveRepMeta.abandoned */
 function seal(uid: number, gameId: string, abandoned = false): boolean {
@@ -726,7 +801,7 @@ function seal(uid: number, gameId: string, abandoned = false): boolean {
 export function sealIfStale(uid: number): boolean {
   const s = getState(uid);
   if (!s || s.allow === false) return false; // 关掉旁观：state 保留（feed 判停口径）
-  if (Date.now() - s.lastAt < LIVE_STALE_MS) return false;
+  if (Date.now() - s.lastAt < staleMsFor(s)) return false;
   if (seal(uid, s.gameId)) {
     dropSnapCache(uid, s.gameId); // 局已超时封口：增量缓存随局作废
     return true;
@@ -827,8 +902,9 @@ export function livePracticers(): LivePracticer[] {
       /* 本场（当前 sessionId）封口数。旧条目无 sessionId（部署遗留）＝永不匹配；
          state 无 sessionId（理论不可达，防御）按 0 算 */
       const sessionReps = sid ? idx.reps.filter((r) => r.sessionId === sid).length : 0;
-      /* 活跃行（2026-11-30 口径不变）：心跳新鲜且本场封口 ≥1 */
-      if (s && now - s.lastAt < LIVE_STALE_MS) {
+      /* 活跃行（2026-11-30 口径不变）：判停窗口内（网页心跳 12s / 客户端上传
+         5 分钟，staleMsFor）且本场封口 ≥1 */
+      if (s && now - s.lastAt < staleMsFor(s)) {
         if (sessionReps >= 1) {
           out.push({ uid, reps: sessionReps, allow, stale: false });
           continue;
@@ -845,7 +921,10 @@ export function livePracticers(): LivePracticer[] {
       /* 心跳已停（局间空档/挂机/退出，state 保留或缺失）：宽限口径——最近一次
          活跃（心跳时刻与所展示场次最后封口时刻取大者——观众轮询兜底封口晚于
          最后一次心跳）在 LIVE_GRACE_MS 内且有可展示场次 → 宽限灰点保留。
-         展示场次：本场有封口用本场；否则退最近一场（须非本场） */
+         展示场次：本场有封口用本场；否则退最近一场（须非本场）。
+         ⚠️ 客户端上传来源（src="api"）不进宽限：张老师 2026-12-12 定「5 分钟
+         没收到新录像即从列表移除」——到点准时退场，无 60s 灰点缓冲 */
+      if (s?.src === "api") continue;
       const ls = lastSessionStats(idx);
       const cur = sid && sessionReps >= 1
         ? { count: sessionReps, lastAt: idx.reps.filter((r) => r.sessionId === sid).slice(-1)[0]!.at }
