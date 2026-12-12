@@ -48,7 +48,8 @@ export function RankedTodayLine({
       <span className="lead">BV</span>
       <span className="sep">/</span>
       <span className="pbpart">
-        {t("创造")}<b className={`pbv${pb > 0 ? "" : " zero"}`} id={idPb}>{pb}</b> PB
+        {/* 「创造」后空格（2026-12-12 张老师定）；en.json「创造」="set" 无尾空格，空格统一 JSX 给 */}
+        {t("创造")}{" "}<b className={`pbv${pb > 0 ? "" : " zero"}`} id={idPb}>{pb}</b> PB
       </span>
       <span className="actpart">
         {/* 语境键「活跃（今日统计）」=Activity（2026-12-10 张老师定）：这里是「今日活跃值 +N」的数值标签；
