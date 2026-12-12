@@ -23020,6 +23020,19 @@ body.en .user_card .ucd_badge_row .ucd_msg_name {
   font-size: 13px;
   vertical-align: -3px;
 }
+/* flex 行内的 .gender_txt：vertical-align 对 flex 项无效，11px 文字盒被
+   align-items:center 居中，视觉上浮成人名「上标」（2026-12-13 张老师反馈每日一星）。
+   修法：人名与性别标记进同一基线组（align-self:baseline，基线组贴行顶——
+   人名行高 22px 即行高，贴顶=原位不变），性别再用相对下移 2px 复现 .gender_txt
+   的下标位，与人名基线严格对齐、不依赖字体度量。 */
+#daily_star .star_name .avatar_link,
+#daily_star .star_name .gender_txt {
+  align-self: baseline;
+}
+#daily_star .star_name .gender_txt {
+  position: relative;
+  top: 2px;
+}
 /* /account 性别行：大标记与开关同行，行内左距（图标形态自带 margin-right，
    文字形态统一给个尾距防贴开关） */
 #account_manage .acct_gender_cell .gender,
