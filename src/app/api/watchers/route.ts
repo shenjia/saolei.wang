@@ -4,9 +4,13 @@
 // 观众 15s 内拉过旁观 feed 判活 + 姓名军衔 5min 缓存），不另造口径。
 // 只读自己的旁观者：无需粉丝闸（看别人观众名单才走 /api/watch/viewers 的闸）。
 // 闸口：LIVE_ENABLED 紧急开关（与 /api/watch/* 一致）→ 登录。
+// 鉴权（2026-12-13 扩展）：Authorization: Bearer <90 天用户 token>
+// （/connect 授权页签发，元扫雷插件链路）优先；无 Bearer 头回落 cookie
+// session（网页端不变，两条链路互不影响）。
 
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
+import { requireUserToken } from "@/lib/usertoken";
 import { activeViewersWithNames } from "@/lib/live-rep";
 
 export const dynamic = "force-dynamic";
@@ -16,9 +20,11 @@ function liveEnabled(): boolean {
   return process.env.LIVE_ENABLED !== "0";
 }
 
-export async function GET() {
+export async function GET(req: Request) {
   if (!liveEnabled()) return NextResponse.json({ error: "Not Found" }, { status: 404 });
-  const session = await getSession();
+  // Bearer 优先（桌面客户端），回落 cookie session（网页端）
+  const bearer = await requireUserToken(req);
+  const session = bearer ? { uid: bearer.uid } : await getSession();
   if (!session) return NextResponse.json({ error: "请先登录" }, { status: 401 });
   const rows = await activeViewersWithNames(session.uid);
   const kept = rows.filter((r) => r.name); // 查不到名的 uid（已注销）整行剔除

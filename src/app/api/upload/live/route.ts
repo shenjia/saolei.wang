@@ -12,19 +12,25 @@
 //     state.src="api" 判停窗口，不进 60s 网页宽限，到点准时退场）。
 //
 // 协议：POST /api/upload/live?gameId=<id>，body＝EVF 原始字节
-//（Content-Type: application/octet-stream），登录 cookie session 鉴权。
+//（Content-Type: application/octet-stream）。
+// 鉴权（2026-12-13 扩展）：桌面客户端（元扫雷插件）走
+// Authorization: Bearer <90 天用户 token>（/connect 授权页签发，见
+// lib/usertoken requireUserToken——封禁检查同站内口径）；无 Bearer 头时
+// 回落 cookie session（网页端不变，两条链路互不影响）。
 // 胜负/级别/用时全部由服务端重放推导（checkPracticeEvf 缺省声明模式——
 // 重放判定即权威），不信任客户端声明。防重试双计：同 gameId 重复上传
 // 原位替换录像字节但活跃值只计一次（index 已有即 existed，跳过计点）。
 //
-// 闸口：LIVE_ENABLED 紧急开关（与其他 /api/watch/* 一致）→ 登录 → 封禁拦截
-// → under16 年龄闸（不公开发布练习状态，与心跳同口径，403 age_gate）。
+// 闸口：LIVE_ENABLED 紧急开关（与其他 /api/watch/* 一致）→ 登录（Bearer
+// 或 cookie）→ 封禁拦截 → under16 年龄闸（不公开发布练习状态，与心跳
+// 同口径，403 age_gate）。
 // 信任边界与练习落盘备查一致：服务端只能验「事件流与盘面自洽」，不能证明
 // 盘面没被伪造——绝不入 video 表、绝不参与排行；活跃值接受此信任模型。
 
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
+import { requireUserToken } from "@/lib/usertoken";
 import { clientLiveUpload } from "@/lib/live-rep";
 import { checkPracticeEvf, PRACTICE_REP_MAX_BYTES } from "@/lib/practice-rep";
 import { liveUnder16Of } from "@/lib/live-age";
@@ -54,7 +60,9 @@ function fail(error: string, status = 400) {
 
 export async function POST(req: Request) {
   if (!liveEnabled()) return fail("Not Found", 404);
-  const session = await getSession();
+  // Bearer 优先（桌面客户端用户 token），无 Bearer 头回落 cookie session
+  const bearer = await requireUserToken(req);
+  const session = bearer ? { uid: bearer.uid } : await getSession();
   if (!session) return fail("请先登录", 401);
   // 封禁拦截（与 /api/video/upload 同口径）：被封玩家不得上传、不得计活跃值
   const me = await prisma.user.findUnique({ where: { id: BigInt(session.uid) }, select: { status: true } });
