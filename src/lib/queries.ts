@@ -1935,6 +1935,47 @@ const ACTIVE_USER = { status: 0 } as const;
 const OVERSEAS_SQL_CHK = (aCol: string, cCol: string) =>
   `(${aCol} = ? OR (IFNULL(${cCol},'') <> '' AND IFNULL(${cCol},'') <> 'CN'))`;
 
+/**
+ * CN 序位批量计算（2026-12-13 慢 SQL 巡检改写，张老师拍板「单遍扫描改写」）：
+ * 原形态「候选 id IN(...) × 相关子查询 COUNT(*)」——榜单页 20 行各扫一遍成绩表，
+ * 生产实测 72 次/日、avg 2.09s、rows_examined 129.7 万/次（全库最高）。
+ * 新形态：CTE 一次算全站中国玩家的 ROW_NUMBER（ORDER BY 排序列走 user_scores
+ * 单列索引序，(col,id) 平序与榜单行序严格一致），再与候选 LEFT JOIN 点查；
+ * 海外候选 rk=0（渲染层显「—」+ 特邀徽章），中国候选取 CN 序位。
+ * 口径与 getRankOfUsers/getRankingTable 原相关子查询等价：
+ *   计数对象 = col>0 且 status=0 且非海外；候选自身 = col>0 且 status=0；
+ *   time 列升序（更小更好）、3bvs/act 列降序（更大更好）；
+ *   同分 tie-break：通用列与 col 同向，act 列固定 id 升序。
+ */
+async function cnRanksByMetric(
+  ids: string,
+  col: string,
+  tbl: string,
+  idCol: "id" | "user_id",
+  dir: "ASC" | "DESC",
+  idDir: "ASC" | "DESC"
+): Promise<Map<number, number>> {
+  if (!ids) return new Map();
+  const rows = await prisma.$queryRawUnsafe<{ id: bigint; rk: bigint | number }[]>(
+    `WITH cn AS (
+       SELECT s.${idCol} AS id,
+              ROW_NUMBER() OVER (ORDER BY s.${col} ${dir}, s.${idCol} ${idDir}) AS rk
+       FROM ${tbl} s JOIN \`user\` u ON u.id = s.${idCol}
+       WHERE s.${col} > 0 AND u.status = 0
+         AND NOT ${OVERSEAS_SQL_CHK("u.area", "u.country")}
+     ), cand AS (
+       SELECT a.${idCol} AS id, ${OVERSEAS_SQL_CHK("ua.area", "ua.country")} AS overseas
+       FROM ${tbl} a JOIN \`user\` ua ON ua.id = a.${idCol} AND ua.status = 0
+       WHERE a.${col} > 0 AND a.${idCol} IN (${ids})
+     )
+     SELECT c.id, CASE WHEN c.overseas THEN 0 ELSE COALESCE(cn.rk, 0) END AS rk
+     FROM cand c LEFT JOIN cn ON cn.id = c.id`,
+    AREA_OVERSEAS,
+    AREA_OVERSEAS
+  );
+  return new Map(rows.map((r) => [N(r.id), N(r.rk)]));
+}
+
 /** 该用户是否在榜（封禁用户一律不在榜；「我在哪里」/定位用） */
 export async function isRankedUser(id: number): Promise<boolean> {
   const u = await prisma.user.findUnique({ where: { id: BigInt(id) }, select: { status: true } });
@@ -2173,28 +2214,18 @@ export async function getRankOfUsers(
   // area 来源=whereami/search 的 URL 参数（slice(0,12) 截断），值走 ? 占位符（$queryRaw 变参）
   if (level === "act") {
     const idList = uniq.join(",");
-    const rows = area
-      ? await prisma.$queryRaw<{ id: bigint; rk: bigint }[]>`SELECT a.user_id id, 1 + (SELECT COUNT(*) FROM user_activity_snapshot b
-              JOIN \`user\` ub ON ub.id = b.user_id AND ub.status = 0 AND ub.area = ${area}
-            WHERE b.active_points > 0 AND (b.active_points > a.active_points
-              OR (b.active_points = a.active_points AND b.user_id < a.user_id))) AS rk
-          FROM user_activity_snapshot a
-          JOIN \`user\` ua ON ua.id = a.user_id AND ua.status = 0 AND ua.area = ${area}
-          WHERE a.active_points > 0 AND a.user_id IN (${idList})`
-      // 特邀口径（2026-12-11）：名次只在中国玩家间累计，海外候选 rk=0——
-      // OVERSEAS_SQL_CHK 拼出的是 ? 占位符，tagged $queryRaw 不绑定手写 ?，须走 $queryRawUnsafe
-      : await prisma.$queryRawUnsafe<{ id: bigint; rk: bigint }[]>(
-          `SELECT a.user_id id, CASE WHEN ${OVERSEAS_SQL_CHK("ua.area", "ua.country")} THEN 0 ELSE
-              1 + (SELECT COUNT(*) FROM user_activity_snapshot b
-              JOIN \`user\` ub ON ub.id = b.user_id AND ub.status = 0 AND NOT ${OVERSEAS_SQL_CHK("ub.area", "ub.country")}
-            WHERE b.active_points > 0 AND (b.active_points > a.active_points
-              OR (b.active_points = a.active_points AND b.user_id < a.user_id))) END AS rk
-          FROM user_activity_snapshot a
-          JOIN \`user\` ua ON ua.id = a.user_id AND ua.status = 0
-          WHERE a.active_points > 0 AND a.user_id IN (${idList})`,
-          AREA_OVERSEAS,
-          AREA_OVERSEAS
-        );
+    // 特邀口径（2026-12-11）：名次只在中国玩家间累计，海外候选 rk=0
+    // （2026-12-13 改走 cnRanksByMetric 单遍扫描，口径不变）
+    if (!area) {
+      return cnRanksByMetric(idList, "active_points", "user_activity_snapshot", "user_id", "DESC", "ASC");
+    }
+    const rows = await prisma.$queryRaw<{ id: bigint; rk: bigint }[]>`SELECT a.user_id id, 1 + (SELECT COUNT(*) FROM user_activity_snapshot b
+            JOIN \`user\` ub ON ub.id = b.user_id AND ub.status = 0 AND ub.area = ${area}
+          WHERE b.active_points > 0 AND (b.active_points > a.active_points
+            OR (b.active_points = a.active_points AND b.user_id < a.user_id))) AS rk
+        FROM user_activity_snapshot a
+        JOIN \`user\` ua ON ua.id = a.user_id AND ua.status = 0 AND ua.area = ${area}
+        WHERE a.active_points > 0 AND a.user_id IN (${idList})`;
     return new Map(rows.map((r) => [N(r.id), N(r.rk)]));
   }
   // 2026-10-27 SQL 注入加固：列名/表名走占位符接不了，只能拼——拼前过 assertIdent 白名单断言
@@ -2216,21 +2247,15 @@ export async function getRankOfUsers(
     );
     return new Map(rows.map((r) => [N(r.id), N(r.rk)]));
   }
-  // 封禁用户不上榜：候选人自身与计数子查询都 join user.status = 0
-  // 特邀选手口径（2026-12-11 张老师定）：名次只在中国玩家间累计——计数对象加中国过滤；
+  // 封禁用户不上榜：候选人自身与 CN 序位计算都 join user.status = 0
+  // 特邀选手口径（2026-12-11 张老师定）：名次只在中国玩家间累计；
   // 海外候选本人无 CN 名次（rk=0，渲染层按「—」/不显名次处理）
-  const rows = await prisma.$queryRawUnsafe<{ id: bigint; rk: bigint }[]>(
-    `SELECT a.id, CASE WHEN ${OVERSEAS_SQL_CHK("ua.area", "ua.country")} THEN 0 ELSE
-       1 + (SELECT COUNT(*) FROM ${tbl} b
-          JOIN \`user\` ub ON ub.id = b.id AND ub.status = 0 AND NOT ${OVERSEAS_SQL_CHK("ub.area", "ub.country")}
-        WHERE b.${col} > 0 AND (b.${col} ${cmp} a.${col} OR (b.${col} = a.${col} AND b.id ${cmp} a.id))) END AS rk
-      FROM ${tbl} a
-      JOIN \`user\` ua ON ua.id = a.id AND ua.status = 0
-      WHERE a.${col} > 0 AND a.id IN (${uniq.join(",")})`,
-    AREA_OVERSEAS,
-    AREA_OVERSEAS
+  // （2026-12-13 改走 cnRanksByMetric 单遍扫描：time 升序、3bvs 降序，同分 id 与 col 同向）
+  return cnRanksByMetric(
+    uniq.join(","), col, tbl, "id",
+    order === "time" ? "ASC" : "DESC",
+    order === "time" ? "ASC" : "DESC"
   );
-  return new Map(rows.map((r) => [N(r.id), N(r.rk)]));
 }
 
 // ---------- 录像列表 ----------
@@ -4232,41 +4257,15 @@ export async function getRankingTable(
     const ids = rowIds.filter((i) => Number.isInteger(i) && i > 0).join(",");
     if (level === "act") {
       // act 排序：active_points 降序、同值 user_id 升序 → 更好者 = 分更高 或 同分 id 更小
-      cnRanks = new Map(
-        (
-          await prisma.$queryRawUnsafe<{ id: bigint; rk: number }[]>(
-            `SELECT a.user_id id, CASE WHEN ${OVERSEAS_SQL_CHK("ua.area", "ua.country")} THEN 0 ELSE
-               1 + (SELECT COUNT(*) FROM user_activity_snapshot b
-                 JOIN \`user\` ub ON ub.id = b.user_id AND ub.status = 0 AND NOT ${OVERSEAS_SQL_CHK("ub.area", "ub.country")}
-               WHERE b.active_points > 0 AND (b.active_points > a.active_points
-                 OR (b.active_points = a.active_points AND b.user_id < a.user_id))) END AS rk
-             FROM user_activity_snapshot a
-             JOIN \`user\` ua ON ua.id = a.user_id AND ua.status = 0
-             WHERE a.active_points > 0 AND a.user_id IN (${ids})`,
-            AREA_OVERSEAS,
-            AREA_OVERSEAS
-          )
-        ).map((r) => [N(r.id), N(r.rk)])
-      );
+      cnRanks = await cnRanksByMetric(ids, "active_points", "user_activity_snapshot", "user_id", "DESC", "ASC");
     } else {
       const col = assertIdent(`${level}_${order === "time" ? "time" : "3bvs"}`); // raw SQL 用 snake_case 列名
       const tbl = assertIdent(nf ? "user_scores_nf" : "user_scores");
-      const cmp = order === "time" ? "<" : ">"; // time 越小越好、3bvs 越大越好（同分时 id 也按此向排）
-      cnRanks = new Map(
-        (
-          await prisma.$queryRawUnsafe<{ id: bigint; rk: number }[]>(
-            `SELECT a.id, CASE WHEN ${OVERSEAS_SQL_CHK("ua.area", "ua.country")} THEN 0 ELSE
-               1 + (SELECT COUNT(*) FROM ${tbl} b
-                 JOIN \`user\` ub ON ub.id = b.id AND ub.status = 0 AND NOT ${OVERSEAS_SQL_CHK("ub.area", "ub.country")}
-               WHERE b.${col} > 0 AND (b.${col} ${cmp} a.${col}
-                 OR (b.${col} = a.${col} AND b.id ${cmp} a.id))) END AS rk
-             FROM ${tbl} a
-             JOIN \`user\` ua ON ua.id = a.id AND ua.status = 0
-             WHERE a.${col} > 0 AND a.id IN (${ids})`,
-            AREA_OVERSEAS,
-            AREA_OVERSEAS
-          )
-        ).map((r) => [N(r.id), N(r.rk)])
+      // time 越小越好、3bvs 越大越好；同分 id 与 col 同向（原相关子查询 cmp 复用同语义）
+      cnRanks = await cnRanksByMetric(
+        ids, col, tbl, "id",
+        order === "time" ? "ASC" : "DESC",
+        order === "time" ? "ASC" : "DESC"
       );
     }
   }
