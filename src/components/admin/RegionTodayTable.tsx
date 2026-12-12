@@ -12,6 +12,7 @@
 
 import { Fragment, useState } from "react";
 import { rttColor, RTT_LEGEND } from "./rttColor";
+import { GenderMark } from "@/components/GenderMark";
 import { TitleBadge } from "../Cells";
 import { SUB_TH, SUB_TD } from "./ServerStatusPanel";
 
@@ -193,11 +194,7 @@ export function RegionTodayTable({
                                 >
                                   {p.name}
                                 </a>
-                                <span
-                                  className={`gender ${p.sex ? "male" : "female"} small`}
-                                  style={{ margin: "0 4px 0 5px" }}
-                                  title={p.sex ? "男" : "女"}
-                                />
+                                <GenderMark sex={p.sex} size="small" style={{ margin: "0 4px 0 5px" }} />
                                 <TitleBadge title={p.rank} badgeSize={13} />
                               </td>
                               <td style={{ ...SUB_TD, textAlign: "right" }} className="num">{p.plays.toLocaleString("zh-CN")}</td>

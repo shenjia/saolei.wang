@@ -56,6 +56,7 @@ import { donateYuanPlain } from "@/lib/donate";
 import { ageOf, constellationText } from "@/lib/birth";
 import { resolveAvatarUrl, AVATAR_REVIEW_STATUS, DEFAULT_AVATAR } from "@/lib/avatar";
 import { DefaultAvatar } from "@/components/DefaultAvatar";
+import { GenderMark } from "@/components/GenderMark";
 import { dualTitles } from "@/lib/title-system";
 import { prisma } from "@/lib/db";
 import { SelfAvatar } from "@/components/SelfAvatar";
@@ -426,7 +427,7 @@ export default async function UserViewPage({
               {user.englishName.trim() && <h2>({user.englishName})</h2>}
             </>
           )}
-          <span className={`gender big ${user.sex ? "male" : "female"}`}></span>
+          <GenderMark sex={user.sex} size="big" />
           {/* 2026-10-13 张老师定稿：原「发消息」灰色大按钮改为性别图标右侧的对话气泡小按钮，
               点击弹带遮罩的发信浮窗（输入框同录像评论），成功后屏中弹「发送成功」气泡 */}
           {/* 十二轮（2026-10-25）：按钮常驻——未登录/看自己灰置 + hover 提示 */}

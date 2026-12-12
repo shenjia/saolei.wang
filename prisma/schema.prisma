@@ -52,6 +52,13 @@ model User {
   // 旧「显示年龄与星座」开关 birth_hidden 已于 2026-11-10 分拆为上两列并从生产库删除
   // （分拆次序：①schema 暂留旧列定义上线（纯加法）→②生产回填后 DROP→③摘除定义再上线）
 
+  // 性别显示偏好（2026-12-12 张老师需求，观看者维度——军衔/称号体系同机制）：
+  // true=全站所有玩家的性别标记显示 legacy ♂/♀ 雪碧图图标（默认）；
+  // false=金色 GG / 粉色 MM 文字下标（语言同录像成绩 NF 小标）。
+  // /account 年龄行上方「性别」行内开关；layout 注入 GenderPrefProvider +
+  // 客户端 localStorage 覆盖广播（GenderMark 统一出口）
+  genderIcon Boolean @default(true) @map("gender_icon")
+
   // ---- 反作弊处置（2026-10-27）：客户端探测命中（__op 蜜罐/棋盘注入/整页标记浮层）----
   // 排名模式禁用截止 Unix 秒：命中后 24 小时内无法开启排名模式（WS/上传/入口三处闸）
   rankBanUntil   BigInt @default(0) @map("rank_ban_until") @db.BigInt

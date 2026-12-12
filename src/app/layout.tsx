@@ -24,6 +24,7 @@ import { GlobalSearch } from "@/components/GlobalSearch";
 import TrackPageView from "@/components/TrackPageView";
 import { isManager } from "@/lib/config";
 import { TitleSystemProvider } from "@/components/TitleSystemProvider";
+import { GenderPrefProvider } from "@/components/GenderPrefProvider";
 import { resolveTitleSystem, getThunderKingId } from "@/lib/title-system";
 import { getOpenmsLink } from "@/lib/openms";
 import { OpenmsConsentModal } from "@/components/OpenmsConsentModal";
@@ -122,6 +123,10 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
       <body className={locale === "en" ? "en" : undefined}>
       {/* 语言上下文包裹全站（2026-12-09 i18n）：客户端组件经 useT() 取译文 */}
       <LocaleProvider locale={locale}>
+      {/* 性别显示偏好上下文（2026-12-12 张老师需求）：观看者维度——军衔体系同机制，
+          layout 按登录用户 user.gender_icon 注入（默认 true=图标）；客户端 localStorage
+          覆盖广播，GenderMark 全站所有性别标记按此渲染（关=金色 GG / 粉色 MM 下标） */}
+      <GenderPrefProvider value={me?.genderIcon ?? true}>
       {/* 称号体系上下文包裹全站（2026-10-18 提升：导航「军衔/称号」等 header 内文案也要跟随切换） */}
       {/* 英文站强制军衔体系（2026-12-09 张老师定）：不显示人神界 2008 版，偏好开关一并隐藏 */}
       <TitleSystemProvider value={{ system: locale === "en" ? "m" : titleSystem, thunderKingId }}>
@@ -340,6 +345,7 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
           </div>
         </div>
       </TitleSystemProvider>
+      </GenderPrefProvider>
       </LocaleProvider>
       </body>
     </html>

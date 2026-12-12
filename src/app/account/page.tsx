@@ -18,6 +18,7 @@ import { UserPanel } from "@/components/UserCard";
 import { QqBindLink } from "@/components/QqLogin";
 import { QqAvatarPrompt } from "@/components/QqAvatarPrompt";
 import { AccountVisibilityToggle } from "@/components/AccountVisibilityToggle";
+import { AccountGenderRow } from "@/components/AccountGenderRow";
 import { AccountHeader } from "@/components/AccountHeader";
 import { QQ_OAUTH_ENABLED, areaDisplay } from "@/lib/config";
 import { countryName } from "@/lib/countries";
@@ -163,6 +164,16 @@ export default async function AccountManagePage({
                     <th>{t("英文名")}</th>
                     <td>
                       <div>{user.englishName}</div>
+                    </td>
+                  </tr>
+                  {/* 性别（2026-12-12 张老师需求）：年龄行上方一行——当前性别标记 +
+                      行尾「使用图标」开关（默认开）。偏好是观看者维度（军衔体系同机制）：
+                      关=全站所有玩家性别标记换金色 GG / 粉色 MM 文字下标（同录像 NF
+                      小标语言）。偏好存 user.gender_icon */}
+                  <tr>
+                    <th>{t("性别")}</th>
+                    <td>
+                      <AccountGenderRow sex={user.sex} initialIcon={user.genderIcon} />
                     </td>
                   </tr>
                   {/* 年龄 / 星座（2026-11-03 张老师二改）：各占独立一行；未填生日不显示。

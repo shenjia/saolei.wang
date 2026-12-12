@@ -35,6 +35,7 @@ import { useRouter } from "next/navigation";
 import { LEVEL_NAMES } from "@/lib/config";
 import { scoreTime } from "@/lib/format";
 import { TitleBadge } from "./TitleBadge";
+import { GenderMark } from "./GenderMark";
 import { useT as useTR, useLocale } from "./LocaleProvider";
 
 type TitlePair = { m: string; c: { name: string; color: string } | null };
@@ -109,10 +110,9 @@ function tourStatus(start: number, end: number): string {
   return "已结束（全局搜索比赛状态）";
 }
 
-/** 性别标记（全站 .gender 精灵图：legacy-2013.css 14x14） */
+/** 性别标记（2026-12-12 起走 GenderMark 统一出口：偏好关闭者显示金色 GG / 粉色 MM） */
 function Gender({ sex }: { sex: number }) {
-                                           const tr = useTR();
-  return <span className={`gender ${sex ? "male" : "female"}`} aria-label={sex ? tr("男") : tr("女")} />;
+  return <GenderMark sex={sex} />;
 }
 
 /** 军衔（称号）徽章：TitleBadge 按观看者体系渲染军衔制/旧版称号 */

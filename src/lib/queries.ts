@@ -3364,7 +3364,7 @@ export async function getVideoDetail(id: number): Promise<VideoDetail | null> {
 // ---------- 用户主页 ----------
 
 export interface UserDetail {
-  user: UserBrief & { area: string; avatar: string; createTime: number; lastLoginTime: number; /** ISO 3166-1 alpha-2 国家码（2026-12-10 英文站注册；空串=未填，国内用户 CN） */ country: string; status: number; donateHidden: boolean; ageHidden: boolean; constellationHidden: boolean; followListHidden: boolean; followerListHidden: boolean; followNotifyDisabled: boolean; followBlocklist: string };
+  user: UserBrief & { area: string; avatar: string; createTime: number; lastLoginTime: number; /** ISO 3166-1 alpha-2 国家码（2026-12-10 英文站注册；空串=未填，国内用户 CN） */ country: string; status: number; donateHidden: boolean; ageHidden: boolean; constellationHidden: boolean; /** 性别显示偏好（2026-12-12）：true=图标（默认）；false=金色 GG / 粉色 MM 文字下标 */ genderIcon: boolean; followListHidden: boolean; followerListHidden: boolean; followNotifyDisabled: boolean; followBlocklist: string };
   info: { nickname: string; interest: string | null; qq: string; mouse: string; pad: string; birthday: number } | null;
   stat: { loginTimes: number; loginTime: number; points: number; begVideos: number; intVideos: number; expVideos: number } | null;
   scores: Record<string, { score: number | null; videoId: number | null; date: number | null }>;
@@ -3412,6 +3412,8 @@ export async function getUserDetail(id: number): Promise<UserDetail | null> {
       // true=账户设置关闭，主页资料不显示对应行
       ageHidden: u.ageHidden,
       constellationHidden: u.constellationHidden,
+      // 性别显示偏好（2026-12-12 观看者维度）：true=全站性别用图标（默认）；false=金色 GG / 粉色 MM 文字下标
+      genderIcon: u.genderIcon,
       // 关注系统隐私（2026-11-18）：列表公开双开关 + 新粉丝提醒 + 黑名单原文
       followListHidden: u.followListHidden,
       followerListHidden: u.followerListHidden,

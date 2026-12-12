@@ -129,10 +129,12 @@ export async function getHeaderUser(
   avatarOrigUrl: string;
   sex: number;
   avatarIsDefault: boolean;
+  /** 性别显示偏好（2026-12-12 观看者维度）：true=全站性别用图标（默认）；false=金色 GG / 粉色 MM 下标 */
+  genderIcon: boolean;
 } | null> {
   const u = await prisma.user.findUnique({
     where: { id: BigInt(uid) },
-    select: { chineseName: true, englishName: true, avatar: true, sex: true },
+    select: { chineseName: true, englishName: true, avatar: true, sex: true, genderIcon: true },
   });
   if (!u) return null;
   return {
@@ -142,5 +144,6 @@ export async function getHeaderUser(
     avatarOrigUrl: avatarOrigUrl(uid, u.avatar),
     sex: u.sex,
     avatarIsDefault: isDefaultAvatar(u.avatar),
+    genderIcon: u.genderIcon,
   };
 }

@@ -43,6 +43,7 @@ import Link from "next/link";
 import { Board } from "@/components/Board";
 import { FlopSprites } from "@/components/FlopSprites";
 import { DefaultAvatar } from "@/components/DefaultAvatar";
+import { GenderMark } from "@/components/GenderMark";
 import { RankBadge } from "@/components/RankBadge";
 import { LiveViewersBadge, type LiveViewerName } from "@/core/src/components/LiveViewersBadge";
 import { VideoAnalysisRadar } from "@/components/VideoAnalysis";
@@ -2008,7 +2009,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
               ? <DefaultAvatar sex={host.sex} size="small" className="live_avatar" alt={host.name} />
               : <img className="live_avatar" src={host.avatar} alt={hostDispName} />}
             <Link href={`/user/${uid}`} className="live_gate_name" prefetch={false}>{hostDispName}</Link>
-            <span className={`gender ${host.sex ? "male" : "female"}`} aria-label={host.sex ? t("男") : t("女")} />
+            <GenderMark sex={host.sex} />
             {/* 军衔名 hover 条件气泡（2026-12-01 张老师要求，首页 TitleBadge 同款文案；
                 2026-12-09 气泡加称号全名并按对应色渲染，实元素 .tb_tip 同 TitleBadge）：
                 data-tip 属性保留供宿主定位/灭泡规则使用；预备役等无条件文案的军衔不挂 */}
@@ -2044,7 +2045,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
             : <img className="live_avatar" src={host.avatar} alt={hostDispName} />}
           <Link href={`/user/${uid}`} className="live_host_name" prefetch={false}>{hostDispName}</Link>
           {/* 英文名不再显示（2026-11-27 21:12 张老师定）；英文站主名即英文名（2026-12-10） */}
-          <span className={`gender ${host.sex ? "male" : "female"}`} aria-label={host.sex ? t("男") : t("女") } />
+          <GenderMark sex={host.sex} />
           {/* 军衔名 hover 条件气泡（2026-12-01 张老师要求，首页 TitleBadge 同款文案；
               2026-12-09 气泡加称号全名并按对应色渲染，实元素 .tb_tip 同 TitleBadge）：
               data-tip 属性保留供宿主定位/灭泡规则使用；预备役等无条件文案的军衔不挂 */}

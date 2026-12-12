@@ -17,6 +17,7 @@ import { RelTime } from "@/components/RelTime";
 import { formatDate } from "@/lib/format";
 import { title as militaryTitle } from "@/lib/assess";
 import { getThunderKingThreshold } from "@/lib/title-system";
+import { GenderMark } from "@/components/GenderMark";
 import { TitleBadge } from "@/components/TitleBadge";
 import { getVsDuelsOverview, getVsRecentDuels, getVsTopLaunchers, getVsTopTargets } from "@/lib/admin/vsstats";
 
@@ -70,11 +71,7 @@ export default async function AdminVsPage({ searchParams }: { searchParams: Prom
       <Link className="link" href={`/admin/users/${uid}`}>
         {name}
       </Link>
-      <span
-        className={`gender ${sex ? "male" : "female"} small`}
-        style={{ margin: "0 4px 0 7px", verticalAlign: "-2px" }}
-        aria-label={sex ? "男" : "女"}
-      />
+      <GenderMark sex={sex} size="small" style={{ margin: "0 4px 0 7px", verticalAlign: "-2px" }} />
       <TitleBadge title={militaryTitle(exp, kTh)} />
     </span>
   );

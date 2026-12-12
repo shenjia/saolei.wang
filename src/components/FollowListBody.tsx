@@ -13,6 +13,7 @@ import type { FollowListRow } from "@/lib/follow";
 import { DefaultAvatar } from "./DefaultAvatar";
 import { AvatarImg } from "./AvatarImg";
 import { TitleBadge } from "./TitleBadge";
+import { GenderMark } from "./GenderMark";
 import { RelTime } from "./RelTime";
 import { toast } from "./Toast";
 import { TIME_YEAR } from "@/lib/format";
@@ -108,7 +109,7 @@ function FollowRow({
           <Link className="avatar_link fol_name" href={`/user/${row.id}`} target="_blank" prefetch={false}>
             {name}
           </Link>
-          <span className={`gender ${row.sex ? "male" : "female"} small`}></span>
+          <GenderMark sex={row.sex} size="small" />
           <TitleBadge title={row.title} classic={row.classic} link />
         </span>
       </td>

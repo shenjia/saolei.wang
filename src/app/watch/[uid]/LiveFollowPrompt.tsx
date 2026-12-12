@@ -17,6 +17,7 @@
 import { useCallback, useEffect, useRef } from "react";
 import { confirmDialog } from "@/components/Confirm";
 import { RankBadge } from "@/components/RankBadge";
+import { GenderMark } from "@/components/GenderMark";
 import { toast } from "@/components/Toast";
 import { useT, useLocale } from "@/components/LocaleProvider";
 import { makeT, type TFunction } from "@/lib/i18n/core";
@@ -126,7 +127,7 @@ export function LiveFollowPrompt({
         <div className="live_follow_body">
           <div className="live_follow_rank">
             <span className="live_follow_player">{name}</span>
-            <span className={`gender ${sex ? "male" : "female"}`} title={sex ? tr("男") : tr("女")} />
+            <GenderMark sex={sex} />
             {/* 中文站维持原一行（名 ♂ 徽章 军衔名）；英文站（2026-12-11 张老师定）：
                 徽章+军衔全称落玩家名下一行（.live_follow_rank_sub）——全称 Second
                 Lieutenant 式三词较长，与姓名同行放不下 */}

@@ -36,6 +36,7 @@
 
 import { Fragment, useState } from "react";
 import { rttColor, RTT_LEGEND } from "./rttColor";
+import { GenderMark } from "@/components/GenderMark";
 import { TitleBadge } from "../Cells";
 
 /* 展开子表单元格样式（紧凑小字号，暗底与主表区分；导出供今日地区明细行展开复用） */
@@ -297,11 +298,7 @@ export function ServerStatusPanel({
                                   {p.name}
                                 </a>
                                 {/* 性别小标记 + 军衔徽章（2026-11-02 三次：并入玩家列，不单独成列） */}
-                                <span
-                                  className={`gender ${p.sex ? "male" : "female"} small`}
-                                  style={{ margin: "0 4px 0 5px" }}
-                                  title={p.sex ? "男" : "女"}
-                                />
+                                <GenderMark sex={p.sex} size="small" style={{ margin: "0 4px 0 5px" }} />
                                 <TitleBadge title={p.rank} badgeSize={13} />
                               </td>
                               {/* 对局数字金色=正在对局中（2026-11-11，同主表进行中对局色） */}

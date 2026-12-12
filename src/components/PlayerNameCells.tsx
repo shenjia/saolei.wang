@@ -20,6 +20,7 @@ import { resolveAvatarUrl } from "@/lib/avatar";
 import { smallAvatarUrlFor } from "@/lib/small-avatar";
 import { ActLine } from "./ActLine";
 import { AvatarImg } from "./AvatarImg";
+import { GenderMark } from "./GenderMark";
 import { useLocale } from "./LocaleProvider";
 import { playerDisplayName, translateNumbered } from "@/lib/i18n/core";
 
@@ -103,7 +104,7 @@ export function AvatarCell({
       ) : (
         <span className={`avatar_link ${className}`}>{shown}</span>
       )}
-      <span className={`gender ${sex ? "male" : "female"} ${gender}`}></span>
+      <GenderMark sex={sex} size={gender === "small" ? "small" : gender === "big" ? "big" : ""} />
     </>
   );
 }
@@ -189,7 +190,7 @@ export function RankingName({
           </span>
         </Link>
       </span>
-      <span className={`gender ${sex ? "male" : "female"} small`}></span>
+      <GenderMark sex={sex} size="small" />
       {act ? (
         <span className={`act_dot act_${act}`} title={actTip ? translateNumbered(locale, actTip) : undefined}>
           .

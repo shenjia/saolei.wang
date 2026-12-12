@@ -28,6 +28,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DefaultAvatar } from "@/components/DefaultAvatar";
 import { RankBadge } from "@/components/RankBadge";
+import { GenderMark } from "@/components/GenderMark";
 import { sfxPlay, sfxPrefetch } from "@/lib/sfx";
 import { LEVEL_NAMES, type VideoLevel } from "@/lib/config";
 import { useT, useLocale, usePlayerName } from "@/components/LocaleProvider";
@@ -180,7 +181,7 @@ function LiveNotifyCard({
           : /* eslint-disable-next-line @next/next/no-img-element */
             <img className="live_notify_avatar" src={s.avatar} alt={s.name} />}
         <span className="live_notify_name">{dispOf({ chineseName: s.name, englishName: s.en })}</span>
-        <span className={`gender ${s.sex ? "male" : "female"}`} aria-label={s.sex ? t("男") : t("女")} />
+        <GenderMark sex={s.sex} />
         <span className="live_notify_rank">
           {/* 军衔图标只中文站显示（2026-12-10 张老师定：英文站隐藏图标、只留缩写文字） */}
           {!isEn && <RankBadge title={s.title} />}
