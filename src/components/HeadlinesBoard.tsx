@@ -1,9 +1,11 @@
-// 首页头条板块（2026-12-12 四类新口径 + 全部/纪录/比赛筛选器；12-11 张老师定「TOP 成绩先下掉，
+// 首页头条板块（2026-12-12 四类新口径 + 全部/晋升/比赛筛选器；12-11 张老师定「TOP 成绩先下掉，
 // 想清楚了再加」，原①TOP20 成绩 video 行渲染随 queries.ts 一并移除，完整实现在 d4a7d6ab 历史）：
 // 固定 9 席精选，候选统一动态排序竞争席位（张老师定：不做固定席位混排）。
-// 筛选器二轮口径（12-12 张老师指正「比赛档恒空」）：全部=统一动态排序 9 席；纪录=池内 news 行
-// （①②④）；比赛=独立列表（③记录刷新/⑤启动报名/⑥结束行按动态时刻倒序前 9，
-// 见 queries.ts getHomeHeadlines.compRows——比赛行按衰减必然掉出统一池，共享池下比赛档恒空）。
+// 筛选器二轮口径（12-12 张老师指正「比赛档恒空」）：全部=统一动态排序 9 席；晋升=池内带 SUB
+// 大关标签的 news 行（12-12 三轮张老师定：晋升档只显示 SUB 标签头条，subMilestone 判定，
+// 见 sub-milestone.ts 单一数据源）；比赛=独立列表（③记录刷新/⑤启动报名/⑥结束行按动态
+// 时刻倒序前 9，见 queries.ts getHomeHeadlines.compRows——比赛行按衰减必然掉出统一池，
+// 共享池下比赛档恒空）。
 // tabs 布局二轮（同日指正）：标题+tabs 同排（全站 .news_head 形态，同首页新闻板块），
 // 底线只随 tabs 内容宽——不再独立成行撑满。
 // 行渲染：news 行与新闻流完全同款（NewsCellView，BV 极值/SUB 标签/概率气泡全保留）；
@@ -23,6 +25,7 @@ import { FitBadge } from "./FitBadge";
 import { RelTime } from "./RelTime";
 import { getI18n } from "@/lib/i18n/server";
 import { localizedText } from "@/lib/i18n/core";
+import { subMilestone } from "@/lib/sub-milestone";
 import { TIME_YEAR, isRecent } from "@/lib/format";
 import { fmtTourScore } from "@/lib/tour-metric";
 import { HeadlinesTabs } from "./HeadlinesTabs";
@@ -145,18 +148,23 @@ export async function HeadlinesBoard({
       </tr>
     );
   };
-  // 全部档行集：统一动态排序位次编号；纪录档=池内 news 行复用同一节点（位次即全部档位次）
+  // 全部档行集：统一动态排序位次编号；晋升档=池内 news 行中带 SUB 大关标签的子集
+  // （12-12 三轮张老师定「晋升只显示 SUB 标签头条」；判定与动态标签渲染同一份 subMilestone），
+  // 复用全部档同一节点（位次即全部档位次）
   const allRows = items.map((row, i) => {
     if (row.kind === "news") {
       const meta = metaOf(metas, i);
+      // details 入参口径同 NewsCellView：od=动态类型 / lv=级别 / or=刷新前个人纪录（ms，首创 0）/ cr=新成绩（ms）
+      const d = row.news.details as { od?: string; lv?: string; or?: number; cr?: number };
+      const hasSub = subMilestone(d.od, d.lv, d.or ?? 0, d.cr ?? 0) !== null;
       return {
-        tab: "record" as const,
+        inRecord: hasSub,
         node: (
           <NewsCellView key={`n${row.news.id}`} news={row.news} title={meta.title} classic={meta.classic} rank={i + 1} />
         ),
       };
     }
-    return { tab: "comp" as const, node: tourRowNode(row, metaOf(metas, i), i + 1) };
+    return { inRecord: false, node: tourRowNode(row, metaOf(metas, i), i + 1) };
   });
   // 比赛档行集：独立列表、独立编号（同一比赛行在两档各渲染一份，位次互不干扰）
   const compRows = compItems.map((row, i) => tourRowNode(row as HeadlineTourKindRow, metaOf(compMetas, i), i + 1));
@@ -166,7 +174,7 @@ export async function HeadlinesBoard({
       <span
         className="star_help"
         data-tip={t(
-          "筛选器可按「纪录 / 比赛」分档查看：纪录=各级别时间 / 3BV/s / STNB 进入全站 TOP200 的新纪录、刷新全站 3BV 最大或最小界限的录像、SUB 大关（SUB100~SUB30）高级时间纪录；比赛=比赛报名/进行中、比赛结束（含冠军）与各比赛最近三条比赛记录刷新，按动态时间倒序独立列出。全部档下所有符合头条标准的候选一起按“TOP质量系数（1.4 − 0.2·lg(TOP排名)，限 0.7~1.4）÷ 动态天数^1.2”排序取前 9 条：质量越高，停留时间越长。"
+          "筛选器可按「晋升 / 比赛」分档查看：晋升=带 SUB 大关标签（SUB100~SUB30）的高级时间新纪录；比赛=比赛报名/进行中、比赛结束（含冠军）与各比赛最近三条比赛记录刷新，按动态时间倒序独立列出。全部档下所有符合头条标准的候选一起按“TOP质量系数（1.4 − 0.2·lg(TOP排名)，限 0.7~1.4）÷ 动态天数^1.2”排序取前 9 条：质量越高，停留时间越长。"
         )}
       >
         <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
@@ -182,9 +190,9 @@ export async function HeadlinesBoard({
       <HeadlinesTabs
         title={title}
         all={allRows.map((r) => r.node)}
-        record={allRows.filter((r) => r.tab === "record").map((r) => r.node)}
+        record={allRows.filter((r) => r.inRecord).map((r) => r.node)}
         comp={compRows}
-        labels={{ all: t("全部"), record: t("纪录"), comp: t("比赛") }}
+        labels={{ all: t("全部"), record: t("晋升"), comp: t("比赛") }}
         empty={t("还没有记录。")}
       />
     </div>
