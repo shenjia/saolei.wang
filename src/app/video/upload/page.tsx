@@ -31,7 +31,9 @@ export default async function VideoUploadPage() {
   return (
     <div id="page" className="main">
       <div className="video_upload box center">
-        <h1>{t("上传录像")}</h1>
+        {/* 2026-12-12 张老师：语境拆键「上传录像（上传页标题）」——en=Upload video，
+            与首页统计模块的「上传录像」（Uploaded videos）同文异译，zh 展示不变 */}
+        <h1>{t("上传录像（上传页标题）")}</h1>
         {/* 支持格式说明（2026-11-02 张老师：从规则板块拿回标题下作正文，原样式；
             2026-11-07 补 Viennasweeper 4.0.0b2 rmv——版本闸见 rawvf.checkProgramVersion；
             11:35 张老师改版式：一行三项（元扫雷殿后），ul 换回段落（li 字号偏小），
