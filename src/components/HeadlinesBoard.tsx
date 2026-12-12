@@ -60,7 +60,9 @@ export async function HeadlinesBoard({
     );
     // ③行文案（张老师 2026-12-12 四轮定）：「XXX 刷新了？？？的赛事纪录 YYY」
     // ？？？=比赛简称带链接（title 全称）；YYY=该玩家比赛总分按计分项格式化，同样可点；
-    // 「的赛事纪录」色 #939387（张老师指定）
+    // 「的赛事纪录」色 #939387（张老师指定）。
+    // 七轮（张老师定）：中文版「的」单独深灰 #636359、左右加空格；EN 的 "'s" 必须紧贴
+    // 简称不能拆，保持整段 's tournament record 原样
     if (row.kind === "tour") {
       return (
         <tr key={`t${tour.comp.id}-${rank}`}>
@@ -72,7 +74,15 @@ export async function HeadlinesBoard({
             <Link href={link} target="_blank" prefetch={false} className="score news_article news_finish_comp" title={fullName}>
               {localizedText(locale, tour.comp.shortName, tour.comp.shortNameEn)}
             </Link>
-            <span className="comp_record_word">{t("的赛事纪录")}</span>{" "}
+            {locale === "en" ? (
+              <span className="comp_record_word">{t("的赛事纪录")}</span>
+            ) : (
+              <>
+                {" "}
+                <span className="comp_record_of">{t("的")}</span>{" "}
+                <span className="comp_record_word">{t("赛事纪录")}</span>{" "}
+              </>
+            )}
             <Link href={link} target="_blank" prefetch={false} className="score record_score">
               {fmtTourScore(row.tour.metric, row.tour.score)}
             </Link>

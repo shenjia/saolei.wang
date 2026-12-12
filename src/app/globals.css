@@ -5759,9 +5759,13 @@ body #page.ranking_old .ranking_box {
   font-size: 16px;
   font-weight: bold;
 }
-/* ③行「的赛事纪录」（2026-12-12 四轮张老师定）：#939387（legacy 正文灰，非链接非成绩位） */
+/* ③行「的赛事纪录」（2026-12-12 四轮张老师定）：#939387（legacy 正文灰，非链接非成绩位）；
+   七轮：中文版「的」单独深灰 #636359（comp_record_of，左右空格由 JSX 排版） */
 #headlines .comp_record_word {
   color: #939387;
+}
+#headlines .comp_record_of {
+  color: #636359;
 }
 #headlines .score {
   color: #fdc61a;
