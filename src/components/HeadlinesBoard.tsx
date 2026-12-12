@@ -9,7 +9,8 @@
 // 行渲染：news 行与新闻流完全同款（NewsCellView，BV 极值/SUB 标签/概率气泡全保留）；
 // ③tour 行「刷新了？？？的赛事纪录 YYY」（？？？=比赛简称带链接，YYY=玩家总分）；
 // ⑤start 行「比赛 全称 报名进行中/正在举行」（张老师口径：点击比赛全称到详情页）；
-// ⑥end 行「{比赛全称} 已结束！冠军：XXX」（四轮张老师口径：去「比赛」开头/去完赛人数/金色）。
+// ⑥end 行「{比赛全称} 已结束！冠军：XXX」（四轮张老师口径：去「比赛」开头/去完赛人数/金色）；
+//        英文版五轮改「XXX won yyy」（玩家名在前，yyy=比赛全名）。
 // news 行不参与 24h 合并计数（recordTimes24h 恒 0）；
 // 标题尾问号 = 热门录像同款 star_help + data-tip 规则气泡（朝下弹出、允许多行）。
 
@@ -97,9 +98,26 @@ export async function HeadlinesBoard({
         </tr>
       );
     }
-    // ⑥行（比赛结束，2026-12-12 张老师口径）：「{比赛全称} 已结束！冠军：XXX」
+    // ⑥行（比赛结束，2026-12-12 张老师口径）：中文「{比赛全称} 已结束！冠军：XXX」
     // 四轮改版（张老师定）：去开头「比赛」二字；比赛全称与人名字体同款（.avatar_link）；
-    // 去完赛人数（不上头条）；文案「已结束！冠军：」金色（同官方事件 .comp_ev_official）
+    // 去完赛人数（不上头条）；文案「已结束！冠军：」金色（同官方事件 .comp_ev_official）。
+    // 英文版五轮定（张老师）：版式改「XXX won yyy」——玩家名在前，yyy=比赛全名
+    if (locale === "en") {
+      return (
+        <tr key={`e${tour.comp.id}-${rank}`}>
+          <td>
+            <span className="hl_rank">{rank}</span>
+            <AvatarCell id={row.tour.player.uid} name={row.tour.player.name} englishName={row.tour.player.englishName} sex={row.tour.player.sex} className="author" gender="small" link />
+            <FitBadge title={meta.title} classic={meta.classic} link hideName />
+            <b className="comp_ev_official">{t("赢得了")}</b>{" "}
+            <Link href={link} target="_blank" prefetch={false} className="avatar_link" title={fullName}>
+              {fullName}
+            </Link>
+          </td>
+          {timeCell}
+        </tr>
+      );
+    }
     return (
       <tr key={`e${tour.comp.id}-${rank}`}>
         <td>
@@ -109,7 +127,7 @@ export async function HeadlinesBoard({
           </Link>{" "}
           <b className="comp_ev_official">{t("已结束！冠军：")}</b>
           <AvatarCell id={row.tour.player.uid} name={row.tour.player.name} englishName={row.tour.player.englishName} sex={row.tour.player.sex} className="author" gender="small" link />
-          <FitBadge title={meta.title} classic={meta.classic} link hideName={locale === "en"} />
+          <FitBadge title={meta.title} classic={meta.classic} link />
         </td>
         {timeCell}
       </tr>

@@ -21,6 +21,9 @@ import { localizedText } from "@/lib/i18n/core";
 import { subMilestone } from "@/lib/sub-milestone";
 import { rareProbability } from "@/lib/bbv-probability";
 
+/** 级别→样式类（同 VideoRare/排行榜单一口径）：BV 极值行 hover 级别变色用 */
+const LEVEL_CLS: Record<VideoLevel, string> = { beg: "lv_beg", int: "lv_int", exp: "lv_exp" };
+
 function formatScore(order: string, value: number): string {
   return order === "time" ? scoreTime(value) : score3bvs(value);
 }
@@ -201,7 +204,7 @@ export function NewsCellView({ news, title, classic, rank }: { news: NewsItem; t
                   })}
                 </span>
                 {" "}
-                <Link href={`/video/${news.reference}`} target="_blank" prefetch={false} className="score record_score bv_prob">
+                <Link href={`/video/${news.reference}`} target="_blank" prefetch={false} className={`score record_score bv_prob ${LEVEL_CLS[(d.lv ?? "exp") as VideoLevel] ?? ""}`}>
                   {news.bvValue}
                   {/* BV 下标（2026-12-12 张老师定）：同右侧稀有地图板块 .bv_unit 样式 */}
                   <span className="bv_unit">BV</span>

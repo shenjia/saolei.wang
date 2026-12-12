@@ -597,6 +597,58 @@ async function rankTourPlayers(cid: bigint) {
   return [...scores.entries()].sort((a, b) => compareTourScores(a[1], b[1], parseScoreConfig(input.comp.scoreMode, input.comp.scoreConfig)?.desc ?? false, tMap.get(a[0]), tMap.get(b[0])));
 }
 
+/** 首页头条③路「刷新第一名成绩」时间线（2026-12-12 张老师定：每赛最近三条指的是
+ *  比赛最好成绩（第一名成绩）被刷新的最近三次，不是最后提交成绩的三个玩家——
+ *  后者实测会出「最后完赛的三个人，根本不是前三名」）。
+ *  逐人按录像上传时间序做前缀算分（scoreAppearTimes 同款 O(n²)，比赛规模小可忽略），
+ *  产出全部「总分变化」事件；按时刻升序维护全局最优（desc=true 总分更大更优，否则
+ *  更小更优），严格更优计一次刷新（持平不算，与排行榜「同分先出现者排前」一致）。
+ *  返回全部刷新事件按时刻升序：score=刷新后的第一名总分（score 域），
+ *  t=刷新时刻（该盘录像上传时刻，即总分出现时刻口径）。 */
+export async function getTourBestRefreshes(
+  compId: number
+): Promise<{ uid: number; score: number; t: number }[]> {
+  const input = await loadTourScoreInput(BigInt(compId));
+  if (!input) return [];
+  const conf = parseScoreConfig(input.comp.scoreMode, input.comp.scoreConfig);
+  if (!conf) return [];
+  const desc = conf.desc;
+  const includeLv = input.comp.includeLevels.split(",").map((x) => x.trim()).filter(Boolean);
+  const lvAllowed = new Set(includeLv);
+  type Vid = (typeof input.tourVids)[number];
+  const byUser = new Map<number, Vid[]>();
+  for (const v of input.tourVids) {
+    if (!(v.value > 0) || v.noRecord || !lvAllowed.has(v.level)) continue;
+    const uid = Number(v.user);
+    const list = byUser.get(uid);
+    if (list) list.push(v);
+    else byUser.set(uid, [v]);
+  }
+  // 逐人「总分变化」事件：只有新盘有效才可能改变总分（无效盘直接跳过，省一次算分）
+  const events: { uid: number; score: number; t: number }[] = [];
+  for (const [uid, list] of byUser) {
+    const asc = list.slice().sort((a, b) => a.t - b.t);
+    let prev: number | null = null;
+    for (let k = 1; k <= asc.length; k++) {
+      const s = computePlayerScores(input.comp.scoreMode, input.comp.scoreConfig, asc.slice(0, k), includeLv).get(uid);
+      if (!s || s.score === prev) continue;
+      prev = s.score;
+      events.push({ uid, score: s.score, t: asc[k - 1]!.t });
+    }
+  }
+  events.sort((a, b) => a.t - b.t || a.uid - b.uid);
+  // 全局最优演进：严格更优才算一次「刷新第一名成绩」
+  const out: { uid: number; score: number; t: number }[] = [];
+  let best: number | null = null;
+  for (const e of events) {
+    if (best === null || (desc ? e.score > best : e.score < best)) {
+      best = e.score;
+      out.push(e);
+    }
+  }
+  return out;
+}
+
 /** 重建一场比赛的排名快照（事务内原子）：推进 rank_rev → 删旧快照 → 插新快照，
  *  并把「快照对应的 rev + 重建时刻」记回 tournament.rank_snap_rev / rank_snap_at。
  *  过期判据只看 tournament 这两列（一次主键查询），不聚合快照表——空快照比赛

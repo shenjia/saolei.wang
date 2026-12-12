@@ -16829,6 +16829,21 @@ body.en #video_rare td.user .avatar_link {
     display: none;
   }
 }
+/* BV 极值行 hover 级别变色（2026-12-12 张老师定，同稀有地图板块 #video_rare
+   行 hover 颜色切换规则）：BV 数字静态亮灰不变，行 hover 时按级别
+   beg 绿 #a6e22e / int 橙 #f79646 / exp 黄 #fdc61d。
+   ⚠️ 优先级：须压过 .record_score 静态色 :is(...) a.score.record_score 的 (1,2,1)
+   和链接自身 :hover 色 (1,3,1)——本组 (1,6,1) 稳赢（行 hover 时鼠标悬在数字上
+   仍保持级别色，不被 :hover 绿覆盖） */
+:is(#news, #headlines) tr:hover a.score.record_score.bv_prob.lv_beg {
+  color: #a6e22e;
+}
+:is(#news, #headlines) tr:hover a.score.record_score.bv_prob.lv_int {
+  color: #f79646;
+}
+:is(#news, #headlines) tr:hover a.score.record_score.bv_prob.lv_exp {
+  color: #fdc61d;
+}
 #video_rare td.score a[data-tip]::before {
   content: "";
   position: absolute;
