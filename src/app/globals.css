@@ -7677,7 +7677,12 @@ body #page.two_columns li.main {
      （display 切换无 0.08s 淡入，肉眼无感；触屏端 tip_bubble 已有同款先例）。
      范围与上方横滑容器同口径（.box:has 三类），含排名表变体 .ranking_name a；
      .user_card 盒已在上条豁免为 overflow-x:visible，气泡本就出盒显示、不必收录。
-     真实表格溢出（如 881~960 视口主栏录像表自然宽超盒）仍走横滑兜底，不受影响。 */
+     真实表格溢出（如 881~960 视口主栏录像表自然宽超盒）仍走横滑兜底，不受影响。
+     2026-12-12 补判例（张老师报告：首页头条出纵向滚动条、热门录像/稀有地图出水平
+     滚动条）：本清单写定时（11-11）板块标题问号 star_help 的规则气泡尚未上首页，
+     其 ::after（opacity:0 常驻占位）漏收——头条英文版长气泡下缘悬出盒底撑出
+     scrollHeight（纵向滚动条）、热门/稀有气泡右缘悬出盒右撑出 scrollWidth。
+     补收 h2 .star_help::after 三类盒全覆盖（纵向 scrollable overflow 同机理）。 */
   body #page .box:has(.table) :is(a.title, span.title, span.record, span.reltime)[data-tip]::after,
   body #page .box:has(.table) del[data-tip]::after,
   body #page .box:has(.table) .bbs_star::after,
@@ -7695,7 +7700,10 @@ body #page.two_columns li.main {
   body #page .box:has(.scores) .bbs_star::after,
   body #page .box:has(.scores) .bbs_top::after,
   body #page .box:has(.scores) :is(a.avatar_link, .ranking_name a) .pt_bubble,
-  body #page .box:has(.scores) :is(a.title, span.title) .tb_tip {
+  body #page .box:has(.scores) :is(a.title, span.title) .tb_tip,
+  body #page .box:has(.table) h2 .star_help::after,
+  body #page .box:has(.ranking_table) h2 .star_help::after,
+  body #page .box:has(.scores) h2 .star_help::after {
     display: none;
   }
   body #page .box:has(.table) :is(a.title, span.title, span.record, span.reltime)[data-tip]:hover::after,
@@ -7715,7 +7723,10 @@ body #page.two_columns li.main {
   body #page .box:has(.scores) .bbs_star:hover::after,
   body #page .box:has(.scores) .bbs_top:hover::after,
   body #page .box:has(.scores) :is(a.avatar_link, .ranking_name a):hover .pt_bubble,
-  body #page .box:has(.scores) :is(a.title, span.title):hover .tb_tip {
+  body #page .box:has(.scores) :is(a.title, span.title):hover .tb_tip,
+  body #page .box:has(.table) h2 .star_help:hover::after,
+  body #page .box:has(.ranking_table) h2 .star_help:hover::after,
+  body #page .box:has(.scores) h2 .star_help:hover::after {
     display: block;
   }
   /* 右列相对时间/无效成绩气泡右对齐防 hover 闪条：居中弹（left:50%
@@ -8258,8 +8269,6 @@ body #page {
 .news_head h1 {
   margin: 0;
 }
-/* 头条板块（2026-12-12）：标题+tabs 同排复用 .news_head，h2 同 h1 清 legacy 边距
-   （否则 flex-end 对齐时底线/文字错位，与当年 h1 同一坑） */
 /* 头条板块（2026-12-12）：标题+tabs 同排复用 .news_head，h2 同 h1 清 legacy 边距。
    ⚠️ 必须带 #headlines 前缀——#headlines h2 { margin: 0 0 19.5px } 是 ID 选择器，
    单 .news_head h2 压不住（实测标题被 19.5px 下边距抬离 tabs 底线，23:02 张老师指正） */
@@ -16698,10 +16707,20 @@ a.cheat_rep_link:hover {
   padding-right: 0;
   color: #ddddcf;
 }
+/* BV 小标 absolute 悬挂（2026-12-12 滚动条修复）：原 in-flow 占 ~21px，叠加
+   作者+级别列后表格 min-content 217 > 内容缘 210，881~1188 横滑带下恒出滚动条
+   （zh 7px / en 5px）。改同录像区 NF 小标的悬挂判例——left:100% 挂进板块
+   30px padding（30px > BV 宽 ~18px + 间距，不探出外框），表格 min-content
+   回到 196，恒不出滚动条；静态/hover 视觉位置不变（原 3px 间距 → margin 3px）。 */
 #video_rare td.score .bv_unit {
+  position: absolute;
+  left: 100%;
+  top: 50%;
+  transform: translateY(-50%);
+  margin-left: 3px;
   color: #999994;
   font-size: 11px;
-  margin-left: 3px;
+  line-height: 1;
 }
 #video_rare td.score a {
   color: inherit;
@@ -21686,11 +21705,8 @@ html.op-fakefs .owb {
   width: 100%; /* 容器是 flex 列 + align-items:center，名单要撑满整行 */
   box-sizing: border-box;
 }
-/* 英文站每行 4 个（2026-12-11 张老师定「英文版放宽到一行4张」——恢复 ffc5238f，
-   12-10 曾按「先用一行5列的宽度看看行不行」在 49c42e8e 回退，实测英文名显示不全）：
-   英文名比中文长，5 个一列太挤；中文站保持 5 不变。窄屏断点（下方 media query）
-   按宽度照常递减。⚠️ 依赖 html[lang=en] 属性——/online 曾因 proxy 不响应 ?lang=
-   恒渲染 zh-CN 导致选择器永不匹配（2026-12-11 已修，e3af8800） */
+/* 英文站每行 4 个（2026-12-10 张老师定「必要时一行5改4」）：英文名比中文长，
+   5 个一列太挤；中文站保持 5 不变。窄屏断点（下方 media query）按宽度照常递减 */
 html[lang="en"] .owb_list {
   --owb-per-row: 4;
 }
