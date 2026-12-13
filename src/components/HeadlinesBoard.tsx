@@ -10,6 +10,7 @@
 // tabs 布局二轮（同日指正）：标题+tabs 同排（全站 .news_head 形态，同首页新闻板块），
 // 底线只随 tabs 内容宽——不再独立成行撑满。
 // 行渲染：news 行与新闻流完全同款（NewsCellView，BV 极值/SUB 标签/概率气泡全保留）；
+// ②BV 界限行（2026-12-13 独立 video 路的合成动态行）复用同一 NewsCellView 的 BV 极值形态；
 // ③tour 行「刷新了？？？的赛事纪录 YYY」（？？？=比赛简称带链接，YYY=玩家总分）；
 // ⑤start 行「比赛 全称 报名进行中/正在举行」（张老师口径：点击比赛全称到详情页）；
 // ⑥end 行「{比赛全称} 已结束！冠军：XXX」（四轮张老师口径：去「比赛」开头/去完赛人数/金色）；
@@ -154,11 +155,13 @@ export async function HeadlinesBoard({
     );
   };
   // 全部档行集：统一动态排序位次编号
+  // ② bv 行（2026-12-13 张老师定独立 video 路）是合成动态行，与 news 行共用 NewsCellView
+  // 的 BV 极值形态（「刷新了 最小中级BV纪录 24」+ 概率气泡 + 英文版），key 用路内独立标识
   const allRows = items.map((row, i) =>
-    row.kind === "news" ? (
+    row.kind === "news" || row.kind === "bv" ? (
       <NewsCellView
-        key={`n${row.news.id}`}
-        news={row.news}
+        key={row.kind === "bv" ? `b${row.bv.level}-${row.bv.extreme}-${row.bv.videoId}` : `n${row.news.id}`}
+        news={row.kind === "bv" ? row.bv.news : row.news}
         title={metaOf(metas, i).title}
         classic={metaOf(metas, i).classic}
         rank={i + 1}

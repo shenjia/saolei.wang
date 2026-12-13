@@ -213,11 +213,13 @@ export default async function HomePage() {
   const videoFeedKey = videos.map((v) => `${v.id}:${v.status}`).join("-");
   // 头条行称号双体系（2026-12-12 张老师定，与新闻流同适配）：news 行与新闻流同口径
   // （recordNewsExpTime 按行内快照+本盘 real_time 取有效评定时间，classic 走 getNews 的
-  // authorTitles）；tour 行（比赛第 1 名）带 getTourRanking 的 dualTitles 评定值。
+  // authorTitles）；② bv 行（2026-12-13 独立 video 路的合成行）同 news 口径评定；
+  // tour 行（比赛第 1 名）带 getTourRanking 的 dualTitles 评定值。
   // （原①video 行军衔评定随 2026-12-11「TOP 成绩先下掉」一并移除，加回时从 d4a7d6ab 取）
   const headlineMetaOf = (r: (typeof headlineData.rows)[number]) => {
-    if (r.kind === "news") {
-      const n = r.news;
+    if (r.kind === "news" || r.kind === "bv") {
+      // ② bv 行的合成 NewsItem 在 r.bv.news（行主体是 BV 界限档），news 行在 r.news
+      const n = r.kind === "bv" ? r.bv.news : r.news;
       return {
         title: assessTitle(recordNewsExpTime(n.expTime, n.details, n.videoRealTime), kingTh),
         classic: n.authorTitles?.c ?? null,

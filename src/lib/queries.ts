@@ -123,7 +123,7 @@ export interface NewsItem {
   recordTimes24h: number;
   /** 头条 BV 极值行（2026-12-12 张老师定）：该行因「级别全站 3BV 最大/最小录像」进头条时
    *  换形态渲染「刷新了 最大高级BV纪录 275」，成绩位显示 BV 数字（无提升值/SUB 标签）；
-   *  仅头条板块带出（getNews 路径恒 undefined） */
+   *  仅头条板块带出（含 2026-12-13 起 ② 独立 video 路的合成行；getNews 路径恒 undefined） */
   bvExtreme?: "max" | "min";
   /** BV 极值行的 board_3bv 值（配 bvExtreme） */
   bvValue?: number;
@@ -642,11 +642,16 @@ function newsTimesMap(rows: { id: bigint; times?: bigint | null }[]): Map<number
 // 新闻流之上的固定 9 席精选（不翻页），候选两路汇聚后统一动态排序（张老师定：
 // 不做固定席位混排，所有符合头条标准的候选一起按动态排序竞争 9 席；前端筛选器
 // 全部/纪录档是对这 9 席按类别显隐，见 HeadlinesTabs）：
-// news 路（①②④，候选集＝当前首页新闻口径可见行的子集，newsFeedSqlParts({home:true}) 全套：
+// news 路（①④，候选集＝当前首页新闻口径可见行的子集，newsFeedSqlParts({home:true}) 全套：
 //   类型白名单 + 首创行/exp_time/ranked 闸 + 3BV/s 500 名闸 + 同人合并隐藏）：
 //   ① 各级别时间 / 3BV/s / STNB 进入全站 TOP200 的新纪录（cr 与第 200 名阈值比）；
-//   ② 各级别刷新全站 3BV 最大或最小界限的录像（vi.board_3bv 达当前极值，board_3bv 才是口径表）；
 //   ④ 刷出整数 SUB 标签（限 100 以内）的高级时间纪录（subMilestone 同口径跨档：or ≥ g 且 cr < g）；
+// bv 路（②，独立 video 路，2026-12-13 张老师定「保留 24 为真·全站最小中级 BV」）：
+//   ② 各级别全站 3BV 最大/最小界限的保持者录像——由 headline_bv_extreme 极值反查
+//      status<>BANNED 全部录像（含运气盘/待审，同极值表口径）中 board_3bv 达极值且上传
+//      最新的一盘，合成 BV 极值动态行「刷新了 最小中级BV纪录 24」，不依赖 news 行。
+//      起因 /video/488191（中级 24BV、no_record=1）无任何 news 行却把 int.min_3bv 刷到 24，
+//      旧 news 路 ② 恒空且把其它中级录像全挡在 bv<=24 之外。
 // comp 路（③⑤⑥，getHeadlineCompRows）：
 //   ③ 各比赛的最佳比赛记录刷新（排名快照口径第 1 名，getTourRanking 同源现算）；
 //   ⑤ 比赛启动报名（未结束比赛的报名中/进行中行）；
@@ -656,7 +661,7 @@ function newsTimesMap(rows: { id: bigint; times?: bigint | null }[]): Map<number
 // 新动态，必然掉出前 9 → 比赛档恒空。故比赛档改独立列表：③⑤⑥行按动态时刻倒序前 9
 // 直出（getHomeHeadlines 的 compRows），不与新闻路抢席位；「全部」档仍为统一动态排序。
 // TOP 排名取法（张老师定）：时间/3BV/s/STNB 按玩家榜（user_scores / user_stnb_best）严格更优数+1；
-//   ②BV 界限刷新与③⑤⑥比赛三类行顶格 1.4；④SUB 标签按 SUB 档秒值当排名。同一条行多维度命中取系数最大者；
+//   ②BV 界限与③⑤⑥比赛三类行顶格 1.4；④SUB 标签按 SUB 档秒值当排名。同一条行多维度命中取系数最大者；
 //   同人同级别只留综合分最高的一条（③行无级别按同人留一条；⑤⑥行主体是比赛，每赛一条）。
 // 阈值/排名底表走 gate 5min 缓存 + JS 二分（替代逐行相关子查询）；改口径必须升 home-headlines 缓存键版本。
 /** 头条收录名次阈值（张老师 2026-12-12 四类口径）：TOP200 新纪录 */
@@ -748,8 +753,8 @@ const fetchHeadlineGate = singleFlight(
 
 const HOME_HEADLINE_NUMBER = 9;
 
-/** 头条 news 路候选条件（①②④，一条大 OR）+ 参数：
- *  阈值序 time200(beg/int/exp) → bvs200 → stnb200 → bvMax → bvMin（各 beg/int/exp） */
+/** 头条 news 路候选条件（①④，一条大 OR）+ 参数：
+ *  阈值序 time200(beg/int/exp) → bvs200 → stnb200（各 beg/int/exp）；② 走独立 video 路 */
 function headlineCondSql(g: HeadlineGate): { cond: string; params: number[] } {
   const od = newsFieldSql("n", "od");
   const lv = newsFieldSql("n", "lv");
@@ -770,9 +775,8 @@ function headlineCondSql(g: HeadlineGate): { cond: string; params: number[] } {
     `(${t20} AND ${od} = '"time"' AND ${perLvCr("<=", g.time200)}` +
     ` OR ${t20} AND ${od} = '"3bvs"' AND ${perLvCr(">=", g.bvs200)}` +
     ` OR ${t20} AND ${perLv(() => "vm.stnb >= ?")}` +
-    // ② 各级别刷新全站 3BV 最大/最小界限（达到当前极值即本档界限保持者=最后刷新者）
-    ` OR ${t20} AND ${perLv(() => "vi.board_3bv >= ?")}` +
-    ` OR ${t20} AND ${perLv(() => "vi.board_3bv <= ?")}` +
+    // ② BV 界限改独立 video 路（见 getHomeHeadlinesImpl 的 bvHolders），news 路不再挑
+    //   board_3bv 极值行——运气盘无 news 行时该档恒空（/video/488191 判例）
     // ④ 整数 SUB 标签的高级时间纪录（限 100 以内）
     ` OR (${t20} AND ${od} = '"time"' AND ${lv} = '"exp"' AND (${subCrossed})))`;
   return {
@@ -781,8 +785,6 @@ function headlineCondSql(g: HeadlineGate): { cond: string; params: number[] } {
       g.time200.beg, g.time200.int, g.time200.exp,
       g.bvs200.beg, g.bvs200.int, g.bvs200.exp,
       g.stnb200.beg, g.stnb200.int, g.stnb200.exp,
-      g.bvMax.beg, g.bvMax.int, g.bvMax.exp,
-      g.bvMin.beg, g.bvMin.int, g.bvMin.exp,
     ],
   };
 }
@@ -889,8 +891,26 @@ export interface HeadlineTourEndRow {
   createTime: number;
 }
 
+/** 头条 ②行（BV 界限独立 video 路，2026-12-13 张老师定「保留 24 为真·全站最小中级 BV」）：
+ *  由 headline_bv_extreme 极值反查保持者录像后合成的头条行，不是 news 表行；
+ *  渲染复用 NewsCellView 的 BV 极值形态（news 为合成 NewsItem，getNews 回填只处理 kind="news"）。 */
+export interface HeadlineBvRow {
+  level: HeadlineLvKey;
+  /** 极值方向：max=全站最大 / min=全站最小 */
+  extreme: "max" | "min";
+  /** board_3bv 值 */
+  bv: number;
+  /** 保持者录像 id（= news.reference） */
+  videoId: number;
+  /** 行时刻＝录像上传时刻（动态衰减与 RelTime 同源） */
+  createTime: number;
+  /** 合成动态行（BV 极值形态） */
+  news: NewsItem;
+}
+
 export type HeadlineRow =
   | { kind: "news"; score: number; news: NewsItem }
+  | { kind: "bv"; score: number; bv: HeadlineBvRow }
   | { kind: "tour"; score: number; tour: HeadlineTourRow }
   | { kind: "tourStart"; score: number; tour: HeadlineTourStartRow }
   | { kind: "tourEnd"; score: number; tour: HeadlineTourEndRow };
@@ -1050,19 +1070,39 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
   const cr = newsCrSql("n");
   const orv = newsOrNumSql("n");
   const newsSql =
-    `SELECT n.id AS id, n.\`user\` AS uid, n.create_time AS ct, v.level AS lv, vi.board_3bv AS bv,` +
+    `SELECT n.id AS id, n.\`user\` AS uid, n.create_time AS ct, v.level AS lv,` +
     ` vm.stnb AS sn, ${od} AS od, ${cr} AS cr, ${orv} AS orv` +
-    ` FROM news n LEFT JOIN video_info vi ON vi.id = n.reference` +
-    ` LEFT JOIN video v ON v.id = n.reference` +
+    ` FROM news n LEFT JOIN video v ON v.id = n.reference` +
     ` LEFT JOIN video_metrics vm ON vm.id = n.reference` +
     ` WHERE (${base.conds.join(" AND ")}) AND ${hc.cond}` +
     ` ORDER BY n.create_time DESC, n.id DESC LIMIT 400`;
-  const [newsRows, ranks] = await Promise.all([
+  // ② BV 界限独立 video 路（2026-12-13 张老师定）：6 档（3 级别 × 最大/最小）各取
+  // board_3bv 达 headline_bv_extreme 极值、且上传时间最新的一盘＝本档界限的最后刷新者。
+  // status<>0 即 VIDEO_STATUS.BANNED，与极值表播种/上传扩边口径严格一致（含运气盘/待审）；
+  // 常量写死保持 SQL 静态（check-raw-sql v2 只盯插值/动态调用点），阈值一律 ? 传参。
+  const [newsRows, ranks, bvHolders] = await Promise.all([
     prisma.$queryRawUnsafe<{
-      id: bigint; uid: bigint; ct: bigint; lv: string | null; bv: bigint | null;
+      id: bigint; uid: bigint; ct: bigint; lv: string | null;
       sn: number | null; od: string | null; cr: number | null; orv: number | null;
     }[]>(newsSql, ...base.params, ...hc.params),
     loadRankTables(),
+    prisma.$queryRawUnsafe<{
+      lv: string; dir: string; id: bigint; uid: bigint; ct: bigint;
+      et: bigint; rk: bigint; bv: bigint; rt: bigint;
+    }[]>(
+      `(SELECT 'beg' AS lv, 'max' AS dir, v.id, v.\`user\` AS uid, v.create_time AS ct, v.exp_time AS et, v.ranked AS rk, vi.board_3bv AS bv, vi.real_time AS rt FROM video v JOIN video_info vi ON vi.id = v.id WHERE v.level = 'beg' AND v.status <> 0 AND vi.board_3bv = ? ORDER BY v.create_time DESC, v.id DESC LIMIT 1)`
+      + " UNION ALL "
+      + `(SELECT 'beg' AS lv, 'min' AS dir, v.id, v.\`user\` AS uid, v.create_time AS ct, v.exp_time AS et, v.ranked AS rk, vi.board_3bv AS bv, vi.real_time AS rt FROM video v JOIN video_info vi ON vi.id = v.id WHERE v.level = 'beg' AND v.status <> 0 AND vi.board_3bv = ? ORDER BY v.create_time DESC, v.id DESC LIMIT 1)`
+      + " UNION ALL "
+      + `(SELECT 'int' AS lv, 'max' AS dir, v.id, v.\`user\` AS uid, v.create_time AS ct, v.exp_time AS et, v.ranked AS rk, vi.board_3bv AS bv, vi.real_time AS rt FROM video v JOIN video_info vi ON vi.id = v.id WHERE v.level = 'int' AND v.status <> 0 AND vi.board_3bv = ? ORDER BY v.create_time DESC, v.id DESC LIMIT 1)`
+      + " UNION ALL "
+      + `(SELECT 'int' AS lv, 'min' AS dir, v.id, v.\`user\` AS uid, v.create_time AS ct, v.exp_time AS et, v.ranked AS rk, vi.board_3bv AS bv, vi.real_time AS rt FROM video v JOIN video_info vi ON vi.id = v.id WHERE v.level = 'int' AND v.status <> 0 AND vi.board_3bv = ? ORDER BY v.create_time DESC, v.id DESC LIMIT 1)`
+      + " UNION ALL "
+      + `(SELECT 'exp' AS lv, 'max' AS dir, v.id, v.\`user\` AS uid, v.create_time AS ct, v.exp_time AS et, v.ranked AS rk, vi.board_3bv AS bv, vi.real_time AS rt FROM video v JOIN video_info vi ON vi.id = v.id WHERE v.level = 'exp' AND v.status <> 0 AND vi.board_3bv = ? ORDER BY v.create_time DESC, v.id DESC LIMIT 1)`
+      + " UNION ALL "
+      + `(SELECT 'exp' AS lv, 'min' AS dir, v.id, v.\`user\` AS uid, v.create_time AS ct, v.exp_time AS et, v.ranked AS rk, vi.board_3bv AS bv, vi.real_time AS rt FROM video v JOIN video_info vi ON vi.id = v.id WHERE v.level = 'exp' AND v.status <> 0 AND vi.board_3bv = ? ORDER BY v.create_time DESC, v.id DESC LIMIT 1)`,
+      gate.bvMax.beg, gate.bvMin.beg, gate.bvMax.int, gate.bvMin.int, gate.bvMax.exp, gate.bvMin.exp
+    ),
   ]);
   const { tour: tourRows, start: startRows, end: endRows } = await getHeadlineCompRows(now);
 
@@ -1072,10 +1112,11 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
   // 晋升档独立候选池（12-12 五轮张老师定）：仅收带 SUB 大关标签的 news 行，同人同级别
   // 同规则去重（key 与全部档一致），按同一综合分竞争——晋升档=本池综合分降序前 9
   const subPool = new Map<string, PoolEntry>();
-  const pushTo = (map: Map<string, PoolEntry>, key: string, rank: number, ct: number, row: HeadlineRow) => {
+  const pushTo = (map: Map<string, PoolEntry>, key: string, rank: number, ct: number, row: HeadlineRow, prefer = false) => {
     const score = headlineScore(rank, ct, now);
     const prev = map.get(key);
-    if (!prev || score > prev.score) map.set(key, { score, row });
+    // prefer：同人同级别同刻同分时 bv 形态顶掉 news 形态（BV 界限顶格 1.4 的既有口径）
+    if (!prev || score > prev.score || (prefer && score === prev.score)) map.set(key, { score, row });
   };
   const push = (key: string, rank: number, ct: number, row: HeadlineRow) => pushTo(pool, key, rank, ct, row);
 
@@ -1094,8 +1135,6 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
     if (snV > 0 && validLv && gate.stnb200[validLv] > 0 && snV >= gate.stnb200[validLv]) {
       rank = Math.min(rank, rankInDesc(ranks.stnb[validLv], snV));
     }
-    const bv = r.bv === null ? 0 : N(r.bv);
-    if (bv > 0 && validLv && (bv >= gate.bvMax[validLv] || bv <= gate.bvMin[validLv])) rank = 1;
     const subG = subMilestone(odV, r.lv ?? undefined, orvV, crV);
     if (subG) rank = Math.min(rank, subG); // ④SUB 档秒值当排名（张老师定）
     if (!Number.isFinite(rank)) continue;
@@ -1113,6 +1152,53 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
         score: 0,
         news: { id: N(r.id) } as unknown as NewsItem,
       });
+    }
+  }
+  // ② BV 界限独立 video 路：合成 NewsItem 复用 NewsCellView 的 BV 极值形态
+  // （「刷新了 最小中级BV纪录 24」+ 概率气泡 + 英文版），军衔双体系与新闻流同口径
+  // （expTime 按 recordNewsExpTime(快照, details, 本盘 real_time) 取有效评定时间）。
+  if (bvHolders.length) {
+    const briefs = await usersByIds([...new Set(bvHolders.map((h) => N(h.uid)))]);
+    const pairs = await dualTitles(bvHolders.map((h) => ({
+      userId: N(h.uid),
+      expTime: recordNewsExpTime(N(h.et), { lv: h.lv, od: "time", cr: N(h.rt) }, N(h.rt)),
+      ranked: h.rk === BigInt(1),
+      sex: briefs.get(N(h.uid))?.sex ?? 1,
+    })));
+    for (let i = 0; i < bvHolders.length; i++) {
+      const h = bvHolders[i];
+      const bv = N(h.bv);
+      if (bv <= 0) continue; // 极值表该级别未播种（阈值 0）时的脏数据防御
+      const uid = N(h.uid);
+      const ct = N(h.ct);
+      const rt = N(h.rt);
+      const lvKey = h.lv as HeadlineLvKey;
+      const extreme: "max" | "min" = h.dir === "max" ? "max" : "min";
+      // or:1 只为让渲染层走「刷新了」分支（BV 极值形态不显示提升值/SUB 标签；
+      // 1 远小于任何 SUB 大关毫秒档，subMilestone 恒返回 null）
+      const item: NewsItem = {
+        id: 0, // 合成行无 news id；渲染 key 用 bv 路独立键，getNews 回填只处理 kind="news"
+        type: NEWS_TYPE.PERSON_RECORD,
+        ranked: h.rk === BigInt(1),
+        expTime: N(h.et),
+        videoRealTime: rt,
+        reference: N(h.id),
+        details: { lv: lvKey, od: "time", or: 1, cr: rt },
+        createTime: ct,
+        recordTimes24h: 0,
+        author: briefs.get(uid) ?? null,
+        authorTitles: pairs[i] ?? null,
+        videoOwner: null,
+        followee: null,
+        tour: null,
+        bvExtreme: extreme,
+        bvValue: bv,
+      };
+      pushTo(pool, `${uid}:${lvKey}`, 1, ct, {
+        kind: "bv",
+        score: 0,
+        bv: { level: lvKey, extreme, bv, videoId: N(h.id), createTime: ct, news: item },
+      }, true);
     }
   }
   // ③ 同人多比赛留综合分最高一条（行主体=玩家）；⑤⑥ 每赛一条（行主体=比赛，key=赛 id）
@@ -1134,7 +1220,7 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
   // 晋升档独立列表（12-12 五轮张老师定）：SUB 候选按同一综合分降序独立取前 9、独立编号；
   // 仅 news 行，无 ⑥ 行 tie-break 诉求，纯分数降序即可
   const subSorted = [...subPool.values()].sort((a, b) => b.score - a.score).slice(0, HOME_HEADLINE_NUMBER);
-  // news 行回填完整 NewsItem（作者/详情/称号），BV 极值行打标（渲染层换形态「刷新了 最大高级BV纪录 275」）
+  // news 行回填完整 NewsItem（作者/详情/称号）；② bv 行是合成行，不参与回填
   // 全部档与晋升档共用一次 getNews（两档 news 行可能重叠，同一 id 只查一次）
   const newsIds = [...sorted, ...subSorted]
     .filter((s) => s.row.kind === "news")
@@ -1147,19 +1233,6 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
       const nid = s.row.news.id;
       const it = byId.get(nid);
       if (!it) continue;
-      // BV 极值复判：阈值与 SQL ③ 分支同源（gate.bvMax/bvMin）
-      const meta = newsRows.find((r) => N(r.id) === nid);
-      const bv = meta && meta.bv !== null ? N(meta.bv) : 0;
-      const lvKey = (meta?.lv ?? null) as HeadlineLvKey | null;
-      if (bv > 0 && lvKey && (lvKey === "beg" || lvKey === "int" || lvKey === "exp")) {
-        if (bv >= gate.bvMax[lvKey]) {
-          it.bvExtreme = "max";
-          it.bvValue = bv;
-        } else if (bv <= gate.bvMin[lvKey]) {
-          it.bvExtreme = "min";
-          it.bvValue = bv;
-        }
-      }
       s.row = { kind: "news", score: s.score, news: it };
     }
   }
@@ -1208,10 +1281,12 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
  *    v13：2026-12-12 张老师四轮——③行改每赛最近三条（type4 按玩家去重）、⑥行去完赛人数
  *        （文案「已结束！冠军：」），行集/结构变必须升键；
  *    v16：2026-12-12 张老师五轮——晋升档改查询层独立 subRows（SUB 候选同算法重排前 9，
- *        非全部档子集过滤），返回结构变必须升键 */
+ *        非全部档子集过滤），返回结构变必须升键；
+ *    v17：2026-12-13 张老师选 B（/video/488191 判例）——②BV 界限改独立 video 路，
+ *        news 路撤掉 board_3bv 极值分支、行集/结构变必须升键 */
 // singleFlight：头条多类查询（多路聚合，miss 窗内单条 2~4s）并发挤兑防护
 const fetchHomeHeadlines = singleFlight(
-  unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v16"], {
+  unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v17"], {
     revalidate: REVALIDATE_HOME_CACHE,
     tags: ["home-news"],
   })
