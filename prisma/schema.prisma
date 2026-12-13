@@ -1863,3 +1863,25 @@ model SearchLog {
   @@index([userId, createTime]) // 用户 Top10 / 按人分页
   @@map("search_log")
 }
+
+// 首页发现流「去重总数」落盘表（2026-12-13 张老师拍板，照 user_stnb_best 先例）。
+// 原 fetchFeedDedupCount 每次缓存重建都跑一遍 30 万行 video 全表 + 13 路 UNION pb 集合
+// 的单遍聚合（2026-12-03 改写后生产低谷 1.4~1.6s、高峰并发挤兑 2.5~6.9s，是首页
+// 变慢的主因之一）。本表把「结果」按查询参数组合落盘：一行 = 一个 (level, nf, stage)
+// 组合的去重总数，读表毫秒级；重算仍走**同一段原 SQL**（computeFeedQuotaImpl），
+// 口径零漂移，只在 ①审核收口标脏后由 kickPreheat 后台重建 ②上传标脏后 SWR 后台
+// 刷新 ③行龄超过 REVALIDATE_HOME_CACHE 的 SWR 自愈 ④首跑/空表自愈 时发生，
+// 绝不落在访客请求路径上（未命中首跑除外，部署预热会提前填好）。
+// · nf：0=全量（含 NF 盘）/ 1=仅 noflag 盘；stage：""=无阶段筛选，其余同 FeedStage
+// · update_time=0 = 标脏（事件驱动写入），读时返回旧 c 并触发后台刷新
+// · 写入点见 lib/queries.ts markFeedQuotaStale / readFeedQuota；无独立清理任务
+model VideoFeedQuota {
+  level      String @db.VarChar(8)
+  nf         Int    @db.SmallInt
+  stage      String @db.VarChar(8)
+  c          BigInt @db.BigInt
+  updateTime BigInt @default(0) @map("update_time") @db.BigInt
+
+  @@id([level, nf, stage])
+  @@map("video_feed_quota")
+}

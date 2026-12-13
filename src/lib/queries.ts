@@ -2828,7 +2828,7 @@ const fetchFeedDedupIds = singleFlight(
  *  全部版 2.4s→1.4s，且耗时不再随优化器计划翻转波动（驱动形态只剩「video 扫一遍」）。
  *  反向驱动（vi.noflag_idx 驱动 2.4s）、CTE 仅共享 pb（2.6s）、NOT EXISTS 反连接
  *  （2.7s）均实测更劣或无增益，弃。 */
-const fetchFeedDedupCountImpl = async (
+const computeFeedQuotaImpl = async (
   level: VideoLevel | "all",
   nf: boolean,
   stage: FeedStage,
@@ -2857,9 +2857,103 @@ const fetchFeedDedupCountImpl = async (
   `);
   return N(rows[0]?.c);
 };
-// v5：2026-11-25 纪录盘集合并入待审 record_pending（同 fetchFeedDedup-v5）
+
+/** 首页发现流去重总数物化表 video_feed_quota（2026-12-13 张老师拍板，照
+ *  user_stnb_best 先例）：computeFeedQuotaImpl 那条 30 万行单遍聚合低谷 1.4~1.6s、
+ *  高峰并发挤兑 2.5~6.9s，缓存重建窗口（两槽/多组合）叠着跑是 12-13 22:2x
+ *  全站变慢主因之一。本表把「结果」按 (level, nf, stage) 组合落盘，读表毫秒级；
+ *  重算仍走**同一段原 SQL**，口径零漂移，且只发生在后台 / 首跑自愈 / 部署预热，
+ *  不落访客请求路径。
+ *  · update_time=0 = 标脏（审核收口 / 上传 markFeedQuotaStale），读时同步重算拿
+ *    新值，由审核收口 kickPreheat("video-feed-count") 的后台重建承担（访客恒热缓存）
+ *  · 行龄 > REVALIDATE_HOME_CACHE 或时钟回拨 >60s 同样 SWR 自愈（防漏标脏）
+ *  ⚠️ 状态挂 globalThis：Next 把 lib 打进多个 server chunk，模块级 Map 各持一份
+ *    （2026-11-08 生产实证同槽 44~47 份注册表、12-11 singleFlight 同型事故）。 */
+type FeedQuotaInFlight = Map<string, Promise<number>>;
+const quotaState = globalThis as typeof globalThis & {
+  __saoleiFeedQuotaInFlight?: FeedQuotaInFlight;
+};
+const quotaInFlight = (quotaState.__saoleiFeedQuotaInFlight ??= new Map<string, Promise<number>>());
+
+const feedQuotaKey = (level: VideoLevel | "all", nf: boolean, stage: FeedStage): string =>
+  `${level}|${nf ? 1 : 0}|${stage}`;
+
+/** 重算并落盘一个组合（口径＝computeFeedQuotaImpl 原 SQL，零漂移），同键并发去重。 */
+async function refreshFeedQuota(
+  level: VideoLevel | "all",
+  nf: boolean,
+  stage: FeedStage
+): Promise<number> {
+  const key = feedQuotaKey(level, nf, stage);
+  const running = quotaInFlight.get(key);
+  if (running) return running;
+  const p = (async () => {
+    const c = await computeFeedQuotaImpl(level, nf, stage);
+    await prisma.$executeRaw`
+      INSERT INTO video_feed_quota (level, nf, stage, c, update_time)
+      VALUES (${level}, ${nf ? 1 : 0}, ${stage}, ${c}, UNIX_TIMESTAMP())
+      ON DUPLICATE KEY UPDATE c = VALUES(c), update_time = VALUES(update_time)
+    `;
+    return c;
+  })().finally(() => {
+    quotaInFlight.delete(key);
+  });
+  quotaInFlight.set(key, p);
+  return p;
+}
+
+/** 读物化表：命中新鲜行立即返回（毫秒）；标脏行同步重算拿新值、超龄行 SWR
+ *  返回旧值 + 后台刷新；未命中＝首跑自愈同步重算一次（部署预热会提前填好主要组合）。 */
+async function readFeedQuota(
+  level: VideoLevel | "all",
+  nf: boolean,
+  stage: FeedStage
+): Promise<number> {
+  const rows = await prisma.$queryRaw<{ c: bigint; update_time: bigint }[]>`
+    SELECT c, update_time FROM video_feed_quota
+    WHERE level = ${level} AND nf = ${nf ? 1 : 0} AND stage = ${stage}
+  `;
+  const row = rows[0];
+  if (!row) return refreshFeedQuota(level, nf, stage);
+  const age = Date.now() / 1000 - Number(row.update_time);
+  if (Number(row.update_time) === 0) {
+    // 事件驱动标脏：同步重算拿新值——审核收口 kickPreheat 的后台重建承担这次
+    // 2.5s，重建后的 unstable_cache 条目立即是新值（「审完即新」口径不劣化）；
+    // 访客若抢在 kick 前读到标脏行，只此一次同步重算，之后恒毫秒。
+    return refreshFeedQuota(level, nf, stage);
+  }
+  if (age > REVALIDATE_HOME_CACHE || age < -60) {
+    // 超龄/时钟回拨自愈：SWR 返回旧值 + 后台刷新（防漏标脏，不阻塞访客）
+    void refreshFeedQuota(level, nf, stage).catch((e: unknown) =>
+      console.error("[feed-quota] 后台刷新失败:", e instanceof Error ? e.message : e)
+    );
+  }
+  return N(row.c);
+}
+
+/** 事件驱动标脏（审核收口 refreshHomeNewsCache / 上传后 fire-and-forget 调用）：
+ *  保留旧 c 只置 update_time=0，读时同步重算（后台 kick 承担）；表空时 no-op
+ *  （首次部署由 readFeedQuota 未命中自愈填充）。 */
+export async function markFeedQuotaStale(): Promise<void> {
+  await prisma.$executeRaw`UPDATE video_feed_quota SET update_time = 0 WHERE update_time <> 0`;
+}
+
+/** 缓存重建入口：只读物化表（原 compute 退到后台 / 首跑自愈）。 */
+const fetchFeedDedupCountImpl = async (
+  level: VideoLevel | "all",
+  nf: boolean,
+  stage: FeedStage,
+  /** 登录态实时盐：仅作 unstable_cache 键成分，SQL 逻辑不使用 */
+  salt = ""
+): Promise<number> => {
+  void salt;
+  return readFeedQuota(level, nf, stage);
+};
+
+// v6：2026-12-13 去重总数改读 video_feed_quota 物化表（口径同 computeFeedQuotaImpl，
+// 见下方 readFeedQuota 注）；v5：2026-11-25 纪录盘集合并入待审 record_pending（同 fetchFeedDedup-v5）
 const fetchFeedDedupCount = singleFlight(
-  unstable_cache(fetchFeedDedupCountImpl, ["feed-dedup-count-v5"], {
+  unstable_cache(fetchFeedDedupCountImpl, ["feed-dedup-count-v6"], {
     revalidate: REVALIDATE_HOME_CACHE,
     tags: ["home-video-feed"], // 同 fetchFeedDedupIds：审核收口即时打脏
   })

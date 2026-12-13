@@ -32,6 +32,7 @@
 
 import { revalidateTag } from "next/cache";
 import { kickPreheat } from "./preheat";
+import { markFeedQuotaStale } from "./queries";
 
 export function refreshHomeNewsCache(): void {
   try {
@@ -41,6 +42,10 @@ export function refreshHomeNewsCache(): void {
   } catch {
     // 非请求上下文（脚本直调 reviewVideo）无 work store，忽略
   }
+  // 发现流去重总数物化表同步标脏（2026-12-13）：保留旧 c 只置 update_time=0，
+  // 下面 kickPreheat("video-feed-count") 的后台重建读表时顺带把新值刷进去；
+  // fire-and-forget 不拖审核主流程，失败由 readFeedQuota 的 TTL 期 SWR 自愈兜底。
+  void markFeedQuotaStale().catch(() => {});
   kickPreheat("home-news");
   kickPreheat("home-newbies");
   kickPreheat("news-count");

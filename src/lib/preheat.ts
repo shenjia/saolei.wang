@@ -2,6 +2,13 @@
 // 访客永远不撞「条目缺失/过期」的阻塞重建——cron 预热本质仍靠 HTTP 访问触发，
 // 本模块改为应用内自驱动，与访问解耦）。
 //
+// ⚠️ 仅活跃槽自驱（2026-12-13 张老师定）：备槽的缓存预热只在部署时进行
+//   （server-release.sh / server-deploy.sh 切流前 bash scripts/preheat.sh <备槽端口>
+//   的 HTTP 预热），不再定时自驱。原形态下备槽进程同样挂 ticker，每 4 分钟与活跃槽
+//   各跑一整套重 fetcher（2026-12-13 22:2x 全站变慢实证：两槽同刻并发重建重 SQL，
+//   首页回源 13~20s、心跳成片 30s 超时）。活跃槽由 nginx upstream 配置实时判定，
+//   切槽后新活跃槽下一次 tick 自动开始自驱、旧槽自动停，无需重启进程。
+//
 // 原理（Next 16.3.6 unstable-cache.js 实证）：无请求上下文调用 unstable_cache 包装函数时
 // 走 globalThis.__incrementalCache 兜底分支——条目新鲜则直接返回；过期/缺失则执行回调并
 // await 落盘（cacheNewResult），**TTL 时钟随之重置**。所以只要保证每个条目在
@@ -30,6 +37,43 @@
 // · 重建直接复用注册的 run 闭包（无请求上下文走 __incrementalCache 兜底分支），
 //   成本由本次审核请求的后台任务承担，访客永远命中热缓存；
 // · 与自驱 tick 撞车（busy）时把 last 清零交给下一次 tick 兜底，不会漏刷。
+
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+/** 槽产物目录 → 槽名（ecosystem.config.js 的 NEXT_DIST_DIR 与 upstream 注释同源） */
+const SLOT_OF_DIST: Record<string, string> = {
+  ".next-blue": "blue",
+  ".next-green": "green",
+};
+
+/** 我是不是当前活跃槽？备槽不自驱定时预热，只吃部署时 preheat.sh 的 HTTP 预热。
+ *  · 判据＝~/nginx-upstream/saolei-upstream.conf（server-release.sh 自动管理）：
+ *    `# active: blue` 注释优先，兼容非 backup 行尾 `# blue (active)`；
+ *  · 每次 tick 重读（15s 一次小文件，成本可忽略）——切槽自动跟随，无需重启；
+ *  · 本地 dev / 无 NEXT_DIST_DIR / 无 conf → 默认 true，保持原行为；
+ *  · SAOLEI_PREHEAT_ACTIVE=0|1 显式覆盖，供验证与应急。 */
+function isActiveSlot(): boolean {
+  const override = process.env.SAOLEI_PREHEAT_ACTIVE;
+  if (override === "0") return false;
+  if (override === "1") return true;
+  const slot = SLOT_OF_DIST[process.env.NEXT_DIST_DIR ?? ""];
+  if (!slot) return true;
+  const conf = path.join(process.env.HOME ?? "", "nginx-upstream/saolei-upstream.conf");
+  try {
+    const txt = readFileSync(conf, "utf8");
+    const direct = txt.match(/^# active:\s*(\w+)/m);
+    if (direct) return direct[1] === slot;
+    const activeLine = txt.split("\n").find(
+      (l) => /server 127\.0\.0\.1:/.test(l) && !/backup/.test(l)
+    );
+    const inline = activeLine?.match(/#\s*(\w+)\s*\(active\)/);
+    if (inline) return inline[1] === slot;
+  } catch {
+    // 无 conf（本地/单槽环境）→ 默认自驱，不改变既有行为
+  }
+  return true;
+}
 
 type PreheatJob = {
   run: () => Promise<unknown>;
@@ -160,6 +204,8 @@ export function preheatDebug(): {
 }
 
 async function tick(): Promise<void> {
+  // 备槽闸（2026-12-13 张老师定）：备槽只在部署时由 preheat.sh 预热，不定时自驱
+  if (!isActiveSlot()) return;
   // 就绪门：unstable_cache 无请求上下文时依赖 globalThis.__incrementalCache
   // （缺失时调用会抛 E469）；构建期（next build）也不应碰库
   if (
