@@ -491,5 +491,7 @@ export async function uploadVideo(
   }
 
   // noRecord 透传（2026-11-02）：运气盘上传成功但成绩划线，前端可提示
-  return NextResponse.json({ ok: true, firstBv, pbBv, pbPrev, noRecord, remaining, celebrate });
+  // videoId（2026-12-13）：回传新录像 id，客户端插件按 /video/<id> 直开录像页
+  // （去重命中已有录像时也是该录像的 id；极端异常 videoId=0，客户端自行回落）
+  return NextResponse.json({ ok: true, videoId, firstBv, pbBv, pbPrev, noRecord, remaining, celebrate });
 }
