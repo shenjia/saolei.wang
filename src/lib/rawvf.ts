@@ -62,7 +62,9 @@ export function renderBoard(board: string[]): string {
  *   · avf 头部的版本字节只到主次版本（0.49/0.50/0.51/0.52，库内四档分布实证），
  *     补丁号（0.52.x 内的 .3）不在文件里——0.52 系列全放行，0.51 及以下拦。
  *   · evf 的 Software 字段自报「元X.Y.Z」（转换器已拆为 Program=元扫雷 + Version=X.Y.Z
- *     软件版本，2026-10-30），带完整补丁号，精确比较。
+ *     软件版本，2026-10-30），带完整补丁号，精确比较；3.4.0beta(mac) 起新版自报
+ *     「元 3.4.0beta(mac)」（2026-12-13），转换器剥平台括号段、Version 带 beta 后缀，
+ *     版本闸取数字前缀比较（同 Vienna 口径）。
  *   · Viennasweeper（2026-11-07 恢复 RMV 上传）：只接受 4.0.0 及以上版本生成的录像
  *     （库内存量 259 条 3.x 为历史数据不受追溯，版本闸只作用新上传）；
  *     RMV 版本串经 rmv.ts 归一为 Release 号（3.0H / 3.0.2H / 4.0.0b2），
@@ -88,11 +90,14 @@ export function checkProgramVersion(program: string, version: string): string | 
     }
     return null;
   }
-  // 元扫雷（2026-10-30 拆分后）：program=「元扫雷」纯软件名，version 参数即软件版本
+  // 元扫雷（2026-10-30 拆分后）：program=「元扫雷」纯软件名，version 参数即软件版本。
+  // 3.4.0beta(mac) 起新版自报带 beta 后缀（evf.ts 已剥平台括号段，DB 存「3.4.0beta」）——
+  // 取数字前缀比较（同 Vienna「4.0.0b2」口径）：3.4.0beta→3.4.0 达标放行、3.3.3beta 照拦
   if (p === "元扫雷") {
-    const mv = /^(\d+(?:\.\d+){1,3})$/.exec(version.trim());
-    if (mv && verCompare(mv[1].split(".").map(Number), [3, 3, 4]) < 0) {
-      return `元扫雷版本过低（${mv[1]}），本站接受 3.3.4 及以上版本生成的录像`;
+    const vStr = version.trim();
+    const nv = /^(\d+(?:\.\d+)*)/.exec(vStr); // 数字前缀：3.4.0beta→3.4.0、3.3.4→3.3.4
+    if (nv && verCompare(nv[1].split(".").map(Number), [3, 3, 4]) < 0) {
+      return `元扫雷版本过低（${vStr}），本站接受 3.3.4 及以上版本生成的录像`;
     }
     return null;
   }

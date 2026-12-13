@@ -498,7 +498,13 @@ export function evfToRawvf(buf: Uint8Array): string[] {
      · 历史文件 Software 只写「Saolei.wang」（无版本段，2026-10-29 凌晨前生成）——
        按客户端代际口径记 0.3（格心录制代际）——DB software 列判等不受影响 */
   const siteMatch = /^Saolei\.wang(?:\s+(\d+(?:\.\d+)*))?$/.exec(v.software);
-  const yuanMatch = /^元(?:扫雷)?(\d+(?:\.\d+){1,3})?$/.exec(v.software);
+  // 元扫雷自报两种形态（2026-12-13，3.4.0beta(mac) 上传被拒排查）：
+  //   老版「元3.3.4」——无空格纯数字；
+  //   3.4.0beta(mac) 起新版「元 3.4.0beta(mac)」——空格 + beta 后缀 + 平台括号段。
+  // 版本段取「数字 + 可选字母后缀」整段入库（列表展示「元扫雷 3.4.0beta」），
+  // 平台括号段剥掉；版本闸对 beta 后缀取数字前缀比较（rawvf.checkProgramVersion）
+  const yuanMatch =
+    /^元(?:扫雷)?\s*(\d+(?:\.\d+){1,3}(?:[a-zA-Z]+)?)?\s*(?:\([^)]*\))?$/.exec(v.software);
   const program = yuanMatch ? "元扫雷" : siteMatch ? "Saolei.wang" : v.software;
   const yuanVersion = yuanMatch?.[1] ?? null;
   const clientVersion = siteMatch ? (siteMatch[1] ?? "0.3") : null;
