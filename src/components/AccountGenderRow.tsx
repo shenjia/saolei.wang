@@ -7,6 +7,7 @@
 // 关=全站性别标记换 GG / MM 文字下标（sprite 原色 蓝/红）（.gender_txt，同录像 NF 小标语言）。
 
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 import { toast } from "./Toast";
 import { useT, useLocale } from "./LocaleProvider";
 import { translateServerMessage } from "@/lib/i18n/core";
@@ -23,6 +24,7 @@ export function AccountGenderRow({
 }) {
   const [icon, setIcon] = useState(initialIcon);
   const [busy, setBusy] = useState(false);
+  const router = useRouter();
   const t = useT();
   // 服务端报错文案是中文模板，英文站显示前经 translateServerMessage 译出（同行内开关做法）
   const locale = useLocale();
@@ -47,6 +49,10 @@ export function AccountGenderRow({
         toast(data.error ? srv(data.error) : t("保存失败，请重试"), "error");
       } else {
         toast(t(next ? "已开启「{name}」" : "已关闭「{name}」", { name: t("使用图标") }), "success");
+        // 写库成功后同步客户端路由缓存：否则切筛选页再切回来，
+        // /account 的 RSC 缓存仍是旧 genderIcon，开关会显示回滚前的旧状态
+        //（Client Router Cache 不自动失效，须显式 refresh——同 LoginPanel/Comments 做法）
+        router.refresh();
       }
     } catch {
       setIcon(!next);
