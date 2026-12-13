@@ -14,7 +14,8 @@
 //     state.src="api" 判停窗口，不进 60s 网页宽限，到点准时退场）。
 //
 // 协议：POST /api/watch/upload?gameId=<id>，body＝EVF 原始字节
-//（Content-Type: application/octet-stream）。
+//（Content-Type: application/octet-stream）。成功响应含录像 ID（gameId）与
+// 鉴权拉取路径（url=/api/watch/rep?uid=&gameId=，2026-12-13 张老师需求）。
 // 鉴权（2026-12-13 扩展）：桌面客户端（元扫雷插件）走
 // Authorization: Bearer <90 天用户 token>（/connect 授权页签发，见
 // lib/usertoken requireUserToken——封禁检查同站内口径）；无 Bearer 头时
@@ -33,7 +34,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { requireUserToken } from "@/lib/usertoken";
-import { clientLiveUpload } from "@/lib/live-rep";
+import { clientLiveUpload, repUrl } from "@/lib/live-rep";
 import { checkPracticeEvf, PRACTICE_REP_MAX_BYTES } from "@/lib/practice-rep";
 import { liveUnder16Of } from "@/lib/live-age";
 import type { VideoLevel } from "@/lib/config";
@@ -118,6 +119,9 @@ export async function POST(req: Request) {
     }
   }
 
+  // 录像 ID + 鉴权拉取路径（2026-12-13 张老师需求）：客户端据此可直接回放本局
+  // ——定位口径与 feed 下发一致（uid + gameId，经 /api/watch/rep 鉴权路由）；
+  // 重复上传（duplicate）也回同一 ID，原位替换后仍指向最新字节
   return NextResponse.json({
     ok: true,
     won,
@@ -125,5 +129,7 @@ export async function POST(req: Request) {
     sealed: r.sealed,
     duplicate: r.existed,
     points,
+    gameId,
+    url: repUrl(Number(session.uid), gameId),
   });
 }
