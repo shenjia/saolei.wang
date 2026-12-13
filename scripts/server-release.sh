@@ -266,16 +266,14 @@ fix_sharp_deps "$A_DIR"
 
 # ---------- 启动/更新权威对局服务 ----------
 # 2026-11-08 北京 active 拆到独立服务器：.env 配 AUTHORITY_URL_A 后，网站发布
-# 绝不再轮换/重建本机 a，也不许把 nginx 写回 127.0.0.1:3104。这里只检查
-# 双端健康，保持当前 active 不动；主备切换由独立迁移/发布步骤显式执行，
-# 避免新 Next 尚未加载 AUTHORITY_URL_A 时就提前把新局切走。
-REMOTE_AUTH_A="$(sed -n 's/^AUTHORITY_URL_A=//p' .env | tail -n 1)"
-if [[ -n "$REMOTE_AUTH_A" ]]; then
-  [[ "$REMOTE_AUTH_A" =~ ^http://[0-9.]+:[0-9]+$ ]] || fail "AUTHORITY_URL_A 仅支持内网 http://IP:端口（当前值不合法）"
-  info "北京 authority a 为独立节点 ${REMOTE_AUTH_A}，本机仅保留 backup b；当前 active=$(read_auth_active) 保持不变"
-  if ! curl -sf --max-time 5 "$REMOTE_AUTH_A/health" >/dev/null 2>&1; then
-    warn "远端 authority a 暂不健康；保持 nginx 当前主备，不自动切流"
-  fi
+# 绝不再轮换/重建本机 a，也不许把 nginx 写回 127.0.0.1:3104。
+# 2026-12-13 张老师定：独立权威节点由他自行管理，不参与网站发布逻辑——
+# 脚本只把「.env 存在 AUTHORITY_URL_A 键」当模式位，不解析、不校验、不探测、
+# 不打印其地址（该节点随时可离线，探测失败只会产生误导性告警）。
+# 本机 backup b 属网站机自身兜底，仍做发布期健康保护；主备切换由独立
+# 迁移步骤显式执行，避免新 Next 尚未加载 AUTHORITY_URL_A 时就提前把新局切走。
+if grep -q '^AUTHORITY_URL_A=' .env; then
+  info "北京 authority a 为独立节点，本机仅保留 backup b；当前 active=$(read_auth_active) 保持不变"
   pm2 describe saolei-authority-b >/dev/null 2>&1 || fail "本机 authority backup b 不存在"
   curl -sf --max-time 5 http://127.0.0.1:3105/health >/dev/null 2>&1 || fail "本机 authority backup b 不健康，禁止发布期间改动它"
 else
