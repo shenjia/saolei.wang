@@ -12,7 +12,9 @@
 // 行渲染：news 行与新闻流完全同款（NewsCellView，BV 极值/SUB 标签/概率气泡全保留）；
 // ②BV 界限行（2026-12-13 独立 video 路的合成动态行）复用同一 NewsCellView 的 BV 极值形态；
 // ③tour 行「刷新了？？？的赛事纪录 YYY」（？？？=比赛简称带链接，YYY=玩家总分）；
-// ⑤start 行「比赛 全称 报名进行中/正在举行」（张老师口径：点击比赛全称到详情页）；
+// ⑤start 行（2026-12-15 张老师口径）：未开赛=「{全称} 将于x天后开始（x人已报名）」，
+//        比赛当日未到开赛时刻=「将于今天H:i开始」；已开赛=「{全称} 开始了！（x人已完赛）」；
+//        人数为 0 时括号整段不显示；行时刻：未开赛=比赛日当天 00:00、已开赛=开赛时刻；
 // ⑥end 行「{比赛全称} 已结束！冠军：XXX」（四轮张老师口径：去「比赛」开头/去完赛人数/金色）；
 //        英文版五轮改「XXX won yyy」（玩家名在前，yyy=比赛全名）。
 // news 行不参与 24h 合并计数（recordTimes24h 恒 0）；
@@ -54,6 +56,12 @@ export async function HeadlinesBoard({
   const { t, locale } = await getI18n();
   if (!items.length && !subItems.length && !compItems.length) return null;
   const tourLink = (id: number, alias: string) => `/tournaments/${alias || id}`;
+  // 「将于今天{hm}开始」用的开赛时刻 HH:MM（本地时区；纯函数不含 now，RSC 安全）
+  const hmOf = (ts: number) => {
+    const d = new Date(ts * 1000);
+    const p = (n: number) => String(n).padStart(2, "0");
+    return `${p(d.getHours())}:${p(d.getMinutes())}`;
+  };
   type HeadlineMeta = { title: string; classic: { name: string; color: string } | null };
   const metaOf = (metas: HeadlineMeta[], i: number): HeadlineMeta => metas[i] ?? { title: "", classic: null };
   // ③⑤⑥比赛行节点（rank 由调用方按档独立编号：全部档=统一排序位次，比赛档=独立列表位次）
@@ -102,18 +110,41 @@ export async function HeadlinesBoard({
         </tr>
       );
     }
-    // ⑤行（比赛启动报名，2026-12-12 张老师比赛分类口径）：
-    // 「比赛 全称 报名进行中/正在举行」——点击比赛全称到详情页；无玩家主体不渲染头像/称号
+    // ⑤行（2026-12-15 张老师口径）：未开赛=「{全称} 将于x天后开始（x人已报名）」，
+    // 比赛当日未到开赛时刻=「将于今天H:i开始」（days=0 时钟点由 startTime 本地取）；
+    // 已开赛未结束=「{全称} 开始了！（x人已完赛）」。人数为 0 时括号整段不显示
+    // （同比赛列表 TourBlock 口径）。行时刻（时间列）由 queries.ts 按「未开赛=比赛日
+    // 当天 00:00 / 已开赛=开赛时刻」落好，这里照常走 RelTime。点击比赛全称到详情页。
+    // 中文全称与文案间不加空格（按张老师示例「XXXX将于x天后开始」），英文站补空格。
     if (row.kind === "tourStart") {
+      const st = row.tour;
+      // 括号在组件里拼、词典键不带括号——zh 的 displayZh 会把结尾整段（…）当「语境键
+      // 后缀」剥掉（CTX_SUFFIX_RE），键含括号会被吃成空串（2026-12-15 dev 实证）
+      const lp = locale === "en" ? "(" : "（";
+      const rp = locale === "en" ? ")" : "）";
+      const pre = locale === "en" ? " " : "";
+      const regSuffix = st.registrations > 0 ? `${pre}${lp}${t("{n}人已报名", { n: st.registrations })}${rp}` : "";
+      const finSuffix = st.finishers > 0 ? `${pre}${lp}${t("{n}人已完赛", { n: st.finishers })}${rp}` : "";
+      const hm = hmOf(st.startTime);
+      const started = st.phase === "ongoing";
+      // 倒计时：比赛当日（days=0）走「将于今天H:i开始」；n=1 中文同义「明天」
+      //（英文版 "1 days" 复数不自然，同改 tomorrow）；n≥2 走「将于{n}天后开始」
+      const when =
+        st.days === 0
+          ? t("将于今天{hm}开始", { hm })
+          : st.days === 1
+            ? t("将于明天开始")
+            : t("将于{n}天后开始", { n: st.days });
       return (
         <tr key={`s${tour.comp.id}-${rank}`}>
           <td>
             <span className="hl_rank">{rank}</span>
-            {t("比赛（头条行）")}
             <Link href={link} target="_blank" prefetch={false} className="score news_article news_finish_comp" title={fullName}>
               {fullName}
             </Link>
-            {row.tour.phase === "signup" ? t("报名进行中") : t("正在举行")}
+            {locale === "en" ? " " : ""}
+            {started ? <b className="comp_ev_official">{t("开始了！")}</b> : when}
+            {started ? finSuffix : regSuffix}
           </td>
           {timeCell}
         </tr>

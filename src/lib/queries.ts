@@ -52,7 +52,7 @@ import {
 } from "./config";
 import { publishNews } from "./news";
 import { rebuildUserRanksOnce } from "./userrank";
-import { parseScoreConfig, getTourRanking, getTourBestRefreshes } from "./tournament";
+import { parseScoreConfig, getTourRanking, getTourBestRefreshes, getTourFinishersBulk } from "./tournament";
 import type { TourMetricKey } from "./tour-metric";
 import { subMilestone } from "./sub-milestone";
 import { decodeLegacyEntities, scoreTime, videoCommentNotice } from "./format";
@@ -972,12 +972,23 @@ export interface HeadlineTourRow {
   createTime: number;
 }
 
-/** 头条⑤行（比赛启动报名，2026-12-12 张老师比赛分类口径）渲染数据：未结束比赛 */
+/** 头条⑤行（2026-12-15 张老师口径）渲染数据：未结束比赛。
+ *  未开赛（signup）＝「{全称} 将于x天后开始（x人已报名）」，比赛当日未到开赛时刻
+ *  显示「将于今天H:i开始」；已开赛未结束（ongoing）＝「{全称} 开始了！（x人已完赛）」。
+ *  人数为 0 时括号整段不显示（同比赛列表 TourBlock 口径）；比赛结束后本行不再产出。 */
 export interface HeadlineTourStartRow {
   comp: HeadlineCompInfo;
-  /** signup=报名中（未开赛）；ongoing=进行中（已开赛未结束） */
+  /** signup=未开赛（倒计时）；ongoing=已开赛未结束 */
   phase: "signup" | "ongoing";
-  /** 排序时刻：报名中=报名开始（type1 动态，无则比赛创建时刻）；进行中=正式开始（type3 动态，无则 startTime） */
+  /** 开赛时刻 Unix 秒 */
+  startTime: number;
+  /** 距开赛日的日历天数（signup 用；0=比赛当日） */
+  days: number;
+  /** 报名人数（tournament_entry 去重 user；0=括号不显示） */
+  registrations: number;
+  /** 完赛人数（getTourFinishersBulk 口径，同详情页/列表「x人已完赛」；0=括号不显示） */
+  finishers: number;
+  /** 行时刻：未开赛=比赛日当天 00:00；已开赛=开赛时刻 */
   createTime: number;
 }
 
@@ -1031,7 +1042,8 @@ function headlineScore(rank: number, createTimeSec: number, now: number): number
  *    一条取段末，除非中间被别人刷新过第一名），末条必为冠军的最终总分，
  *    不是「最后提交成绩的三个玩家」——后者实测出「最后完赛的三个人，根本不是
  *    前三名」；成绩=段末刷新时刻的第一名总分，行时刻=段末刷新所用录像的上传时刻）
- *  ⑤比赛启动报名（未结束比赛：报名中/进行中，行时刻取对应赛事动态）
+ *  ⑤比赛启动报名（未结束比赛；12-15 张老师口径：未开赛=倒计时「将于x天后开始（x人已报名）」
+ *    行时刻=比赛日当天 00:00，已开赛=「开始了！（x人已完赛）」行时刻=开赛时刻）
  *  ⑥比赛结束（已结束比赛 + 冠军是谁；12-12 四轮定完赛人数不上头条）。
  *  候选不设时间窗口（张老师 12-12 三轮定「有 20 场比赛比赛档就该有 9 条」——
  *  90 天窗口在独立列表下成了人为限制，历史金羊杯 17 届全被裁掉），take 50 兜底。
@@ -1049,28 +1061,24 @@ async function getHeadlineCompRows(
     select: { id: true, alias: true, name: true, nameEn: true, shortName: true, shortNameEn: true, startTime: true, endTime: true, createTime: true, scoreMode: true, scoreConfig: true },
   });
   if (!comps.length) return { tour: [], start: [], end: [] };
-  // 各赛相关动态一把拉回 JS 分组：1=报名开始 3=正式开始（⑤路行时刻；type4 不再
-  // 需要——③路已改走 getTourBestRefreshes 录像时间线，事件时刻晚于录像上传时刻）
-  const evs = await prisma.tournamentEvent.findMany({
-    where: { tournamentId: { in: comps.map((c) => c.id) }, type: { in: [1, 3] } },
-    select: { tournamentId: true, type: true, createTime: true, userId: true },
-  });
-  const signUpAt = new Map<number, number>(); // type1 最新时刻
-  const startAt = new Map<number, number>(); // type3 最新时刻
-  for (const e of evs) {
-    const cid = N(e.tournamentId);
-    const ct = N(e.createTime);
-    if (e.type === 1) {
-      if (!signUpAt.has(cid) || ct > (signUpAt.get(cid) ?? 0)) signUpAt.set(cid, ct);
-    } else {
-      if (!startAt.has(cid) || ct > (startAt.get(cid) ?? 0)) startAt.set(cid, ct);
-    }
-  }
   const out: {
     tour: { row: HeadlineTourRow }[];
     start: { row: HeadlineTourStartRow }[];
     end: { row: HeadlineTourEndRow }[];
   } = { tour: [], start: [], end: [] };
+  // ⑤行人数（2026-12-15 张老师头条口径）：报名人数=tournament_entry 一次聚合（唯一索引
+  // (competition_id,user_id) 保证行数=去重人数）；完赛人数=getTourFinishersBulk（与详情页/
+  // 列表「x人已完赛」同口径，60s 缓存），仅已开赛未结束的比赛需要
+  const regCounts = await prisma.tournamentEntry.groupBy({
+    by: ["tournamentId"],
+    where: { tournamentId: { in: comps.map((c) => c.id) } },
+    _count: { tournamentId: true },
+  });
+  const regMap = new Map<number, number>(regCounts.map((r) => [N(r.tournamentId), N(r._count.tournamentId)]));
+  const ongoingIds = comps
+    .filter((c) => N(c.endTime) > now && now >= N(c.startTime))
+    .map((c) => Number(c.id));
+  const finisherMap = ongoingIds.length ? await getTourFinishersBulk(ongoingIds) : new Map<number, number[]>();
   await Promise.all(
     comps.map(async (c) => {
       const cid = Number(c.id);
@@ -1132,16 +1140,42 @@ async function getHeadlineCompRows(
             });
           }
         }
-        // ⑤ 启动报名行（未结束比赛才有「报名中/进行中」语义）
+        // ⑤行（2026-12-15 张老师头条口径）：未开赛=「将于x天后开始（x人已报名）」，
+        // 行时刻=比赛日当天 00:00（days=距开赛日历天数，0=比赛当日）；已开赛未结束=
+        // 「开始了！（x人已完赛）」，行时刻=开赛时刻；比赛结束后本行不再产出（⑥结束行接管）
         if (!ended) {
-          const ongoing = now >= N(c.startTime);
-          out.start.push({
-            row: {
-              comp,
-              phase: ongoing ? "ongoing" : "signup",
-              createTime: ongoing ? (startAt.get(cid) ?? N(c.startTime)) : (signUpAt.get(cid) ?? N(c.createTime)),
-            },
-          });
+          const st = N(c.startTime);
+          const ongoing = now >= st;
+          if (ongoing) {
+            out.start.push({
+              row: {
+                comp,
+                phase: "ongoing",
+                startTime: st,
+                days: 0,
+                registrations: regMap.get(cid) ?? 0,
+                finishers: finisherMap.get(cid)?.length ?? 0,
+                createTime: st,
+              },
+            });
+          } else {
+            const day0 = (ts: number) => {
+              const d = new Date(ts * 1000);
+              d.setHours(0, 0, 0, 0);
+              return Math.floor(d.getTime() / 1000);
+            };
+            out.start.push({
+              row: {
+                comp,
+                phase: "signup",
+                startTime: st,
+                days: Math.round((day0(st) - day0(now)) / 86400),
+                registrations: regMap.get(cid) ?? 0,
+                finishers: 0,
+                createTime: day0(st),
+              },
+            });
+          }
         }
       } catch (e) {
         console.warn("[headlines] comp row 失败", String(cid), e);
@@ -1382,10 +1416,13 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
  *    v16：2026-12-12 张老师五轮——晋升档改查询层独立 subRows（SUB 候选同算法重排前 9，
  *        非全部档子集过滤），返回结构变必须升键；
  *    v17：2026-12-13 张老师选 B（/video/488191 判例）——②BV 界限改独立 video 路，
- *        news 路撤掉 board_3bv 极值分支、行集/结构变必须升键 */
+ *        news 路撤掉 board_3bv 极值分支、行集/结构变必须升键；
+ *    v18：2026-12-15 张老师口径——⑤行改「将于x天后开始（x人已报名）/开始了！（x人已完赛）」，
+ *        HeadlineTourStartRow 结构变（+startTime/days/registrations/finishers，行时刻改
+ *        比赛日 00:00/开赛时刻），必须升键 */
 // singleFlight：头条多类查询（多路聚合，miss 窗内单条 2~4s）并发挤兑防护
 const fetchHomeHeadlines = singleFlight(
-  unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v17"], {
+  unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v18"], {
     revalidate: REVALIDATE_HOME_CACHE,
     tags: ["home-news"],
   })
