@@ -1,12 +1,12 @@
 // 软件下载（移植 2008 版 Download/Index.asp，安装包已从线上旧站迁入 public/download/）
-// 2026-12-11 i18n：整页接入 t()，词典键＝中文原文，缺键回落中文（zh 站零回归）；
-// 新增「元扫雷 3.4.0beta macOS Apple 芯片版」入口（DMG 在服务器 public/download/，
-// 超 GitHub 100 MiB 限制不走 git，由 rsync --filter='protect' 保护免删）。
+// 2026-12-11 i18n：整页接入 t()，词典键＝中文原文，缺键回落中文（zh 站零回归）。
+// 2026-12-14 张老师：去掉「元扫雷 3.4.0beta macOS Apple 芯片版」入口（DMG 仍在服务器
+// public/download/，rsync --filter='protect' 保护规则保留，可随时恢复）。
 import Link from "next/link";
 import { getI18n } from "@/lib/i18n/server";
 
 const SOFTWARE: [string, string, [string, string][]?][] = [
-  ["元扫雷 3.3.4", "Metasweeper_3.3.4.exe", [["macOS Apple 芯片版", "/download/Metasweeper-3.4.0beta-arm64.dmg"]]],
+  ["元扫雷 3.3.4", "Metasweeper_3.3.4.exe"],
   ["Minesweeper Arbiter 0.52.3", "Arbiter_0.52.3.zip", [["教程", "/page/guide"], ["中文插件", "/download/Arbiter_cn.zip"]]],
   ["Viennasweeper 4.0.0", "Viennasweeper_4.0.0.zip"],
   ["Minesweeper Clone 0.97", "Minesweeper_Clone_0.97.exe", [["使用说明", "/page/guide"], ["常见问题", "/page/help/clone-faq"]]],
