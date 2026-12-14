@@ -5767,6 +5767,12 @@ body #page.ranking_old .ranking_box {
 #headlines .comp_record_of {
   color: #636359;
 }
+/* ⑤行括号人数「（x人已报名/已完赛）」（2026-12-15 张老师定）：#939387 正文灰。
+   显式声明不靠 td 继承——legacy .table td 虽同为 #939387，但头条区后续覆盖链多，
+   固化到行内元素上不随父级漂移 */
+#headlines .comp_start_count {
+  color: #939387;
+}
 #headlines .score {
   color: #fdc61a;
   font-size: 16px;
@@ -22122,6 +22128,83 @@ html.op-fakefs #online_play .op_root .owb_fs,
 .ranking_skeleton_row:nth-child(3n),
 .video_skeleton_row:nth-child(3n) {
   width: 78%;
+}
+
+/* ===== 首页加载骨架（2026-12-15）：(home)/loading.tsx，机制同上判例 =====
+ * 外框复用真实页 #page.two_columns / ul#home / .box（两栏宽度、盒壳描边全由既有 CSS 决定），
+ * 盒内灰条占位。尺寸按 dev 实测访客桌面首屏对齐（头条 392 / 新闻 592 / 录像 990；
+ * 侧栏 按钮行 50 / 今日练习 51 / 每日一星 242 / 新兵 257 / 论坛 257 / 热门 355 / 稀有 262 / 统计 347），
+ * 行高 28 + 缝 4 = 32px/行，行数在 loading.tsx 内按各盒就近取值。纯静态灰条无 shimmer。 */
+.home_skel {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.home_skel .box {
+  min-height: 0;
+}
+.home_skel_title {
+  height: 26px;
+  margin: 0 0 10px;
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.14);
+}
+.home_skel_body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 0 4px;
+}
+.home_skel_row {
+  height: 28px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(128, 128, 128, 0.09) 0%, rgba(128, 128, 128, 0.15) 50%, rgba(128, 128, 128, 0.09) 100%);
+}
+.home_skel_row:nth-child(3n + 1) {
+  width: 96%;
+}
+.home_skel_row:nth-child(3n) {
+  width: 78%;
+}
+.home_skel_row:first-child {
+  width: 92%;
+}
+/* 录像盒的级别选择器占位条（真实页在标题与列表之间） */
+.home_skel_filter {
+  height: 32px;
+  margin: 0 0 10px;
+  border-radius: 4px;
+  background: rgba(128, 128, 128, 0.11);
+}
+/* 录像盒行（真实首屏 990 → 行高 52，含头像/名称/时间三列的矮胖行） */
+.home_skel_body--video .home_skel_row {
+  height: 52px;
+}
+/* 侧栏紧凑行（新兵/论坛/热门/稀有/统计真实行 ~24px） */
+.home_skel_body--tight .home_skel_row {
+  height: 22px;
+}
+/* 侧栏「开始练习」按钮行（真实 50px）与「今日练习」行（真实 51px） */
+.home_skel_btn {
+  height: 50px;
+  border-radius: 4px;
+  background: linear-gradient(90deg, rgba(128, 128, 128, 0.09) 0%, rgba(128, 128, 128, 0.15) 50%, rgba(128, 128, 128, 0.09) 100%);
+}
+.home_skel_btn--low {
+  height: 51px;
+  margin-top: 6px;
+  background: rgba(128, 128, 128, 0.09);
+}
+/* 移动端（≤880 单列带）置顶大按钮占位（真实 100 CSS px）：桌面隐藏同真实页口径 */
+.home_skel_topbtn {
+  display: none;
+}
+@media (max-width: 880px) {
+  .home_skel_topbtn {
+    display: block;
+    height: 100px;
+    margin-bottom: 10px;
+  }
 }
 
 /* ---------- 全局快捷搜索浮窗（2026-11-30 张老师需求）：任意页按 / 弹出，
