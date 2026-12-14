@@ -332,6 +332,105 @@ function singleFlight<A extends unknown[], R>(fn: (...args: A) => Promise<R>): (
 }
 
 
+// ---------- 首页重查询结果物化表 home_metric（2026-12-14 张老师「123 一起做」） ----------
+//
+// 背景：12-13/14 慢日志实证 unstable_cache 重建窗口里 pb 聚合、news count、稀有录像、
+// 团队审核量四条 1.5~5.6s 重 SQL 并列，把 Prisma 连接池占满 → 心跳/notify/页面成片
+// 排队。unstable_cache 本身已是落盘缓存，病根在「过期/打脏时 fetcher 在请求路径上
+// 跑重 SQL」。本层把**结果**按 key 落 DB 表：fetcher 只读表（毫秒），重 SQL 由全局
+// 串行的后台刷新器（preheat.ts pump + refreshStaleMetrics）独占承担。
+// · 键空间有界（stage 6 档 × 少量组合），注册即固定，不接受请求参数直拼
+// · update_time=0 = 标脏（审核收口）；行龄超 ttl 由周期 job 刷新；读端恒返回表值
+// · ⚠️ 状态挂 globalThis：同模块被打进多个 server chunk，模块级 Map 各持一份
+//   （2026-11-08 生产实证同槽 44~47 份注册表、12-11 singleFlight 同型事故）
+type MetricJob = { compute: () => Promise<unknown>; ttlSec: number };
+type MetricState = {
+  jobs: Map<string, MetricJob>;
+  inFlight: Map<string, Promise<unknown>>;
+};
+const metricG = globalThis as typeof globalThis & { __saoleiHomeMetricV1?: MetricState };
+const metricState = (metricG.__saoleiHomeMetricV1 ??= {
+  jobs: new Map<string, MetricJob>(),
+  inFlight: new Map<string, Promise<unknown>>(),
+});
+const metricJobs = metricState.jobs;
+const metricInFlight = metricState.inFlight;
+
+/** BigInt 保真 JSON（Prisma 整型列运行时是 bigint；{"$b":"123"} 编码，反序列化还原） */
+function serializeMetric(v: unknown): string {
+  return (
+    JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? { $b: x.toString() } : x)) ?? "null"
+  );
+}
+function deserializeMetric<T>(txt: string): T {
+  return JSON.parse(txt, (_k, x) =>
+    x && typeof x === "object" && typeof (x as { $b?: unknown }).$b === "string"
+      ? BigInt((x as { $b: string }).$b)
+      : x
+  ) as T;
+}
+
+/** 注册/刷新一个键（compute 保留原 SQL 作唯一口径源，零漂移）；同键并发去重。 */
+async function refreshMetric<T>(key: string, compute: () => Promise<T>): Promise<T> {
+  const running = metricInFlight.get(key) as Promise<T> | undefined;
+  if (running) return running;
+  const p = (async () => {
+    const v = await compute();
+    await prisma.$executeRaw`
+      INSERT INTO home_metric (metric_key, value, update_time)
+      VALUES (${key}, ${serializeMetric(v)}, UNIX_TIMESTAMP())
+      ON DUPLICATE KEY UPDATE value = VALUES(value), update_time = VALUES(update_time)
+    `;
+    return v;
+  })().finally(() => {
+    metricInFlight.delete(key);
+  });
+  metricInFlight.set(key, p as Promise<unknown>);
+  return p;
+}
+
+/** 读端：恒返回表值（毫秒）。未命中＝首跑自愈同步算一次，后台刷新器会提前填好。
+ *  标脏/超龄都交给后台刷新器，读端绝不跑重 SQL（2026-12-14 张老师第①③项口径）。 */
+async function readMetric<T>(key: string, compute: () => Promise<T>, ttlSec: number): Promise<T> {
+  if (!metricJobs.has(key)) {
+    metricJobs.set(key, { compute: compute as () => Promise<unknown>, ttlSec });
+  }
+  const rows = await prisma.$queryRaw<{ value: string; update_time: bigint }[]>`
+    SELECT value, update_time FROM home_metric WHERE metric_key = ${key}
+  `;
+  const row = rows[0];
+  if (row) return deserializeMetric<T>(row.value);
+  return refreshMetric(key, compute);
+}
+
+/** 后台刷新：按前缀（或全部）刷标脏 / 超龄 / 缺行的键，逐个 await 天然串行
+ *  （再叠 preheat.ts 全局单飞，任何时刻 DB 上最多一条重 SQL）。返回刷新键数便于观察。 */
+export async function refreshStaleMetrics(prefix = ""): Promise<number> {
+  let n = 0;
+  const nowSec = Math.floor(Date.now() / 1000);
+  for (const [key, job] of metricJobs) {
+    if (prefix && !key.startsWith(prefix)) continue;
+    const rows = await prisma.$queryRaw<{ update_time: bigint }[]>`
+      SELECT update_time FROM home_metric WHERE metric_key = ${key}
+    `;
+    const t = Number(rows[0]?.update_time ?? 0);
+    if (t !== 0 && nowSec - t < job.ttlSec) continue;
+    await refreshMetric(key, job.compute);
+    n += 1;
+  }
+  return n;
+}
+
+/** 审核收口标脏：保留旧 value 只置 update_time=0，由 kick 对应 job 的后台 run 重算
+ *  （fire-and-forget，不拖审核主流程）；表空时 no-op（首跑自愈填充）。 */
+export async function markHomeMetricsStale(): Promise<void> {
+  await prisma.$executeRaw`UPDATE home_metric SET update_time = 0 WHERE update_time <> 0`;
+}
+
+// 周期兜底：10min 一轮刷全部超龄/标脏键，与上面各 kick 的即时刷新互补
+registerPreheat("home-metrics", 600, () => refreshStaleMetrics());
+
+
 // 2026-11-03 首页缓存永续化（张老师报告「点首页经常卡几秒」）：这两条此前裸查，
 // 每次首页请求都直打 DB；挂 5 分钟缓存后配合生产 cron 常态预热
 // （scripts/preheat-cron.sh，每分钟对活跃槽跑 slim 清单），缓存条目永不过期，
@@ -1884,12 +1983,22 @@ async function getNewsCountImpl(opts: {
   // 2026-12-11：首页「全部」档（home 无 stage）也走 raw count——被同人合并掉的行不计数，
   // 与 getNews/getNewsPage 行集严格同口径
   if (opts.stage || opts.home) {
-    const { conds, params } = newsFeedSqlParts(opts, opts.home ? await getHomeBvsGate() : undefined);
-    const rows = await prisma.$queryRawUnsafe<{ c: bigint }[]>(
-      `SELECT COUNT(*) AS c FROM ${newsFeedFrom(opts.stage)} WHERE ${conds.join(" AND ")}`,
-      ...params
+    // 2026-12-14 物化：重 raw count（details_data LIKE + 24h NOT EXISTS 合并）结果落
+    // home_metric，读端毫秒级；重算由后台串行刷新器承担，compute 保留原 SQL 零漂移。
+    // 键含全部影响 SQL 的 opts 维度（salt 不影响 impl 逻辑，故不入键），长度 < 64。
+    const key = `news-count:${opts.stage ?? ""}|${opts.level ?? ""}|${opts.type ?? ""}|${(opts.types ?? []).join(",")}|u${opts.userId ?? ""}`;
+    return readMetric<number>(
+      key,
+      async () => {
+        const { conds, params } = newsFeedSqlParts(opts, opts.home ? await getHomeBvsGate() : undefined);
+        const rows = await prisma.$queryRawUnsafe<{ c: bigint }[]>(
+          `SELECT COUNT(*) AS c FROM ${newsFeedFrom(opts.stage)} WHERE ${conds.join(" AND ")}`,
+          ...params
+        );
+        return N(rows[0]?.c);
+      },
+      600
     );
-    return N(rows[0]?.c);
   }
   void opts.salt;
   // 「关注」筛选（2026-11-18）：user IN (关注目标) 的 count（与 getNews/getNewsPage 严格同口径）
@@ -1962,7 +2071,10 @@ export async function getNewsCount(opts: Parameters<typeof getNewsCountImpl>[0])
 export function getHomeNewsCount(salt = ""): Promise<number> {
   return getNewsCount({ home: true, ...(salt ? { salt } : {}) });
 }
-registerPreheat("news-count", REVALIDATE_HOME_CACHE, () => getHomeNewsCount());
+registerPreheat("news-count", REVALIDATE_HOME_CACHE, async () => {
+  await refreshStaleMetrics("news-count:");
+  return getHomeNewsCount();
+});
 
 // 首页动态缓存主动失效+即时重建的入口在 ./homenews-refresh（2026-11-06 张老师需求）：
 // 不能放本文件——queries.ts 会被客户端 bundle 引到（BbsFeed → bbs.ts → 本文件
@@ -2864,9 +2976,10 @@ const computeFeedQuotaImpl = async (
  *  全站变慢主因之一。本表把「结果」按 (level, nf, stage) 组合落盘，读表毫秒级；
  *  重算仍走**同一段原 SQL**，口径零漂移，且只发生在后台 / 首跑自愈 / 部署预热，
  *  不落访客请求路径。
- *  · update_time=0 = 标脏（审核收口 / 上传 markFeedQuotaStale），读时同步重算拿
- *    新值，由审核收口 kickPreheat("video-feed-count") 的后台重建承担（访客恒热缓存）
- *  · 行龄 > REVALIDATE_HOME_CACHE 或时钟回拨 >60s 同样 SWR 自愈（防漏标脏）
+ *  · update_time=0 = 标脏（审核收口 / 上传 markFeedQuotaStale），**只打标不重算**
+ *    （2026-12-14 张老师第①项）；审核收口 kickPreheat("video-feed-count") 的后台
+ *    run 先刷标脏行再重建缓存，保「审完即新」且不落访客路径
+ *  · 行龄 > FEED_QUOTA_REFRESH_TTL 由同一后台刷新器周期兜底（15min）
  *  ⚠️ 状态挂 globalThis：Next 把 lib 打进多个 server chunk，模块级 Map 各持一份
  *    （2026-11-08 生产实证同槽 44~47 份注册表、12-11 singleFlight 同型事故）。 */
 type FeedQuotaInFlight = Map<string, Promise<number>>;
@@ -2902,8 +3015,8 @@ async function refreshFeedQuota(
   return p;
 }
 
-/** 读物化表：命中新鲜行立即返回（毫秒）；标脏行同步重算拿新值、超龄行 SWR
- *  返回旧值 + 后台刷新；未命中＝首跑自愈同步重算一次（部署预热会提前填好主要组合）。 */
+/** 读物化表：恒返回表值（毫秒）；未命中＝首跑自愈一次（部署预热/后台刷新器提前填好）。
+ *  2026-12-14：标脏/超龄不再在读端重算，改由后台 refreshStaleFeedQuotas 独占承担。 */
 async function readFeedQuota(
   level: VideoLevel | "all",
   nf: boolean,
@@ -2915,27 +3028,39 @@ async function readFeedQuota(
   `;
   const row = rows[0];
   if (!row) return refreshFeedQuota(level, nf, stage);
-  const age = Date.now() / 1000 - Number(row.update_time);
-  if (Number(row.update_time) === 0) {
-    // 事件驱动标脏：同步重算拿新值——审核收口 kickPreheat 的后台重建承担这次
-    // 2.5s，重建后的 unstable_cache 条目立即是新值（「审完即新」口径不劣化）；
-    // 访客若抢在 kick 前读到标脏行，只此一次同步重算，之后恒毫秒。
-    return refreshFeedQuota(level, nf, stage);
-  }
-  if (age > REVALIDATE_HOME_CACHE || age < -60) {
-    // 超龄/时钟回拨自愈：SWR 返回旧值 + 后台刷新（防漏标脏，不阻塞访客）
-    void refreshFeedQuota(level, nf, stage).catch((e: unknown) =>
-      console.error("[feed-quota] 后台刷新失败:", e instanceof Error ? e.message : e)
-    );
-  }
+  // 2026-12-14 张老师第①项：标脏/超龄一律由后台串行刷新器 refreshStaleFeedQuotas
+  // 承担，读端**恒吃表值**（旧 c 最多滞后一个刷新周期），绝不在此跑 2.5s 重 SQL。
+  // 原「标脏同步重算」把重算频率绑到业务事件（上传 ≈3 次/分），慢日志实证
+  // 284/604 条 pb 聚合皆由此来，是把成本换个时机而非省掉。
   return N(row.c);
 }
 
 /** 事件驱动标脏（审核收口 refreshHomeNewsCache / 上传后 fire-and-forget 调用）：
- *  保留旧 c 只置 update_time=0，读时同步重算（后台 kick 承担）；表空时 no-op
+ *  保留旧 c 只置 update_time=0，**不触发重算**（2026-12-14）；表空时 no-op
  *  （首次部署由 readFeedQuota 未命中自愈填充）。 */
 export async function markFeedQuotaStale(): Promise<void> {
   await prisma.$executeRaw`UPDATE video_feed_quota SET update_time = 0 WHERE update_time <> 0`;
+}
+
+/** 行龄上限（秒）：超龄或标脏的组合由本函数重算，15min 周期 + 审核收口 kick 两处触发。 */
+const FEED_QUOTA_REFRESH_TTL = 900;
+
+/** 后台刷新（2026-12-14 张老师第①项）：刷表中标脏/超龄组合，逐个 await 天然串行
+ *  （再叠 preheat.ts 全局单飞，DB 上最多一条重 SQL）。重算频率从「每个业务事件」
+ *  降到「审核收口 kick + 15min 周期」，访客路径恒毫秒级。返回刷新组合数便于观察。 */
+export async function refreshStaleFeedQuotas(): Promise<number> {
+  const rows = await prisma.$queryRaw<
+    { level: string; nf: number; stage: string; update_time: bigint }[]
+  >`SELECT level, nf, stage, update_time FROM video_feed_quota`;
+  const nowSec = Math.floor(Date.now() / 1000);
+  let n = 0;
+  for (const r of rows) {
+    const t = Number(r.update_time);
+    if (t !== 0 && nowSec - t < FEED_QUOTA_REFRESH_TTL) continue;
+    await refreshFeedQuota(r.level as VideoLevel | "all", r.nf === 1, r.stage as FeedStage);
+    n += 1;
+  }
+  return n;
 }
 
 /** 缓存重建入口：只读物化表（原 compute 退到后台 / 首跑自愈）。 */
@@ -3078,7 +3203,10 @@ export function getHomeVideoFeedCount(salt = ""): Promise<number> {
   return getVideoFeedCount({ level: "all", salt });
 }
 registerPreheat("video-feed-page1", REVALIDATE_HOME_CACHE, () => getHomeVideoFeedPage());
-registerPreheat("video-feed-count", REVALIDATE_HOME_CACHE, () => getHomeVideoFeedCount());
+registerPreheat("video-feed-count", REVALIDATE_HOME_CACHE, async () => {
+  await refreshStaleFeedQuotas();
+  return getHomeVideoFeedCount();
+});
 
 /** 录像总数（「加载更多」括号内剩余条数口径，过滤条件与 getVideoFeed 严格一致）
  *  2026-10-15 性能审计：键空间仅 all/beg/int/exp 四档，缓存 60s（video 30 万行 count 走主键扫描）
@@ -3223,17 +3351,21 @@ async function getRareVideosImpl(): Promise<VideoListItem[]> {
 // 亦 232343 > 原值——「加索引」无收益，故改降频：5 分钟 → 1 小时，并随审核收口
 // tag "home-news" 即时打脏（形态同 BV 收集 3600s + tags）。预热 TTL 同步 3600。
 const fetchRareVideos = singleFlight(
-  unstable_cache(getRareVideosImpl, ["rare-videos-v2"], {
-    revalidate: 3600,
-    tags: ["home-news"],
-  })
+  unstable_cache(
+    () => readMetric<VideoListItem[]>("rare-videos", getRareVideosImpl, 3600),
+    ["rare-videos-v2"],
+    { revalidate: 3600, tags: ["home-news"] }
+  )
 );
 
 /** 首页右栏「稀有地图」：席位数收敛在 getRareVideosImpl（与预热注册天然同参） */
 export async function getRareVideos(): Promise<VideoListItem[]> {
   return fetchRareVideos();
 }
-registerPreheat("rare-videos", 3600, () => getRareVideos());
+registerPreheat("rare-videos", 3600, async () => {
+  await refreshStaleMetrics("rare-videos");
+  return getRareVideos();
+});
 
 // （2026-10-20 张老师要求 /video 列表改通栏、右栏「统计」板块下线——
 //  getVideoBoxStats 与 VideoBoxStats 接口已随板块一并删除，无调用方）
@@ -4294,7 +4426,11 @@ async function getTeamImpl(): Promise<TeamMember[]> {
 
 // 2026-10-22：团队页低频变化，缓存 300s（大审核员 12.6 万条目覆盖扫描 ~1s，
 // 没必要每次访问都跑）；缓存键 v3 起版（2026-12-10 行集新增 title / lastLoginTime 两字段）
-const fetchTeam = unstable_cache(getTeamImpl, ["team-v3"], { revalidate: 300 });
+const fetchTeam = unstable_cache(
+  () => readMetric<TeamMember[]>("team", getTeamImpl, 600),
+  ["team-v3"],
+  { revalidate: 300 }
+);
 
 export async function getTeam(): Promise<TeamMember[]> {
   return fetchTeam();

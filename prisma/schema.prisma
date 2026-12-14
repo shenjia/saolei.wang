@@ -1869,11 +1869,11 @@ model SearchLog {
 // 的单遍聚合（2026-12-03 改写后生产低谷 1.4~1.6s、高峰并发挤兑 2.5~6.9s，是首页
 // 变慢的主因之一）。本表把「结果」按查询参数组合落盘：一行 = 一个 (level, nf, stage)
 // 组合的去重总数，读表毫秒级；重算仍走**同一段原 SQL**（computeFeedQuotaImpl），
-// 口径零漂移，只在 ①审核收口标脏后由 kickPreheat 后台重建 ②上传标脏后 SWR 后台
-// 刷新 ③行龄超过 REVALIDATE_HOME_CACHE 的 SWR 自愈 ④首跑/空表自愈 时发生，
+// 口径零漂移，只在 ①审核收口标脏后 kickPreheat 后台 run 刷新 ②15min 周期后台刷新
+// ③首跑/空表自愈 时发生，
 // 绝不落在访客请求路径上（未命中首跑除外，部署预热会提前填好）。
 // · nf：0=全量（含 NF 盘）/ 1=仅 noflag 盘；stage：""=无阶段筛选，其余同 FeedStage
-// · update_time=0 = 标脏（事件驱动写入），读时返回旧 c 并触发后台刷新
+// · update_time=0 = 标脏（事件驱动写入），由后台串行刷新器重算，读端恒吃旧 c
 // · 写入点见 lib/queries.ts markFeedQuotaStale / readFeedQuota；无独立清理任务
 model VideoFeedQuota {
   level      String @db.VarChar(8)
@@ -1884,4 +1884,18 @@ model VideoFeedQuota {
 
   @@id([level, nf, stage])
   @@map("video_feed_quota")
+}
+
+// 首页重查询结果物化表（2026-12-14 张老师「123 一起做」第②项）：news count /
+// 稀有录像 / 团队审核量等 1.5~5.6s 重 SQL 的结果按 key 落盘，读端恒毫秒级，
+// 重算由后台串行刷新器独占承担（见 lib/queries.ts readMetric / refreshStaleMetrics）。
+// · value：JSON（BigInt 以 {"$b":"..."} 保真编码，见 serializeMetric）
+// · update_time=0 = 标脏（审核收口 markHomeMetricsStale），后台刷新器按 key 重算
+// · 写入点仅 queries.ts；无独立清理任务，键空间由注册的实际查询组合决定（有界）
+model HomeMetric {
+  key        String @id @map("metric_key") @db.VarChar(64)
+  value      String @db.Text
+  updateTime BigInt @default(0) @map("update_time") @db.BigInt
+
+  @@map("home_metric")
 }
