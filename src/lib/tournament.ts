@@ -1058,18 +1058,10 @@ async function computeWindowScore(
   c: { scoreMode?: string; scoreConfig?: string; includeLevels?: string }
 ): Promise<{ score: number | null; calc: PlayerScore["calc"] | null; floorOnly: boolean }> {
   const metric = parseScoreConfig(c.scoreMode ?? "", c.scoreConfig ?? "")?.metric ?? "time";
-  const infos = await prisma.videoInfo.findMany({
-    where: { id: { in: vids.map((v) => v.id) } },
-    select: { id: true, realTime: true, board3bv: true, noRecord: true },
-  });
+  const infos = await tourInfosByIds(vids.map((v) => v.id));
   const infoMap = new Map(infos.map((i) => [i.id, i]));
   const needsMetrics = metric !== "time" && metric !== "3bv";
-  const metricsRows = needsMetrics
-    ? await prisma.videoMetrics.findMany({
-        where: { id: { in: vids.map((v) => v.id) } },
-        select: { id: true, bvs: true, ioe: true, thrp: true, cp: true },
-      })
-    : [];
+  const metricsRows = needsMetrics ? await tourMetricsByIds(vids.map((v) => v.id)) : [];
   const metricsMap = new Map(metricsRows.map((m) => [m.id, m]));
   const valueOf = (vid: bigint): number => {
     if (metric === "time") {
@@ -1240,21 +1232,11 @@ export async function getTourEventsPage(
   // 3bvs/ioe/thrp/crossings → video_metrics.bvs/ioe/thrp/cp（缺失行 value=0 计分时自动跳过）
   const tourConf = parseScoreConfig(comp?.scoreMode ?? "", comp?.scoreConfig ?? "");
   const metric = tourConf?.metric ?? "time";
-  const infos = vids.length
-    ? await prisma.videoInfo.findMany({
-        where: { id: { in: vids.map((v) => v.id) } },
-        select: { id: true, realTime: true, board3bv: true, noRecord: true },
-      })
-    : [];
+  const infos = vids.length ? await tourInfosByIds(vids.map((v) => v.id)) : [];
   const infoMap = new Map(infos.map((i) => [i.id, i]));
   const needsMetrics = metric !== "time" && metric !== "3bv";
   const metricsRows = vids.length
-    ? await (needsMetrics
-        ? prisma.videoMetrics.findMany({
-            where: { id: { in: vids.map((v) => v.id) } },
-            select: { id: true, bvs: true, ioe: true, thrp: true, cp: true },
-          })
-        : Promise.resolve([] as { id: bigint; bvs: number; ioe: number; thrp: number; cp: number }[]))
+    ? await (needsMetrics ? tourMetricsByIds(vids.map((v) => v.id)) : Promise.resolve([]))
     : [];
   const metricsMap = new Map(metricsRows.map((m) => [m.id, m]));
   /** 单盘在该比赛 metric 上的 score 域值（time=毫秒原值，其余 ×1000；无效 0） */
@@ -1922,18 +1904,10 @@ export async function getTourMyResult(compId: number, uid: number): Promise<Tour
         return t >= Number(mySess.startTime) && t <= Number(mySess.endTime);
       })
     : rows;
-  const myInfos = await prisma.videoInfo.findMany({
-    where: { id: { in: myRows.map((r) => r.id) } },
-    select: { id: true, realTime: true, board3bv: true, noRecord: true },
-  });
+  const myInfos = await tourInfosByIds(myRows.map((r) => r.id));
   const infoMap = new Map(myInfos.map((i) => [i.id, i]));
   const needsMetrics = metric !== "time" && metric !== "3bv";
-  const myMetrics = needsMetrics
-    ? await prisma.videoMetrics.findMany({
-        where: { id: { in: myRows.map((r) => r.id) } },
-        select: { id: true, bvs: true, ioe: true, thrp: true, cp: true },
-      })
-    : [];
+  const myMetrics = needsMetrics ? await tourMetricsByIds(myRows.map((r) => r.id)) : [];
   const myMetricsMap = new Map(myMetrics.map((m) => [m.id, m]));
   const metricValueOf = (vid: bigint): number => {
     if (metric === "time") {
@@ -1987,18 +1961,10 @@ export async function getTourMyResult(compId: number, uid: number): Promise<Tour
       select: { id: true, level: true },
     });
     const levelMap = new Map(allLevels.map((l) => [l.id, l.level]));
-    const allInfos = await prisma.videoInfo.findMany({
-      where: { id: { in: all.map((r) => r.id) } },
-      select: { id: true, realTime: true, board3bv: true, noRecord: true },
-    });
+    const allInfos = await tourInfosByIds(all.map((r) => r.id));
     const infoById = new Map(allInfos.map((i) => [i.id, i]));
     const allNeedsMetrics = metric !== "time" && metric !== "3bv";
-    const allMetrics = allNeedsMetrics
-      ? await prisma.videoMetrics.findMany({
-          where: { id: { in: all.map((r) => r.id) } },
-          select: { id: true, bvs: true, ioe: true, thrp: true, cp: true },
-        })
-      : [];
+    const allMetrics = allNeedsMetrics ? await tourMetricsByIds(all.map((r) => r.id)) : [];
     const allMetricsMap = new Map(allMetrics.map((m) => [m.id, m]));
     const allValueOf = (vid: bigint): number => {
       if (metric === "time") {
@@ -2137,18 +2103,10 @@ export async function getMyScoreValues(
     });
   }
   const levelMap = new Map(inWin.map((r) => [r.id, r.level]));
-  const infos = await prisma.videoInfo.findMany({
-    where: { id: { in: inWin.map((r) => r.id) } },
-    select: { id: true, realTime: true, board3bv: true, noRecord: true },
-  });
+  const infos = await tourInfosByIds(inWin.map((r) => r.id));
   const infoMap = new Map(infos.map((i) => [i.id, i]));
   const needsMetrics = conf.metric !== "time" && conf.metric !== "3bv";
-  const metrics = needsMetrics
-    ? await prisma.videoMetrics.findMany({
-        where: { id: { in: inWin.map((r) => r.id) } },
-        select: { id: true, bvs: true, ioe: true, thrp: true, cp: true },
-      })
-    : [];
+  const metrics = needsMetrics ? await tourMetricsByIds(inWin.map((r) => r.id)) : [];
   const metricMap = new Map(metrics.map((m) => [m.id, m]));
   const valueOf = (vid: bigint): number => {
     if (conf.metric === "time") {
@@ -2307,18 +2265,10 @@ export async function getTourScorePreview(
       });
     }
   }
-  const infos = await prisma.videoInfo.findMany({
-    where: { id: { in: inWin.map((r) => r.id) } },
-    select: { id: true, realTime: true, board3bv: true, noRecord: true },
-  });
+  const infos = await tourInfosByIds(inWin.map((r) => r.id));
   const infoMap = new Map(infos.map((i) => [i.id, i]));
   const needsMetrics = conf.metric !== "time" && conf.metric !== "3bv";
-  const metrics = needsMetrics
-    ? await prisma.videoMetrics.findMany({
-        where: { id: { in: inWin.map((r) => r.id) } },
-        select: { id: true, bvs: true, ioe: true, thrp: true, cp: true },
-      })
-    : [];
+  const metrics = needsMetrics ? await tourMetricsByIds(inWin.map((r) => r.id)) : [];
   const metricMap = new Map(metrics.map((m) => [m.id, m]));
   const valueOf = (vid: bigint): number => {
     if (conf.metric === "time") {
@@ -2404,18 +2354,10 @@ export async function getTourDetailStats(
         })
       : rows;
     const levelMap = new Map(inWin.map((r) => [r.id, r.level]));
-    const infos = await prisma.videoInfo.findMany({
-      where: { id: { in: inWin.map((r) => r.id) } },
-      select: { id: true, realTime: true, board3bv: true, noRecord: true },
-    });
+    const infos = await tourInfosByIds(inWin.map((r) => r.id));
     const infoMap = new Map(infos.map((i) => [i.id, i]));
     const needsMetrics = conf.metric !== "time" && conf.metric !== "3bv";
-    const metrics = needsMetrics
-      ? await prisma.videoMetrics.findMany({
-          where: { id: { in: inWin.map((r) => r.id) } },
-          select: { id: true, bvs: true, ioe: true, thrp: true, cp: true },
-        })
-      : [];
+    const metrics = needsMetrics ? await tourMetricsByIds(inWin.map((r) => r.id)) : [];
     const metricMap = new Map(metrics.map((m) => [m.id, m]));
     const valueOf = (vid: bigint): number => {
       if (conf.metric === "time") {
