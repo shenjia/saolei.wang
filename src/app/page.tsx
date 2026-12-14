@@ -49,12 +49,10 @@ import {
   type NewsItem,
   type VideoListItem,
 } from "@/lib/queries";
-import { getPoolCounts } from "@/lib/admin/data";
 import { getSession } from "@/lib/auth";
-import { prisma } from "@/lib/db";
 import { EmailBindNotice } from "@/components/EmailBindNotice";
 import { UpdateNotice } from "@/components/UpdateNotice";
-import { HOME_NEWS_NUMBER, HOME_VIDEO_NUMBER, isManager } from "@/lib/config";
+import { HOME_NEWS_NUMBER, HOME_VIDEO_NUMBER } from "@/lib/config";
 import { TIME_NEVER, isRecent } from "@/lib/format";
 import { RelTime } from "@/components/RelTime";
 import { NewsFeed, type NewsFeedItem } from "@/components/NewsFeed";
@@ -73,7 +71,8 @@ import { PracticeToday } from "@/components/PracticeToday";
 import StaleDayGuard from "@/components/StaleDayGuard";
 import { ReviewEntry } from "@/components/ReviewEntry";
 import { PracticeEntryTip, UploadEntryTip } from "@/components/HomeEntryTips";
-import { getPracticeToday, getRankedToday, todayDayIdx } from "@/lib/practice";
+import { todayDayIdx } from "@/lib/practice";
+import { getHomePersonal } from "@/lib/home-personal";
 import { getSiteUpdatesForNotice } from "@/lib/site-updates";
 import { getFeedSalts } from "@/lib/feedsalt";
 import { title as assessTitle, recordNewsExpTime } from "@/lib/assess";
@@ -100,14 +99,9 @@ export default async function HomePage() {
   const { t } = await getI18n();
   // 邮箱绑定提醒（2026-10-15）：登录且未绑定已验证邮箱 → 遮罩浮层（2026-10-16 改版）
   const session = await getSession();
-  let showEmailNotice = false;
-  if (session) {
-    const auth = await prisma.userAuth.findUnique({
-      where: { id: BigInt(session.uid) },
-      select: { emailVerified: true },
-    });
-    showEmailNotice = !auth || Number(auth.emailVerified) === 0;
-  }
+  // 个人块（2026-12-14 B 层分块缓存）：与公共块缓存键彻底分离，按 uid 独立 60s 缓存，
+  // 登录态首页回源不再逐项打 DB；公共块全站共享的 unstable_cache/物化表口径不变。
+  const personal = await getHomePersonal(session?.uid ?? 0, session?.role ?? 0);
 
   // 登录态实时盐（2026-11-09 张老师需求）：已登录访问首页时，动态流/录像发现流不走
   // 5 分钟缓存——盐=内容水位探测（feedsalt，亚毫秒探测+5s 微缓存），内容无变化命中
@@ -233,27 +227,22 @@ export default async function HomePage() {
   const headlineSubMeta = headlineData.subRows.map(headlineMetaOf);
   const headlineCompMeta = headlineData.compRows.map(headlineMetaOf);
 
+  // 个人块口径归档（2026-12-14 B 层：实现已收敛到 src/lib/home-personal.ts，下方 JSX 只消费 personal.*）
   // 待审录像分池计数（2026-10-22 张老师要求：仅管理员登录态查一次；
   // 2026-11-09 张老师要求拆免核定/需核定双池——免核定可首页一键过，见 ReviewEntry；
   // 2026-11-10 张老师要求：管理员登录态恒挂载 ReviewEntry（初值 0 也挂），组件内
   // 每 60s 轮询分池计数自动显隐——停在首页不必手动刷新，有新待审自动出现）
-  const isMgr = !!session && isManager(session.role);
-  const poolCounts = isMgr ? await getPoolCounts() : { exempt: 0, need: 0 };
 
   // 今日练习（2026-10-22 张老师要求）：「开始练习」上方板块，
   // 口径与后台仪表盘「今日练习」KPI 一致；未登录 mine=0 只显示全站口径。
   // 首行统计（2026-11-08 张老师改版）：登录恒下发（含活跃值），未登录 null 不渲染——
   // 原口径仅今日玩过排行模式才下发（2026-10-28），活跃值入行后改登录恒显
-  const [practice, rankedToday] = await Promise.all([
-    getPracticeToday(session?.uid),
-    session ? getRankedToday(session.uid) : Promise.resolve(null),
-  ]);
 
   return (
     <>
     {/* 邮箱绑定提醒浮层（2026-10-16 张老师改版：提醒条 → 遮罩浮层 + 以后再说 24h）。
         渲染在 #page 之外：≤605px #page 有整页 zoom，fixed 遮罩做在里面会缩放失真 */}
-    {showEmailNotice && <EmailBindNotice />}
+    {personal.showEmailNotice && <EmailBindNotice />}
     {/* 更新通告浮层（2026-11-06 张老师要求；同日演进：标题「最近更新」、首屏 10 条
         + 「···加载更多」递增 +10、五轮起未登录也弹——uid=0 组件内只给登录提示）：
         有更新历史才挂载；渲染在 #page 外同邮箱提醒口径 */}
@@ -280,19 +269,19 @@ export default async function HomePage() {
             管理员审核提醒行上方。完成/尝试双口径 + 胜率 + 我的活跃值曲线（2026-11-11 改版） */}
         <PracticeToday
           prefix="practice_today_top"
-          rankedToday={rankedToday}
-          mineWon={practice.mineWon}
-          mine={practice.mine}
-          netWon={practice.todayWon}
-          net={practice.today}
-          users={practice.todayUsers}
-          actTrend={practice.mineActTrend}
+          rankedToday={personal.rankedToday}
+          mineWon={personal.practice.mineWon}
+          mine={personal.practice.mine}
+          netWon={personal.practice.todayWon}
+          net={personal.practice.today}
+          users={personal.practice.todayUsers}
+          actTrend={personal.practice.mineActTrend}
           logged={!!session}
         />
         {/* 管理员待审提示行（2026-10-22）：移动端副本（桌面隐藏），紧贴置顶大按钮下方。
             2026-11-09 升级一键过/需手审双按钮，桌面与移动同组件两处挂载；
             2026-11-10 起管理员登录态恒挂载（初值 0 组件自隐），轮询自动显隐 */}
-        {isMgr && <ReviewEntry mobile exempt={poolCounts.exempt} need={poolCounts.need} />}
+        {personal.isMgr && <ReviewEntry mobile exempt={personal.poolCounts.exempt} need={personal.poolCounts.need} />}
         {/* 头条板块（2026-12-12 dev 先行）：新闻之上固定 9 席精选，不翻页；
             标题尾问号 = 热门录像同款规则气泡 */}
         <HeadlinesBoard items={headlineData.rows} metas={headlineMeta} subItems={headlineData.subRows} subMetas={headlineSubMeta} compItems={headlineData.compRows} compMetas={headlineCompMeta} />
@@ -368,19 +357,19 @@ export default async function HomePage() {
             管理员审核提醒行上方。完成/尝试双口径 + 胜率 + 我的活跃值曲线（2026-11-11 改版） */}
         <PracticeToday
           prefix="practice_today"
-          rankedToday={rankedToday}
-          mineWon={practice.mineWon}
-          mine={practice.mine}
-          netWon={practice.todayWon}
-          net={practice.today}
-          users={practice.todayUsers}
-          actTrend={practice.mineActTrend}
+          rankedToday={personal.rankedToday}
+          mineWon={personal.practice.mineWon}
+          mine={personal.practice.mine}
+          netWon={personal.practice.todayWon}
+          net={personal.practice.today}
+          users={personal.practice.todayUsers}
+          actTrend={personal.practice.mineActTrend}
           logged={!!session}
         />
         {/* 管理员待审提示行（2026-10-22 张老师要求）：2026-11-09 升级一键过/需手审双按钮
             （计数金色 + 绿钮免核定池就地批量过审 + 玫瑰红钮直达后台需核定池）；
             2026-11-10 起管理员登录态恒挂载（初值 0 组件自隐），每 60s 轮询自动显隐 */}
-        {isMgr && <ReviewEntry exempt={poolCounts.exempt} need={poolCounts.need} />}
+        {personal.isMgr && <ReviewEntry exempt={personal.poolCounts.exempt} need={personal.poolCounts.need} />}
         {/* 每日一星（2026-10-25 恢复）：评选在 getTodayStar 内完成（无今日行才选），
             首页首访即触发的旧模式不复活——右栏展示于入伍新兵之上 */}
         <DailyStar />

@@ -31,6 +31,20 @@ import { playerDisplayName, rankAbbr } from "@/lib/i18n/core";
 
 export const dynamic = "force-dynamic";
 
+/* 2026-12-14 张老师「ABC 一起走」A 层：在线名单 3s 微缓存。
+   本接口每个登录态标签页 10s 一拍（OnlineWatchBar.poll），且 HTTP 层 no-store 不经 nginx
+   缓存；原实现每拍都要两次 Prisma 查询 + 逐行 existsSync 头像 + resolveTitleDisplay，
+   与首页回源/RSC 导航抢同一份连接池，是 09:3x 12~25s 排队挤兑的主要来源之一。
+   名单本身由 livePracticers() 的 3s 扫盘缓存驱动，结果再缓存 3s 不降低新鲜度口径
+   （心跳新鲜度/宽限/allow 判定全部在 livePracticers 内完成）。
+   键必须含 myUid（排除自己）/excludeUid（旁观页排除被旁观者）/locale（中英显示名与军衔缩写），
+   否则会串号或串语言；挂在 globalThis 以兼容同模块多 server chunk。 */
+const WATCH_ONLINE_CACHE_MS = 3000;
+type WatchOnlineCacheEntry = { at: number; body: unknown };
+const watchOnlineCache: Map<string, WatchOnlineCacheEntry> =
+  ((globalThis as typeof globalThis & { __saoleiWatchOnlineCache?: Map<string, WatchOnlineCacheEntry> })
+    .__saoleiWatchOnlineCache ??= new Map());
+
 interface OnlineStreamerRow {
   uid: number;
   name: string;
@@ -85,13 +99,25 @@ export async function GET(req: Request) {
   const session = await getSession();
   /* 未登录可访问（2026-11-30）：没有「自己」可排除，myUid=0 不匹配任何人 */
   const myUid = session?.uid ?? 0;
+  // 显示名/军衔缩写随请求语言（2026-12-10 张老师报「在线练习列表没有翻译」）：英文站人名显示英文名、
+  // 军衔用缩写（与列表/徽章处口径一致）。排序仍用中文 title（titleRank 查表），不受影响
+  const locale = await getLocale();
+  const cacheKey = `${myUid}:${new URL(req.url).searchParams.get("exclude") ?? ""}:${locale}`;
+  const cached = watchOnlineCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < WATCH_ONLINE_CACHE_MS) {
+    return NextResponse.json(cached.body);
+  }
 
   /* 全站在线练习者（不论 allow），排除自己（自己不在「和你一起」里）；可选 ?exclude=<uid>
      再排除指定玩家（2026-11-29 21:41 张老师定旁观页底部「还有 n 人正在练习」——正在被旁观
      的那位不算「还有」，N 与名单在服务端一并剔除，两者天然一致） */
   const excludeUid = Number(new URL(req.url).searchParams.get("exclude"));
   const candidates = livePracticers().filter((p) => p.uid !== myUid && !(excludeUid > 0 && p.uid === excludeUid));
-  if (!candidates.length) return NextResponse.json({ ok: true, count: 0, streamers: [] });
+  if (!candidates.length) {
+    const body = { ok: true, count: 0, streamers: [] };
+    watchOnlineCache.set(cacheKey, { at: Date.now(), body });
+    return NextResponse.json(body);
+  }
   const ids = candidates.map((c) => BigInt(c.uid));
   const [users, scores] = await Promise.all([
     prisma.user.findMany({
@@ -108,9 +134,6 @@ export async function GET(req: Request) {
      从名单行取（2026-12-02 方案A：宽限行也带 allow，口径统一走名单行） */
   const candMap = new Map(candidates.map((c) => [c.uid, c]));
   const titleSys = parseTitleSystem(null);
-  // 显示名/军衔缩写随请求语言（2026-12-10 张老师报「在线练习列表没有翻译」）：英文站人名显示英文名、
-  // 军衔用缩写（与列表/徽章处口径一致）。排序仍用中文 title（titleRank 查表），不受影响
-  const locale = await getLocale();
   const rows: OnlineStreamerRow[] = [];
   for (const u of users) {
     const uid = Number(u.id);
@@ -157,5 +180,7 @@ export async function GET(req: Request) {
      streamers.length 一致） */
   rows.sort((a, b) => titleRank(a.title) - titleRank(b.title) || Number(b.canWatch) - Number(a.canWatch) || a.expTime - b.expTime || a.uid - b.uid);
   const streamers = rows.map(({ expTime: _expTime, ...rest }) => rest);
-  return NextResponse.json({ ok: true, count: streamers.length, streamers });
+  const body = { ok: true, count: streamers.length, streamers };
+  watchOnlineCache.set(cacheKey, { at: Date.now(), body });
+  return NextResponse.json(body);
 }

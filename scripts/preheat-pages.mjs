@@ -24,7 +24,10 @@ import { readFileSync } from "node:fs";
 // 压缩（~15KB，-84%）。缓存形态由 nginx 侧 proxy_set_header Accept-Encoding ""
 // 锁定为明文（键不含 A-E，若不锁定，带 A-E 请求会把缓存条目写成 gzip，不带
 // A-E 的老客户端命中即乱码）——两侧改动成套上线，缺一不可。
-const PAGES = ["/", "/video", "/bbs", "/ranking", "/online", "/page/help"];
+// 2026-12-14 张老师「ABC 一起走」补 /tournaments：比赛列表是 force-dynamic + 登录态
+// ?_rsc= 导航，nginx 页缓存 60s 过期后无人保温，实测 1h 235 请求 avg 3.9s / p99=34.9s。
+// 与其余入口同样用通行证 cookie 经 nginx 回源落缓存，游客恒命中不撞匿名扫雷闸。
+const PAGES = ["/", "/video", "/bbs", "/ranking", "/online", "/tournaments", "/page/help"];
 const INTERVAL_MS = 179_000;
 const UA = "saolei-preheat/1";
 const HOST = "saolei.wang";

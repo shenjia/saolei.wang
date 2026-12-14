@@ -75,6 +75,8 @@ PREHEAT_PATHS_TTL=(
   "/titles|60"                   # title-counts-v5（60s）
   "/records|300"                 # records-tops-v7（300s）+ bv-top-v1（1h）+ curves（24h）——最短键 300s
   "/bbs|60"                      # 论坛列表索引 count/分页：无 unstable_cache，查询轻，60s 保守档
+  "/tournaments|60"              # 比赛列表：force-dynamic + getTournamentPage(uid)，内部
+                                 # unstable_cache（全局统计/每场算分），整页 nginx 60s 保守档
   "/team|0"                      # 无缓存实时页【slim 剔除；0=强制不跳过】
 )
 # 到期感知参数与状态读入（PREHEAT_STATE_FILE 空=禁用，发布预热路径不受影响）

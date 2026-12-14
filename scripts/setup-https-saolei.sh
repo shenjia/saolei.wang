@@ -85,6 +85,37 @@ chmod 600 "$CERT_DIR/key.pem"
 echo "[3/3] 重写 nginx conf（80 跳转 + 443）并 reload..."
 cp "$CONF" "$CONF.pre-san.bak"
 cat > "$CONF" <<'NGINXEOF'
+
+# ========== ?lang= 豁免（2026-12-10 11:45，i18n 备案期方案配套）==========
+# 英文站切换用同域 ?lang=en（minesweepers.cn 备案未过），/user/<id>?lang=en 会命中
+# L7 闸门「带参数且无 Referer → 444」。把 lang=xxx 段从 $args 剥掉后再判空——
+# 只有 lang 参数的请求视为无参数（放行）；其余参数照旧闸。
+map $args $args_is_lang_only {
+    default                             0;
+    "~*^lang=[^&]*$"                    1;
+}
+map $args $args_wo_lang {
+    default                             $args;
+    "~*^(?<pre>[^&]+)&lang=[^&]*$"      "";
+    "~*^(?<pre2>[^&]+)&lang=[^&]*&(?<post2>.+)$" "&";
+    "~*^lang=[^&]*&(?<post>.+)$"        "";
+}
+
+# ========== 首页缓存键收敛（2026-12-14 张老师「ABC 一起走」A 层）==========
+# 原 key 含 $request_uri（带查询串），首页任意无关参数（?cb= / UTM / 统计参数）都会
+# 分裂成独立缓存条目 → 每次都 MISS 回源，09:35 实测 ?cb= 首页 12.1s / 25.1s。
+# 首页内容不依赖查询参数（筛选记忆档在 cookie、登录态实时盐在服务端），只保留 lang
+# 这一个会改变 SSR 输出的参数；其余路径一律原样保留 $request_uri（/ranking?view=bv
+# 等筛选/排序参数必须继续分键，不能串页）。
+map $args $saolei_home_args {
+    default "";
+    ~*(^|.*&)lang=en(&.*|$)  "?lang=en";
+}
+map $request_uri $saolei_cache_uri {
+    default    $request_uri;
+    ~^/\?      /$saolei_home_args;
+}
+
 # saolei.wang 三域名（new / www / 裸域）— 新版扫雷网（Next.js 蓝绿双槽 @ saolei_upstream）
 # 由 scripts/setup-https-saolei.sh 生成。手工改动会被脚本覆盖。
 # 站点主域名 = saolei.wang 裸域（SITE_URL 同口径）；www / new.* 均为别名，80/443 整体 301 到裸域。
@@ -332,11 +363,9 @@ server {
         proxy_set_header Connection "upgrade";
     }
 
-    # 旧路径兼容（2026-11-28 事故，2026-11-29 14:03 上线）：旁观 API 由 /api/live/*
-    # 改名 /api/watch/*（0b82674）时未配 nginx 兼容，未刷新页面的旧 bundle 仍打旧
-    # 路径 → 新槽 404 → 在线玩家心跳/粉丝通知全断（~16h 累计 1.5 万次 404）。
-    # 内部重写到新路径：客户端无感知、不重定向、带查询串；下轮全站刷新后可移除。
-    # ⚠️ 判例：改 API 路径必须同批配这条，否则每次切槽都断一波未刷新的在线用户。
+    # 旧路径兼容（2026-11-28 事故）：旁观 API 由 /api/live/* 改名 /api/watch/*（0b82674），
+    # 未刷新页面的旧 bundle 仍打旧路径 → 新槽 404，在线玩家心跳/通知全断。内部重写
+    # 到新路径（客户端无感知、不重定向）；下轮全站刷新后可移除。
     location ^~ /api/live/ {
         limit_req zone=saolei_general burst=20 nodelay;
         rewrite ^/api/live/(.*)$ /api/watch/$1 break;
@@ -411,7 +440,11 @@ server {
     location ~ ^/user/[0-9]+$ {
         set $ddos_gate "";
         if ($http_referer = "") { set $ddos_gate "noref"; }
+        # ?lang= 豁免（2026-12-10 i18n）：纯 lang 参数（args 恰为 lang=xxx）放行；
+        # lang+其他参数混合仍闸（剥 lang 后判空的方案在 nginx set/map 求值顺序下不可靠）
+        if ($args_is_lang_only = 1) { set $ddos_gate ""; }
         if ($args != "") { set $ddos_gate "${ddos_gate}_args"; }
+        if ($args_is_lang_only = 1) { set $ddos_gate "noref"; }
         if ($ddos_gate = "noref_args") { return 444; }
         limit_req zone=saolei_general burst=20 nodelay;
 
@@ -430,7 +463,7 @@ server {
         proxy_hide_header Cache-Control;
         add_header Cache-Control "no-cache, must-revalidate" always;
         proxy_cache saolei_pages;
-        proxy_cache_key "$scheme://$host$request_uri";
+        proxy_cache_key "$scheme://$host$saolei_cache_uri";
         proxy_cache_valid 200 60s;
         proxy_cache_valid 301 302 10m;
         proxy_cache_valid 404 10s;
@@ -439,9 +472,15 @@ server {
         proxy_cache_lock on;
         proxy_cache_lock_timeout 5s;
         add_header X-Cache-Status $upstream_cache_status always;
-        # 过期先回旧页（STALE 秒回）、后台静默重建（2026-11-16）：游客/爬虫请求
-        # 到期瞬间不再撞 307 闸，也无 60s 过期空窗
         proxy_cache_background_update on;
+
+        # preheat gzip 三件套（2026-11-17）：缓存键不含 Accept-Encoding，必须锁定缓存
+        # 恒为明文形态，否则 preheat 带 A-E 会把缓存条目写成 gzip，不带 A-E 的老客户端
+        # 命中即乱码。①上游恒收空 A-E（源站/缓存恒明文）②gunzip on（万一历史 gzip
+        # 条目残留，逐出前也能正确解压服务老客户端）③出站压缩由 00-gzip.conf 按客户端
+        # A-E 决定（现代客户端拿 gzip，preheat -84% 字节）
+        proxy_set_header Accept-Encoding "";
+        gunzip on;
 
         proxy_pass http://saolei_upstream;
         proxy_http_version 1.1;
@@ -479,7 +518,7 @@ server {
         proxy_hide_header Cache-Control;
         add_header Cache-Control "no-cache, must-revalidate" always;
         proxy_cache saolei_pages;
-        proxy_cache_key "$scheme://$host$request_uri";
+        proxy_cache_key "$scheme://$host$saolei_cache_uri";
         proxy_cache_valid 200 60s;
         proxy_cache_valid 301 302 10m;
         proxy_cache_valid 404 10s;
@@ -488,10 +527,79 @@ server {
         proxy_cache_lock on;
         proxy_cache_lock_timeout 5s;
         add_header X-Cache-Status $upstream_cache_status always;
-        # 过期先回旧页（STALE 秒回）、后台静默重建（2026-11-16）：游客页缓存到期瞬间不
-        # 再撞 307 闸（原 40s preheat 每 80s 有 20s 空窗）；间隔放宽 59s，空窗由本指令兜底
         proxy_cache_background_update on;
 
+        # preheat gzip 三件套（2026-11-17）：缓存键不含 Accept-Encoding，必须锁定缓存
+        # 恒为明文形态，否则 preheat 带 A-E 会把缓存条目写成 gzip，不带 A-E 的老客户端
+        # 命中即乱码。①上游恒收空 A-E（源站/缓存恒明文）②gunzip on（万一历史 gzip
+        # 条目残留，逐出前也能正确解压服务老客户端）③出站压缩由 00-gzip.conf 按客户端
+        # A-E 决定（现代客户端拿 gzip，preheat -84% 字节）
+        proxy_set_header Accept-Encoding "";
+        gunzip on;
+
+        proxy_pass http://saolei_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+}
+
+# ========== minesweepers.cn 英文站（2026-12-10 张老师：ESA 边缘证书已配，源站反代）==========
+# ESA 边缘终结访客 TLS（CN=minesweepers.cn ✓）；回源 https 落本块。
+# 源站证书：ESA 免费证书不落源站——先复用 saolei 套装让握手成功（ESA 回源默认不校验
+# 域名匹配；若面板开了「回源强校验」需换真证书）。应用层按 Host=minesweepers.cn 出 en。
+server {
+    listen 80;
+    server_name minesweepers.cn www.minesweepers.cn;
+    # acme 续期挑战目录留好（未来源站直签用）
+    location /.well-known/acme-challenge/ {
+        root /home/deploy/acme-www;
+    }
+    location / {
+        if ($saolei_bad_ua) { return 403; }
+        return 301 https://minesweepers.cn$request_uri;
+    }
+}
+server {
+    listen 443 ssl;
+    server_name minesweepers.cn www.minesweepers.cn;
+    ssl_certificate     /etc/nginx/ssl/saolei/fullchain.pem;
+    ssl_certificate_key /etc/nginx/ssl/saolei/key.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+    ssl_session_cache   shared:SSL:10m;
+
+    if ($saolei_bad_ua) { return 403; }
+
+    location ^~ /_next/ {
+        proxy_pass http://saolei_upstream;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+
+    location / {
+        limit_req zone=saolei_general burst=20 nodelay;
+        proxy_cache saolei_pages;
+        proxy_cache_key "$scheme://$host$saolei_cache_uri";
+        proxy_cache_valid 200 60s;
+        proxy_cache_valid 301 302 10m;
+        proxy_cache_valid 404 10s;
+        proxy_cache_valid 500 502 503 504 5s;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_cache_lock on;
+        proxy_cache_lock_timeout 5s;
+        add_header X-Cache-Status $upstream_cache_status always;
+        proxy_cache_background_update on;
+        proxy_set_header Accept-Encoding "";
+        gunzip on;
         proxy_pass http://saolei_upstream;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
