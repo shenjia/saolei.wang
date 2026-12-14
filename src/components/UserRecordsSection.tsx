@@ -11,6 +11,8 @@
 //   出现该级别的 BV 纪录墙。**2026-11-16 二次定稿**：水平铺满板块宽度，格子里直接
 //   显示成绩（不再只是纯色方格）——格内两行 = BV 值（暗色小字）+ 当前指标筛选项的
 //   个人纪录值（按评级四档着色），点击新标签页打开该纪录的录像页。
+//   悬停气泡第一行右侧显示该 3BV 出现概率（2026-12-15 张老师：与 BV 收集墙
+//   BbvCollection 气泡同源，bbvProbabilityPercent；无数据不显示）。
 
 import { useRef, useState } from "react";
 import Link from "next/link";
@@ -20,6 +22,7 @@ import { gradeColor } from "@/lib/videoscore";
 import { scoreTime } from "@/lib/format";
 import { useT, useLocale } from "./LocaleProvider";
 import type { UserRecordBvCell, UserRecordBvWalls } from "@/lib/records";
+import { bbvProbabilityPercent } from "@/lib/bbv-probability";
 
 type LevelKey = MetricSectionData["levels"][number]["level"];
 type MetricKey = MetricSectionData["metric"];
@@ -75,6 +78,8 @@ interface WallTip {
   /** 上方空间不足（第一行）时翻到格子下方弹出 */
   below: boolean;
   bv: number;
+  /** 该 3BV 出现概率（2026-12-15 张老师：与 BV 收集墙气泡同源，第一行右侧；无数据 null 隐藏） */
+  prob: string | null;
   v: number | null;
   grade: string;
   vid: number;
@@ -135,6 +140,7 @@ function RecordBvWall({
   const showTip = (
     el: HTMLElement,
     bv: number,
+    prob: string | null,
     v: number | null,
     grade: string,
     vid: number
@@ -143,13 +149,13 @@ function RecordBvWall({
     if (!wall) return;
     const wr = wall.getBoundingClientRect();
     const cr = el.getBoundingClientRect();
-    // 气泡按 ~208px 宽估半宽夹紧（文案最长一行 = 指标名+值+评级）
+    // 气泡按 ~208px 宽估半宽夹紧（文案最长一行 = 指标名+值+评级；概率段同行后仍 <208px）
     const half = 104;
     const cx = cr.left + cr.width / 2 - wr.left;
     const x = Math.min(Math.max(cx, half), Math.max(half, wr.width - half));
     const top = cr.top - wr.top;
     const below = top < 46;
-    setTip({ x, y: below ? cr.bottom - wr.top : top, below, bv, v, grade, vid });
+    setTip({ x, y: below ? cr.bottom - wr.top : top, below, bv, prob, v, grade, vid });
   };
 
   return (
@@ -169,6 +175,8 @@ function RecordBvWall({
             const vid = rec?.vid ?? 0;
             const has = v !== null && vid > 0;
             const cls = `rw_sq${v !== null ? ` rw_on ${wallTone(grade)}` : " rw_empty"}`;
+            // 该 3BV 出现概率（2026-12-15 张老师：与收集墙气泡第一行右侧同源同格式）
+            const prob = bbvProbabilityPercent(level as VideoLevel, bv);
             // 值槽恒占位：无成绩填 nbsp —— 暗格与有成绩格同高，行高不抖
             const body = (
               <>
@@ -179,7 +187,7 @@ function RecordBvWall({
               </>
             );
             const enter = (e: React.SyntheticEvent<HTMLElement>) =>
-              showTip(e.currentTarget, bv, v, grade, vid);
+              showTip(e.currentTarget, bv, prob, v, grade, vid);
             return has ? (
               <Link
                 key={bv}
@@ -204,7 +212,10 @@ function RecordBvWall({
       ))}
       {tip && (
         <i className={`rw_tip${tip.below ? " rw_tip_b" : ""}`} style={{ left: tip.x, top: tip.y }}>
-          <b className="rw_tip_bv">3BV {tip.bv}</b>
+          <b className="rw_tip_bv">
+            3BV {tip.bv}
+            {tip.prob != null && <span className="rw_prob">　{t("出现概率：")}{tip.prob}%</span>}
+          </b>
           {tip.v !== null ? (
             <>
               <span>

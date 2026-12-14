@@ -20171,6 +20171,14 @@ body.en .fit_scope_hidden .title em {
   display: block;
   font-weight: bold;
 }
+/* 首行 3BV 值行内「出现概率」（2026-12-15 张老师：与收集墙 #user_3bv .tip b .prob 同口径）：
+   常规字重灰字跟在 3BV 值后同行。⚠️ 必须显式 display:inline——下面 `.rw_tip span` 的
+   display:block 会命中 .rw_prob 把它压成换行（同收集墙判例） */
+#user_records .rw_tip .rw_tip_bv .rw_prob {
+  display: inline;
+  font-weight: normal;
+  color: #b1b1a4;
+}
 #user_records .rw_tip span {
   display: block;
   color: #b1b1a4;
