@@ -91,13 +91,17 @@ export function checkProgramVersion(program: string, version: string): string | 
     return null;
   }
   // 元扫雷（2026-10-30 拆分后）：program=「元扫雷」纯软件名，version 参数即软件版本。
-  // 3.4.0beta(mac) 起新版自报带 beta 后缀（evf.ts 已剥平台括号段，DB 存「3.4.0beta」）——
-  // 取数字前缀比较（同 Vienna「4.0.0b2」口径）：3.4.0beta→3.4.0 达标放行、3.3.3beta 照拦
+  // 只接受 3.3.4 及以上**正式版**（2026-12-14 张老师定：beta 不入站——3.4.0beta(mac)
+  // 的 evf 自报「3.4.0beta」，此前按数字前缀比较当 3.4.0 放行，现含 beta 字样一律拒）。
+  // 数字前缀比较同 Vienna「4.0.0b2」口径。
   if (p === "元扫雷") {
     const vStr = version.trim();
     const nv = /^(\d+(?:\.\d+)*)/.exec(vStr); // 数字前缀：3.4.0beta→3.4.0、3.3.4→3.3.4
     if (nv && verCompare(nv[1].split(".").map(Number), [3, 3, 4]) < 0) {
       return `元扫雷版本过低（${vStr}），本站接受 3.3.4 及以上版本生成的录像`;
+    }
+    if (/beta/i.test(vStr)) {
+      return `元扫雷 beta 版（${vStr}）不在接受范围，本站接受 3.3.4 及以上正式版生成的录像`;
     }
     return null;
   }
