@@ -38,41 +38,30 @@
 //   成本由本次审核请求的后台任务承担，访客永远命中热缓存；
 // · 与自驱 tick 撞车（busy）时把 last 清零交给下一次 tick 兜底，不会漏刷。
 
-import { readFileSync } from "node:fs";
-import path from "node:path";
-
-/** 槽产物目录 → 槽名（ecosystem.config.js 的 NEXT_DIST_DIR 与 upstream 注释同源） */
-const SLOT_OF_DIST: Record<string, string> = {
-  ".next-blue": "blue",
-  ".next-green": "green",
-};
+/** 活跃槽探针由 instrumentation.ts（仅服务端启动钩子）注入到 globalThis。
+ *  ⚠️ 绝不在本模块静态 import node:fs（2026-12-14 CI 判例）：preheat.ts 被客户端
+ *  组件链可达，Turbopack 打 /bbs/page 浏览器 bundle 时报「the chunking context
+ *  does not support external modules (request: node:fs)」→ build 37s 即 failure。
+ *  conf 读取改由 instrumentation.ts 的探针在服务端进程内完成，本模块零 node 依赖。 */
+type ActiveSlotProbe = () => boolean | null; // null=环境无判据（dev/无 conf/无 NEXT_DIST_DIR）
 
 /** 我是不是当前活跃槽？备槽不自驱定时预热，只吃部署时 preheat.sh 的 HTTP 预热。
- *  · 判据＝~/nginx-upstream/saolei-upstream.conf（server-release.sh 自动管理）：
- *    `# active: blue` 注释优先，兼容非 backup 行尾 `# blue (active)`；
- *  · 每次 tick 重读（15s 一次小文件，成本可忽略）——切槽自动跟随，无需重启；
- *  · 本地 dev / 无 NEXT_DIST_DIR / 无 conf → 默认 true，保持原行为；
+ *  · 判据＝探针每次调用重读 ~/nginx-upstream/saolei-upstream.conf（15s tick 一次）；
+ *  · 本地 dev / 无探针 / 无 conf → 默认 true，保持原行为；
  *  · SAOLEI_PREHEAT_ACTIVE=0|1 显式覆盖，供验证与应急。 */
 function isActiveSlot(): boolean {
   const override = process.env.SAOLEI_PREHEAT_ACTIVE;
   if (override === "0") return false;
   if (override === "1") return true;
-  const slot = SLOT_OF_DIST[process.env.NEXT_DIST_DIR ?? ""];
-  if (!slot) return true;
-  const conf = path.join(process.env.HOME ?? "", "nginx-upstream/saolei-upstream.conf");
+  const probe = (globalThis as typeof globalThis & { __saoleiActiveSlotProbe?: ActiveSlotProbe })
+    .__saoleiActiveSlotProbe;
+  if (!probe) return true;
   try {
-    const txt = readFileSync(conf, "utf8");
-    const direct = txt.match(/^# active:\s*(\w+)/m);
-    if (direct) return direct[1] === slot;
-    const activeLine = txt.split("\n").find(
-      (l) => /server 127\.0\.0\.1:/.test(l) && !/backup/.test(l)
-    );
-    const inline = activeLine?.match(/#\s*(\w+)\s*\(active\)/);
-    if (inline) return inline[1] === slot;
+    const r = probe();
+    return r === null ? true : r;
   } catch {
-    // 无 conf（本地/单槽环境）→ 默认自驱，不改变既有行为
+    return true;
   }
-  return true;
 }
 
 type PreheatJob = {
