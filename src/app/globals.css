@@ -12065,7 +12065,7 @@ html.op-webfs body #page {
 /* ---- 结算按钮快捷键键帽（2026-10-19 张老师定）：文本后 [R]/[A]/[V]/[D]/[空格] ----
    kbd＝小号键帽（描边圆角 + 半透明底），颜色随按钮前景色（currentColor），
    hover 变绿时同步。显隐按**面板实际宽度**自适应（「空间允许的情况下」）：
-   .gr_btns 声明为 size container，PC 上图标已由键帽代替（见下方 960 媒体查询），
+   .gr_btns 声明为 size container，PC 上图标已由键帽代替（见下方 :has(kbd) 规则），
    按钮内容只剩「键帽 + 四字」≈71px，列宽 ≥85px 即放得下 → 阈值降到 170px
    （容器宽 = 2 列 + 5px gap）——侧边 196px 窄面板（容器 ~174px）也能显示；
    移动浮层卡片（≥248px）恒显示。
@@ -12096,19 +12096,20 @@ html.op-webfs body #page {
   }
 }
 /* PC（2026-10-19 张老师定）：按键的快捷键代替按钮前的图标——键盘在手边，
-   键帽比装饰图标更有用。图标隐藏、键帽移到文字前（原图标位置）；
+   键帽比装饰图标更有用。图标隐藏、键帽移到文字前（原图标位置），内容整体居中；
    移动端没有键盘，图标照旧、键帽跟随容器宽度规则。
-   ⚠️ 960 断点与 mqPanelDesktop 同值（面板宿主切换的那条线） */
-@media (min-width: 960px) {
-  #online_play .gresult .grb svg,
-  #gr_modal .grb svg {
-    display: none;
-  }
-  #online_play .gresult .grb kbd,
-  #gr_modal .grb kbd {
-    order: -1; /* 键帽顶到文字前（原图标位置）；间距走 .grb 的 flex gap 6px */
-    margin-left: 0;
-  }
+   判据（2026-12-14 张老师定，替换原 960 视口宽度条件）：键帽是否渲染由 JS
+   touchUI 决定＝「非移动端」真值 → 用 :has(kbd) 判断，与视口宽度解耦——
+   低分辨率桌面（<960px 面板搬进 #gr_modal 遮罩卡片）同样生效，不再出现
+   「图标 + 文字靠左 + 键帽推到最右」的旧形态 */
+#online_play .gresult .grb:has(kbd) svg,
+#gr_modal .grb:has(kbd) svg {
+  display: none;
+}
+#online_play .gresult .grb:has(kbd) kbd,
+#gr_modal .grb:has(kbd) kbd {
+  order: -1; /* 键帽顶到文字前（原图标位置）；间距走 .grb 的 flex gap 6px */
+  margin-left: 0;
 }
 /* 窄形态（gr_narrow）与负层覆盖态（gr_cover）均已退役（2026-10-19 二版）：
    空间不够时不再「压小 / 硬盖在棋盘上」，改由 JS 判定「任一面板渲染宽 < 120px」
