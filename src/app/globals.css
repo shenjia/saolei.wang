@@ -20016,7 +20016,7 @@ body.en .fit_scope_hidden .title em {
    ③ 无纪录 = 暗格（只显示 BV 值，一眼看出收集缺口）；
    ④ 有纪录的格子点击新标签页开对应录像页；悬停气泡由组件 JS 定位（相对墙容器
       夹紧，行首/行尾不会撑出横向滚动条），朝上弹出、第一行翻到下方。 */
-#user_records .rw_wall {
+:is(#user_records, .records_box) .rw_wall {
   position: relative;
   margin-top: 14px;
   padding-top: 12px;
@@ -20024,16 +20024,16 @@ body.en .fit_scope_hidden .title em {
 }
 /* 一行 10 格（十位分段，个位对齐）：每行都是 10 列 grid，格子宽度随板块宽度
    自动分配（592px 墙 → 每格 ~57px）；末段不足 10 个仍从第一列排起，格子宽度不变 */
-#user_records .rw_band {
+:is(#user_records, .records_box) .rw_band {
   display: grid;
   grid-template-columns: repeat(10, 1fr);
   gap: 3px;
   margin-top: 3px;
 }
-#user_records .rw_band:first-child {
+:is(#user_records, .records_box) .rw_band:first-child {
   margin-top: 0;
 }
-#user_records .rw_sq {
+:is(#user_records, .records_box) .rw_sq {
   position: relative;
   display: flex;
   flex-direction: column;
@@ -20053,82 +20053,82 @@ body.en .fit_scope_hidden .title em {
   text-decoration: none;
   font-variant-numeric: tabular-nums;
 }
-#user_records .rw_sq .rw_bv {
+:is(#user_records, .records_box) .rw_sq .rw_bv {
   font-style: normal;
   font-size: 9px;
   line-height: 1;
   color: #5d5d51;
 }
-#user_records .rw_sq .rw_val {
+:is(#user_records, .records_box) .rw_sq .rw_val {
   font-size: 11px;
   font-weight: bold;
   line-height: 1.25;
   color: #b1b1a4;
   white-space: nowrap;
 }
-#user_records .rw_sq.rw_on {
+:is(#user_records, .records_box) .rw_sq.rw_on {
   background: #2b2c24;
   border-color: #4a4b40;
 }
 /* SS 及以上（不含 SS-）：标题金 #fdc61a（2026-11-16 张老师定——站名/标题色，
    与 S 段元帅金 #e6db74 区分开，一眼看出「超神」段） */
-#user_records .rw_sq.rw_title {
+:is(#user_records, .records_box) .rw_sq.rw_title {
   background: #3a3119;
   border-color: #82691f;
 }
-#user_records .rw_sq.rw_title .rw_bv {
+:is(#user_records, .records_box) .rw_sq.rw_title .rw_bv {
   color: #93783a;
 }
-#user_records .rw_sq.rw_title .rw_val {
+:is(#user_records, .records_box) .rw_sq.rw_title .rw_val {
   color: #fdc61a;
 }
 /* 其余四档（格底/描边微着色 + 纪录值显色；档位同收集墙 PB 模式） */
-#user_records .rw_sq.rw_gold {
+:is(#user_records, .records_box) .rw_sq.rw_gold {
   background: #38351f;
   border-color: #6f693c;
 }
-#user_records .rw_sq.rw_gold .rw_bv {
+:is(#user_records, .records_box) .rw_sq.rw_gold .rw_bv {
   color: #8a8250;
 }
-#user_records .rw_sq.rw_gold .rw_val {
+:is(#user_records, .records_box) .rw_sq.rw_gold .rw_val {
   color: #e6db74;
 }
-#user_records .rw_sq.rw_rose {
+:is(#user_records, .records_box) .rw_sq.rw_rose {
   background: #381c29;
   border-color: #7f2450;
 }
-#user_records .rw_sq.rw_rose .rw_bv {
+:is(#user_records, .records_box) .rw_sq.rw_rose .rw_bv {
   color: #8d5871;
 }
-#user_records .rw_sq.rw_rose .rw_val {
+:is(#user_records, .records_box) .rw_sq.rw_rose .rw_val {
   color: #ff5c9e;
 }
-#user_records .rw_sq.rw_violet {
+:is(#user_records, .records_box) .rw_sq.rw_violet {
   background: #2d1f37;
   border-color: #622b86;
 }
-#user_records .rw_sq.rw_violet .rw_bv {
+:is(#user_records, .records_box) .rw_sq.rw_violet .rw_bv {
   color: #7c6292;
 }
-#user_records .rw_sq.rw_violet .rw_val {
+:is(#user_records, .records_box) .rw_sq.rw_violet .rw_val {
   color: #c874ff;
 }
-#user_records .rw_sq.rw_gray {
+:is(#user_records, .records_box) .rw_sq.rw_gray {
   background: #2b2c24;
   border-color: #55564a;
 }
-#user_records .rw_sq.rw_gray .rw_bv {
+:is(#user_records, .records_box) .rw_sq.rw_gray .rw_bv {
   color: #6b6b5f;
 }
-#user_records .rw_sq.rw_gray .rw_val {
+:is(#user_records, .records_box) .rw_sq.rw_gray .rw_val {
   color: #b1b1a4;
 }
 /* 无成绩格：值槽保留占位（visibility 不影响布局）保证与有成绩格同高，
    BV 值改成绝对定位在格内垂直居中（2026-11-16 张老师定） */
-#user_records .rw_sq.rw_empty .rw_val {
+:is(#user_records, .records_box) .rw_sq.rw_empty .rw_val {
   visibility: hidden;
 }
-#user_records .rw_sq.rw_empty .rw_bv {
+:is(#user_records, .records_box) .rw_sq.rw_empty .rw_bv {
   position: absolute;
   inset: 0;
   display: flex;
@@ -20146,7 +20146,7 @@ body.en .fit_scope_hidden .title em {
   color: #b1b1a4;
 }
 /* 悬停气泡（组件 JS 定位：left/top 相对 .rw_wall 后被夹回墙内） */
-#user_records .rw_tip {
+:is(#user_records, .records_box) .rw_tip {
   position: absolute;
   z-index: 60;
   transform: translate(-50%, calc(-100% - 7px));
@@ -20164,49 +20164,49 @@ body.en .fit_scope_hidden .title em {
   pointer-events: none;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
 }
-#user_records .rw_tip.rw_tip_b {
+:is(#user_records, .records_box) .rw_tip.rw_tip_b {
   transform: translate(-50%, 7px);
 }
-#user_records .rw_tip .rw_tip_bv {
+:is(#user_records, .records_box) .rw_tip .rw_tip_bv {
   display: block;
   font-weight: bold;
 }
 /* 首行 3BV 值行内「出现概率」（2026-12-15 张老师：与收集墙 #user_3bv .tip b .prob 同口径）：
    常规字重灰字跟在 3BV 值后同行。⚠️ 必须显式 display:inline——下面 `.rw_tip span` 的
    display:block 会命中 .rw_prob 把它压成换行（同收集墙判例） */
-#user_records .rw_tip .rw_tip_bv .rw_prob {
+:is(#user_records, .records_box) .rw_tip .rw_tip_bv .rw_prob {
   display: inline;
   font-weight: normal;
   color: #b1b1a4;
 }
-#user_records .rw_tip span {
+:is(#user_records, .records_box) .rw_tip span {
   display: block;
   color: #b1b1a4;
 }
-#user_records .rw_tip span em {
+:is(#user_records, .records_box) .rw_tip span em {
   font-style: normal;
   color: #fdc61d;
 }
-#user_records .rw_tip .rw_grade {
+:is(#user_records, .records_box) .rw_tip .rw_grade {
   font-weight: bold;
 }
-#user_records .rw_tip .rw_hint {
+:is(#user_records, .records_box) .rw_tip .rw_hint {
   font-size: 11px;
   color: #636359;
 }
 /* 窄屏：仍是 10 列（个位对齐不能破），只把字与格高压一档 */
 @media (max-width: 768px) {
-  #user_records .rw_band {
+  :is(#user_records, .records_box) .rw_band {
     gap: 2px;
   }
-  #user_records .rw_sq {
+  :is(#user_records, .records_box) .rw_sq {
     height: 26px;
     padding: 1px 1px 2px;
   }
-  #user_records .rw_sq .rw_bv {
+  :is(#user_records, .records_box) .rw_sq .rw_bv {
     font-size: 8px;
   }
-  #user_records .rw_sq .rw_val {
+  :is(#user_records, .records_box) .rw_sq .rw_val {
     font-size: 10px;
   }
 }

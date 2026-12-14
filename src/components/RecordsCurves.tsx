@@ -40,6 +40,10 @@ import { TitleBadge } from "./TitleBadge";
 import type { TitlePair } from "@/lib/title-system";
 import { useT as useTR, useLocale } from "./LocaleProvider";
 import { translateNumbered } from "@/lib/i18n/core";
+import { UNREACHABLE_3BV, type VideoLevel } from "@/lib/config";
+import { gradeColor } from "@/lib/videoscore";
+import { scoreTime } from "@/lib/format";
+import { bbvProbabilityPercent } from "@/lib/bbv-probability";
 
 export interface CurvePoint {
   /** 录像 id（点击跳 /video/<v>；总计无对应录像=0 不渲染链接） */
@@ -532,7 +536,18 @@ const LEVEL_ORDER: MetricSectionData["levels"][number]["level"][] = ["total", "b
  *  版式且保证标题与筛选器同行。.news_head 是全站组件级 flex wrap 样式，不受
  *  ≤768 通用 .page_head column 堆叠规则影响，两端天然同行（放不下才 wrap 兜底）；
  *  之前为 page_head 打的桌面/移动两个断点补丁全部退掉 */
-function MetricSection({ section }: { section: MetricSectionData }) {
+function MetricSection({
+  section,
+  siteWalls,
+  ranges,
+}: {
+  section: MetricSectionData;
+  /** 全站 BV 纪录墙整包（级别 → 格子数组；lib/site-bv-best.ts 落盘表读出，
+   *  格子内三指标各自带最优——本板块按自身 metric 取值） */
+  siteWalls?: Partial<Record<WallLevel, SiteBvCellDTO[]>>;
+  /** 级别 3BV 区间（level_3bv_range，与个人主页收集墙同源；缺行时墙退回已达成并集） */
+  ranges?: Partial<Record<VideoLevel, { min: number; max: number }>>;
+}) {
   const tr = useTR();
   const [level, setLevel] = useState<MetricSectionData["levels"][number]["level"]>("total");
   const byLevel = new Map(section.levels.map((l) => [l.level, l]));
@@ -572,16 +587,266 @@ function MetricSection({ section }: { section: MetricSectionData }) {
           levelName={cur?.levelName ?? ""}
           color={LEVEL_COLORS[level]}
         />
+        {/* 全站 BV 纪录墙（2026-12-15 张老师需求）：级别选中初中高级时图表下方出现，
+            与个人主页纪录板块同版式，聚合的是全站各 BV 最快纪录——格子数据按级别取，
+            取值按本板块的指标（time/3bvs/stnb 各自的全站最优） */}
+        {level !== "total" && siteWalls && (siteWalls[level]?.length ?? 0) > 0 && (
+          <SiteBvWall
+            key={`swall-${section.metric}-${level}`}
+            level={level}
+            metric={section.metric}
+            cells={siteWalls[level] ?? []}
+            range={ranges?.[level]}
+          />
+        )}
       </div>
     </div>
   );
 }
 
-export function RecordsCurves({ sections }: { sections: MetricSectionData[] }) {
+// ==================== 全站 BV 纪录墙（2026-12-15 张老师需求，/records 左栏） ====================
+//
+// 与个人主页纪录板块的 BV 纪录墙（UserRecordsSection RecordBvWall）同版式：
+// 一行 10 格十位分段、格内两行（BV 值 + 当前指标纪录值，评级四档着色）、
+// 朝上气泡、点击新标签页开录像页；差异是聚合口径——每个 (级别, 3BV) 格子
+// 是**全站**该指标的最快纪录（时间最快 / 3BV/s·STNB 最高，lib/site-bv-best.ts 落盘表）。
+// 气泡三行（张老师定稿）：
+//   ① 3BV=XX 与出现概率（bbvProbabilityPercent，与收集墙/个人墙同源）；
+//   ② 「姓名 性别 军衔：成绩 评级：SSS」——保持者姓名+性别+军衔徽章（快照制口径，
+//      服务端 dualTitles 批量换算好传入）；
+//   ③ 深灰小字「点击查看录像」。
+// CSS 复用个人主页 rw_* 全套（globals.css 选择器已扩展 :is(#user_records, .records_box)）。
+
+/** 保持者 DTO（服务端把双体系称号对批量换算好再下发） */
+export interface SiteBvHolderDTO {
+  uid: number;
+  name: string;
+  /** 英文名（hover 气泡用） */
+  en: string;
+  /** 0=女 1=男（AvatarCell/GenderMark 同口径） */
+  s: number;
+  /** 双体系称号对（快照制：该格纪录盘上传/过审时刻的军衔） */
+  t: TitlePair;
+}
+
+/** 全站 BV 墙单格 DTO：某级别某 3BV 的三指标全站最优 */
+export interface SiteBvCellDTO {
+  bv: number;
+  time: number | null;
+  timeVid: number;
+  timeGrade: string;
+  timeH: SiteBvHolderDTO | null;
+  bvs: number | null;
+  bvsVid: number;
+  bvsGrade: string;
+  bvsH: SiteBvHolderDTO | null;
+  stnb: number | null;
+  stnbVid: number;
+  stnbGrade: string;
+  stnbH: SiteBvHolderDTO | null;
+}
+
+/** 墙级别 key（总计无 BV 轴不出墙） */
+type WallLevel = "beg" | "int" | "exp";
+
+/** 评级色类（与 UserRecordsSection wallTone 同判据——SS 及以上不含 SS-=标题金、
+ *  SSS~S 含 SS-=元帅金、A~B 玫红、C~E 紫、F·? 灯灰。两处各自独立文件无法共用
+ *  （循环引用），判据改动必须两边同步） */
+function siteWallTone(grade: string): string {
+  const g = grade.replace(/[+-]$/, "");
+  if ((g === "SS" || g === "SSS") && grade !== "SS-") return "rw_title";
+  if (g === "SSS" || g === "SS" || g === "S") return "rw_gold";
+  if (g === "A" || g === "B") return "rw_rose";
+  if (g === "C" || g === "D" || g === "E") return "rw_violet";
+  return "rw_gray"; // F / ?
+}
+
+/** 当前指标在格子里的取值 / 纪录盘 / 评级 / 保持者 */
+function siteCellMetric(cell: SiteBvCellDTO, metric: "time" | "3bvs" | "stnb") {
+  if (metric === "time") return { v: cell.time, vid: cell.timeVid, grade: cell.timeGrade, h: cell.timeH };
+  if (metric === "3bvs") return { v: cell.bvs, vid: cell.bvsVid, grade: cell.bvsGrade, h: cell.bvsH };
+  return { v: cell.stnb, vid: cell.stnbVid, grade: cell.stnbGrade, h: cell.stnbH };
+}
+
+/** 纪录值显示（全站口径同个人墙）：time 走 scoreTime / 3bvs ×1000 三位小数 / stnb 一位小数 */
+function fmtSiteMetric(metric: "time" | "3bvs" | "stnb", v: number): string {
+  if (metric === "time") return scoreTime(v);
+  if (metric === "3bvs") return (v / 1000).toFixed(3);
+  return v.toFixed(1);
+}
+
+/** 悬停气泡状态：坐标相对墙容器（同个人墙——行首/行尾格子气泡夹回墙内） */
+interface SiteWallTip {
+  x: number;
+  y: number;
+  below: boolean;
+  bv: number;
+  prob: string | null;
+  v: number | null;
+  grade: string;
+  vid: number;
+  h: SiteBvHolderDTO | null;
+}
+
+function SiteBvWall({
+  level,
+  metric,
+  cells,
+  range,
+}: {
+  level: WallLevel;
+  metric: "time" | "3bvs" | "stnb";
+  cells: SiteBvCellDTO[];
+  range?: { min: number; max: number };
+}) {
+  const byBv = new Map(cells.map((c) => [c.bv, c]));
+  // 全序列（区间缺行兜底：退回已有纪录 BV 的并集，只画有数据的格）
+  const dead = new Set(UNREACHABLE_3BV[level as VideoLevel] ?? []);
+  let values: number[];
+  if (range && range.min <= range.max) {
+    values = [];
+    for (let b = range.min; b <= range.max; b++) if (!dead.has(b)) values.push(b);
+  } else {
+    values = cells.map((c) => c.bv);
+  }
+  const wallRef = useRef<HTMLDivElement | null>(null);
+  const [tip, setTip] = useState<SiteWallTip | null>(null);
+  const t = useTR();
+  const locale = useLocale();
+
+  if (values.length === 0) return null;
+  // 十位分段（一行 10 格，个位对齐；末段不足 10 个仍占前几列，格子宽度不变）
+  const bands = new Map<number, number[]>();
+  for (const b of values) {
+    const lo = Math.floor(b / 10) * 10;
+    const arr = bands.get(lo);
+    if (arr) arr.push(b);
+    else bands.set(lo, [b]);
+  }
+
+  const showTip = (el: HTMLElement, cell: SiteBvCellDTO) => {
+    const wall = wallRef.current;
+    if (!wall) return;
+    const rec = siteCellMetric(cell, metric);
+    const wr = wall.getBoundingClientRect();
+    const cr = el.getBoundingClientRect();
+    // 气泡按 ~208px 宽估半宽夹紧（文案最长一行 = 保持者名+军衔+成绩+评级）
+    const half = 104;
+    const cx = cr.left + cr.width / 2 - wr.left;
+    const x = Math.min(Math.max(cx, half), Math.max(half, wr.width - half));
+    const top = cr.top - wr.top;
+    const below = top < 46;
+    setTip({
+      x,
+      y: below ? cr.bottom - wr.top : top,
+      below,
+      bv: cell.bv,
+      prob: bbvProbabilityPercent(level as VideoLevel, cell.bv),
+      v: rec.v,
+      grade: rec.grade,
+      vid: rec.vid,
+      h: rec.h,
+    });
+  };
+
+  return (
+    <div
+      className="rw_wall"
+      ref={wallRef}
+      aria-label={t("BV纪录墙")}
+      onMouseLeave={() => setTip(null)}
+    >
+      {[...bands.entries()].map(([lo, bvs]) => (
+        <div className="rw_band" key={lo}>
+          {bvs.map((bv) => {
+            const cell = byBv.get(bv);
+            const rec = cell ? siteCellMetric(cell, metric) : null;
+            const v = rec?.v ?? null;
+            const grade = rec?.grade ?? "";
+            const vid = rec?.vid ?? 0;
+            const has = v !== null && vid > 0;
+            const cls = `rw_sq${v !== null ? ` rw_on ${siteWallTone(grade)}` : " rw_empty"}`;
+            // 值槽恒占位：无成绩填 nbsp —— 暗格与有成绩格同高，行高不抖
+            const body = (
+              <>
+                <em className="rw_bv">{bv}</em>
+                <b className="rw_val">
+                  {v !== null ? fmtSiteMetric(metric, v) : "\u00a0"}
+                </b>
+              </>
+            );
+            const enter = (e: React.SyntheticEvent<HTMLElement>) => cell && showTip(e.currentTarget, cell);
+            return has ? (
+              <Link
+                key={bv}
+                className={cls}
+                href={`/video/${vid}`}
+                target="_blank"
+                rel="noopener"
+                prefetch={false}
+                onMouseEnter={enter}
+                onFocus={enter}
+                onBlur={() => setTip(null)}
+              >
+                {body}
+              </Link>
+            ) : (
+              <span key={bv} className={cls} onMouseEnter={enter}>
+                {body}
+              </span>
+            );
+          })}
+        </div>
+      ))}
+      {tip && (
+        <i className={`rw_tip${tip.below ? " rw_tip_b" : ""}`} style={{ left: tip.x, top: tip.y }}>
+          <b className="rw_tip_bv">
+            {/* 第一行「3BV=XX」带等号（2026-12-15 张老师口径，与 /online 练习页墙气泡同款） */}
+            3BV={tip.bv}
+            {tip.prob != null && <span className="rw_prob">　{t("出现概率：")}{tip.prob}%</span>}
+          </b>
+          {tip.v !== null ? (
+            <>
+              <span className="rw_holder">
+                {tip.h && (
+                  <>
+                    <AvatarCell id={tip.h.uid} name={tip.h.name} englishName={tip.h.en} sex={tip.h.s} link gender="small" />
+                    <TitleBadge title={tip.h.t.m} classic={tip.h.t.c} link />
+                  </>
+                )}
+                {locale === "en" ? ": " : "："}
+                <em>{fmtSiteMetric(metric, tip.v)}</em>
+                {metric === "time" && (locale === "en" ? "s" : " 秒")}{locale === "en" ? " " : "　"}{t("评级：")}
+                <b className="rw_grade" style={{ color: gradeColor(tip.grade) }}>
+                  {tip.grade}
+                </b>
+              </span>
+              {tip.vid > 0 && <span className="rw_hint">{t("点击查看录像")}</span>}
+            </>
+          ) : (
+            <span>{t("暂无成绩")}</span>
+          )}
+        </i>
+      )}
+    </div>
+  );
+}
+
+export function RecordsCurves({
+  sections,
+  siteWalls,
+  ranges,
+}: {
+  sections: MetricSectionData[];
+  /** 全站 BV 纪录墙（级别 → 格子数组，lib/site-bv-best.ts 落盘表读出，bv 升序） */
+  siteWalls?: Partial<Record<WallLevel, SiteBvCellDTO[]>>;
+  /** 级别 3BV 区间（level_3bv_range，与收集墙同源；缺行时墙退回已达成并集） */
+  ranges?: Partial<Record<VideoLevel, { min: number; max: number }>>;
+}) {
   return (
     <>
       {sections.map((s) => (
-        <MetricSection key={s.metric} section={s} />
+        <MetricSection key={s.metric} section={s} siteWalls={siteWalls} ranges={ranges} />
       ))}
     </>
   );

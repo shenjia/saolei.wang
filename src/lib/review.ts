@@ -27,6 +27,7 @@ import { bumpTourRankRev } from "./tournament";
 import { publishNews } from "./news";
 import { sendSystemMessage } from "./message";
 import { refreshUserStnb, refreshUserStnbNf } from "./userstnb";
+import { refreshSiteBvBest } from "./site-bv-best";
 import { applyRankScoreChange } from "./userrank";
 import { LEVEL_NAMES } from "./config";
 import { scoreTime } from "./format";
@@ -521,6 +522,12 @@ export async function reviewVideo(
     rv.reviewTime = Number(now);
     rvOut.v = { id: rv.id, user: rv.user, level: rv.level, realTime: rv.realTime, tournamentId: rv.tournamentId };
 
+    // 全站每 BV 纪录落盘（2026-12-15 张老师需求，/records 全站 BV 纪录墙）：
+    // 过审破纪录 / 屏蔽撤纪录 / 重审回待审都可能改 (level, bv) 组的全站最优——
+    // 统一单组重算（board_3bv 索引点查 <50ms，同 refreshUserStnb 惯例）；运气盘
+    // 不在口径内，重算天然 no-op（组内本就没有它的行）。
+    await refreshSiteBvBest(rv.level, rv.board3bv, tx);
+
     if (status === VIDEO_STATUS.BANNED) {
       // VideoScores::removeVideo
       await videoScoresTable(tx, rv.level, false).deleteMany({ where: { id: BigInt(videoId) } });
@@ -752,6 +759,9 @@ export async function reviewVideo(
       // 下次读缓存立即返回旧曲线、重建走后台（2026-11-09 源码实证，与首页新闻流
       // 不更新同根因，详见 homenews-refresh.ts 长注）。阻塞重建才有「审完即新」。
       revalidateTag("user-records-curves", { expire: 0 });
+      // 全站 BV 纪录墙（2026-12-15）：同款 { expire: 0 } 立即过期语义——落盘表已
+      // 在事务内维护好，打脏只是让 /records 墙面「审完即新」
+      revalidateTag("records-bv-wall", { expire: 0 });
     } catch {
       // 非请求上下文（批量脚本直调 reviewVideo）静默跳过
     }

@@ -16,8 +16,15 @@
 // #page #home 通用几何，无 records_old 覆盖；≤880 单列化 + page_head 堆叠由既有规则接管）。
 
 import { getRecordsPageData } from "@/lib/records";
+import { getSiteBvWall, type SiteBvHolder, type WallLevel } from "@/lib/site-bv-best";
+import { getLevel3bvRanges } from "@/lib/queries";
 import { dualTitles } from "@/lib/title-system";
-import { RecordsCurves, type MetricSectionData } from "@/components/RecordsCurves";
+import {
+  RecordsCurves,
+  type MetricSectionData,
+  type SiteBvCellDTO,
+  type SiteBvHolderDTO,
+} from "@/components/RecordsCurves";
 import { AvatarCell } from "@/components/Cells";
 import { TitleBadge } from "@/components/TitleBadge";
 import { donateYuanPlain } from "@/lib/donate";
@@ -75,21 +82,68 @@ const TOP_META: Record<string, { label: string; unit: string; fmt?: (v: number, 
 };
 
 export default async function RecordsPage() {
-  const { curves, tops } = await getRecordsPageData();
+  // 全站 BV 纪录墙（2026-12-15 张老师需求）：左栏级别筛选选初中高级时图表下方出现——
+  // 与个人主页纪录板块同版式，聚合全站各 BV 最快纪录（lib/site-bv-best.ts 落盘表）。
+  // 区间 getLevel3bvRanges 与个人主页收集墙同源；墙数据与曲线/tops 并行取。
+  const [{ curves, tops }, walls, ranges] = await Promise.all([
+    getRecordsPageData(),
+    getSiteBvWall(),
+    getLevel3bvRanges(),
+  ]);
   // 文案随语言（2026-12-09 i18n）。⚠️ 本页用 t 作 tops.map 的循环变量，翻译函数用别名 tr。
   // 常量表（LEVEL_NAMES/METRIC_NAMES/TOP_META）保持中文作为词典键，仅在传给渲染处译出——
   // getRecordsPageData 带 10 分钟缓存，数据不掺语言。
   const { t: tr, locale } = await getI18n();
 
-  // 双体系称号批量换算：曲线点 + 右栏行一次取全（dualTitles 内部只查一次雷界第一人）
+  // 双体系称号批量换算：曲线点 + 右栏行 + 全站 BV 墙保持者一次取全
+  //（dualTitles 内部只查一次雷界第一人）。墙保持者行内 exp_time/ranked 快照随
+  // 纪录盘走（称号快照制口径，lib/site-bv-best.ts 读取层带出）。
+  const wallLevels: WallLevel[] = ["beg", "int", "exp"];
+  const wallHolders: (SiteBvHolder | null)[] = [];
+  for (const lv of wallLevels) {
+    for (const c of walls[lv]) {
+      for (const h of [c.timeHolder, c.bvsHolder, c.stnbHolder]) if (h) wallHolders.push(h);
+    }
+  }
   const titleRows = [
     ...curves.map((c) => ({ userId: c.userId, expTime: c.expTime, ranked: c.ranked, sex: c.sex })),
     ...tops.map((t) => ({ userId: t.userId, expTime: t.expTime, ranked: t.ranked, sex: t.sex })),
+    ...wallHolders.map((h) => ({ userId: h!.uid, expTime: h!.expTime, ranked: h!.ranked, sex: h!.sex })),
   ];
   const pairs = await dualTitles(titleRows); // 2026-11-06 总司令/雷帝=动态阈值档，dualTitles 内部统一评定
 
   // 曲线行与称号按下标对齐（titleRows 前段=curves 原序），先钉住再筛分组
   const curveRows = curves.map((c, i) => ({ ...c, pair: pairs[i] }));
+
+  // 全站 BV 墙 DTO 装配：保持者称号对按下标取（wallHolders 收集序=三 holder 逐格序，
+  // 空位跳过——DTO 侧同样只对非空 holder 消费下标，两序严格一致）
+  const wallPairBase = curves.length + tops.length;
+  let hi = 0;
+  const siteWalls: Partial<Record<WallLevel, SiteBvCellDTO[]>> = {};
+  for (const lv of wallLevels) {
+    siteWalls[lv] = walls[lv].map((c) => {
+      const mk = (h: SiteBvHolder | null): SiteBvHolderDTO | null => {
+        if (!h) return null;
+        const p = pairs[wallPairBase + hi++];
+        return { uid: h.uid, name: h.name, en: h.englishName, s: h.sex, t: p };
+      };
+      return {
+        bv: c.bv,
+        time: c.time,
+        timeVid: c.timeVid,
+        timeGrade: c.timeGrade,
+        timeH: mk(c.timeHolder),
+        bvs: c.bvs,
+        bvsVid: c.bvsVid,
+        bvsGrade: c.bvsGrade,
+        bvsH: mk(c.bvsHolder),
+        stnb: c.stnb,
+        stnbVid: c.stnbVid,
+        stnbGrade: c.stnbGrade,
+        stnbH: mk(c.stnbHolder),
+      };
+    });
+  }
 
   // 曲线分组：指标板块 × 级别（四轮张老师定：左栏拆三板块，各自带四档级别筛选；
   // 总计三指标均为事件重放曲线，见 lib/records.ts）
@@ -119,7 +173,7 @@ export default async function RecordsPage() {
     <div id="page" className="two_columns records_old">
       <ul id="home">
         <li className="main">
-          <RecordsCurves sections={sections} />
+          <RecordsCurves sections={sections} siteWalls={siteWalls} ranges={ranges} />
         </li>
         <li className="sidebar">
           {tops.map((t, i) => {

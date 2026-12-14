@@ -117,6 +117,18 @@ async function compute(videoId: number): Promise<void> {
       /* 榜落盘失败不影响主流程 */
     }
   }
+
+  // 全站每 BV 纪录落盘（2026-12-15，/records 全站 BV 纪录墙）：video_metrics 行落库后
+  // 刷新该 (level, bv) 组——审核钩子刷时本行可能还没算出，这里才是 STNB 列真正生效
+  // 的一次。失败静默（后置链路放行原则）；缺这一步最多是墙滞后到下次跑批/对账。
+  if (video.level) {
+    try {
+      const { refreshSiteBvBest } = await import("./site-bv-best");
+      await refreshSiteBvBest(video.level, info.board3bv);
+    } catch {
+      /* 落盘失败不影响主流程 */
+    }
+  }
 }
 
 /** BigInt 安全转 number（局部小工具，避免在模块顶部引 queries 造成循环依赖） */

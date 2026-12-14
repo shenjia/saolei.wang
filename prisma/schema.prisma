@@ -628,6 +628,39 @@ model HeadlineBvExtreme {
   @@map("headline_bv_extreme")
 }
 
+// 全站每 BV 纪录落盘（2026-12-15 张老师需求）：/records 左栏选级别后的「全站 BV 纪录墙」
+// ——每 (级别, 3BV) 三指标（最快时间 / 最高 3BV/s / 最高 STNB）的全站最优 + 纪录盘 id。
+// 行数 ~400（级别×BV 组），读取亚毫秒；保持者姓名/性别/军衔快照在读取层 JOIN 带出
+// （名字可改、军衔随观看者体系切换，不落盘）。
+// 口径与全站纪录链一致：v.status=REVIEWED + vi.no_record=0（运气盘不入）+ vi.real_time>0；
+// 3BV/s 与 STNB 另加级别限界（初 10 / 中高 4，MIN_3BV_FOR_3BVS——低于限界成绩不承认）；
+// 同分并列取 id 小者。评级在读取层按 video_metric_dist（bucket=-1 组）分位现算。
+// 写入点（改录像指标/状态相关逻辑时必查，同 user_stnb_best 四处惯例）：
+//   ① lib/review.ts reviewVideo —— 过审破纪录 / 屏蔽撤纪录 / 重审回待审（单组重算）
+//   ② lib/videometrics.ts compute —— video_metrics 行补算后刷新 STNB 列（审核钩子刷时行可能还没算出）
+//   ③ scripts/video-metrics.ts 跑批收尾（引擎修 bug 重放 stnb 全量变的场景）
+//   ④ 全量重建 scripts/rebuild-site-bv-best.ts（幂等，对账用；空表自愈同款）
+model SiteBvBest {
+  level      String  @db.Char(3)
+  bv         Int     @db.Int
+  // 最快时间（毫秒，0=该 BV 无有效时间成绩）
+  timeMs     Int     @default(0) @map("time_ms") @db.Int
+  timeVid    BigInt  @default(0) @map("time_vid") @db.BigInt
+  timeNf     Boolean @default(false) @map("time_nf")
+  // 最高 3BV/s（×1000 整数口径，0=无）
+  bvs        Int     @default(0) @map("bvs") @db.Int
+  bvsVid     BigInt  @default(0) @map("bvs_vid") @db.BigInt
+  bvsNf      Boolean @default(false) @map("bvs_nf")
+  // 最高 STNB（video_metrics.stnb 原值，0=无）
+  stnb       Float   @default(0) @db.Float
+  stnbVid    BigInt  @default(0) @map("stnb_vid") @db.BigInt
+  stnbNf     Boolean @default(false) @map("stnb_nf")
+  updateTime BigInt  @default(0) @map("update_time") @db.BigInt
+
+  @@id([level, bv])
+  @@map("site_bv_best")
+}
+
 // 录像成绩榜（初级/中级/高级 × flag/NF 共 6 张）
 model VideoScoresBeg {
   id         BigInt @id @default(autoincrement()) @db.BigInt
