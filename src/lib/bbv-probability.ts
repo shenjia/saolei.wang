@@ -43,8 +43,12 @@ export const BBV_PROBABILITY: Record<VideoLevel, BbvProbSeries> = {
 
 /**
  * 格式化某 3BV 的出现概率（百分比数字，不带 % 号）。
- * 张老师 2026-11-02 定：小数点富裕（≥0.005%）时只显示 2 位小数；
- * 否则精确到第一个非零数字（如 0.000509% → "0.0005"，0.0000001% → "0.0000001"）。
+ * 张老师 2026-12-15 定（取代 11-02 的「≥0.005% 一律 2 位小数」旧规则——那会把
+ * 0.0090% 舍成「0.01%」，与稀有地图「低于 0.01%」口径打架）：
+ *   · >1%：保留 2 位小数（如 7.47）；
+ *   · ≤1%：精确到第一个非零数字后再延长一位——第二位非零则显示两位有效数字
+ *     （0.0078），第二位是零则只显示第一位（0.009）。
+ * 用 toExponential(1) 定有效数字（避开 log10 浮点毛刺），尾零经指数换算自然消掉。
  * 计数 0 → "0"；无数据（超出收录区间）→ null（调用方隐藏该段文案）。
  */
 export function bbvProbabilityPercent(level: VideoLevel, b3bv: number): string | null {
@@ -53,10 +57,12 @@ export function bbvProbabilityPercent(level: VideoLevel, b3bv: number): string |
   if (count == null) return null; // 源表空格 / 超出收录区间
   if (count === 0) return "0";
   const pct = (count * 100) / conf.denominator;
-  if (pct >= 0.005) return pct.toFixed(2);
-  // < 0.005：精确到第一个非零数字（用科学计数法指数定位，避开 log10 浮点毛刺）
-  const e = Number(pct.toExponential().split("e")[1]);
-  return pct.toFixed(-e);
+  if (pct > 1) return pct.toFixed(2);
+  const [mant, e] = pct.toExponential(1).split("e");
+  // toExponential(1) 恒为 "x.y" 形态：第二位为 0（含进位产生的 1.0）只留一位
+  const m = mant.endsWith(".0") ? mant[0] : mant;
+  const decimals = -Number(e) + (m.length > 1 ? 1 : 0);
+  return Number(`${m}e${e}`).toFixed(decimals);
 }
 
 // ---------- 首页「稀有地图」板块口径（2026-12-11 张老师定，dev 先行） ----------
@@ -65,16 +71,12 @@ export function bbvProbabilityPercent(level: VideoLevel, b3bv: number): string |
 /** 稀有地图纳入门槛：该级别 3BV 的出现概率（%）低于此值 */
 export const RARE_MAP_PROBABILITY_PCT = 0.01;
 
-/** 该 3BV 的出现概率（稀有地图板块专用格式）：默认同 BV 收集墙气泡（bbvProbabilityPercent）。
- *  收集墙格式对 ≥0.005% 只留 2 位小数，会把 0.0052% 显示成「0.01%」，与稀有地图
- *  「出现概率低于 0.01%」的纳入口径自相矛盾——落在 [0.005%, 0.01%) 的值多给位数（0.0052%）。
- *  消费方：VideoRare.tsx；2026-12-12 起头条 BV 极值行 hover 气泡同用（张老师定：与稀有地图板块一致）。 */
+/** 该 3BV 的出现概率（稀有地图板块专用格式）：与收集墙气泡同格式（bbvProbabilityPercent）。
+ *  历史上这里曾对 [0.005%, 0.01%) 单独多给 4 位小数——因旧收集墙格式对 ≥0.005% 一律
+ *  2 位小数，会把 0.0078% 舍成「0.01%」，与「出现概率低于 0.01%」的纳入口径自相矛盾；
+ *  2026-12-15 张老师改格式（≤1% 一律两位有效数字）后主函数本身即精确，该分支删除，
+ *  本函数仅作语义入口保留（消费方：VideoRare.tsx / NewsCellView.tsx 头条与稀有板块气泡）。 */
 export function rareProbability(level: VideoLevel, b3bv: number): string | null {
-  const conf = BBV_PROBABILITY[level];
-  const count = conf?.counts[b3bv - conf.min];
-  if (count == null || count === 0) return bbvProbabilityPercent(level, b3bv);
-  const pct = (count * 100) / conf.denominator;
-  if (pct >= 0.005 && pct < RARE_MAP_PROBABILITY_PCT) return String(parseFloat(pct.toFixed(4)));
   return bbvProbabilityPercent(level, b3bv);
 }
 
