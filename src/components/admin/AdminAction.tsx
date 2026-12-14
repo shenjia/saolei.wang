@@ -22,6 +22,9 @@ export interface OpResponse {
   done?: number;
   /** 批量通过时新发的 SUB 大关祝贺评论条数（2026-12-09） */
   congrats?: number;
+  /** 剩余免核定数（2026-12-14 首页一键过分批滚动用：批批更新待审数字；
+   *  仅请求带 limit 的分批路径回传，undefined＝非分批调用） */
+  remaining?: number;
   error?: string;
 }
 

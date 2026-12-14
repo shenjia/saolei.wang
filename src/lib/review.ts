@@ -463,7 +463,14 @@ export async function reviewVideo(
   reviewerRole: number,
   videoId: number,
   status: number,
-  opts: { skipWatchCheck?: boolean; silent?: boolean } = {}
+  opts: {
+    skipWatchCheck?: boolean;
+    silent?: boolean;
+    /** 批内不打首页缓存（2026-12-14 张老师需求：首页一键过分批滚动，每批结束由
+     *  ops 的 batchReview 收口统一打脏一次，「全部审完之后再刷缓存」）——
+     *  不传保持原行为（逐条 refreshHomeNewsCache，kickPreheat 合并窗口兜底） */
+    skipHomeRefresh?: boolean;
+  } = {}
 ): Promise<{ ok: boolean; error?: string }> {
   if (!isManager(reviewerRole)) return { ok: false, error: "没有审核权限" };
   if (![VIDEO_STATUS.BANNED, VIDEO_STATUS.NORMAL, VIDEO_STATUS.REVIEWED].includes(status as 0 | 10 | 20)) {
@@ -769,7 +776,9 @@ export async function reviewVideo(
   // "home-news" tag——此处标脏 + 合并窗口后后台重建，动态不等 5 分钟 TTL 即上首页。
   // 批量审核（video.batchReview）逐条走本函数，重建由 kickPreheat 的 1s trailing
   // 合并窗口收敛为一次。放 try 外调用自身已吞非请求上下文异常（refreshHomeNewsCache 内部处理）。
-  refreshHomeNewsCache();
+  // 2026-12-14 张老师需求：首页一键过改分批滚动后，批内逐条 skipHomeRefresh（收口
+  // 由 ops.ts 每批结束/整池清空时统一调用一次），此处只在非分批路径逐条打脏。
+  if (!opts.skipHomeRefresh) refreshHomeNewsCache();
 
   // 比赛名次快照打脏（2026-11-28）：过审(→20)/屏蔽(→0)/重审翻案都改变该录像
   // 是否计入所挂比赛（status<>0 口径）→ 排行变。只在录像挂了比赛时打；放事务外、

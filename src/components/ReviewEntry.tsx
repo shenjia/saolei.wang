@@ -12,10 +12,15 @@
 // 无条件渲染，初值 0 也挂），客户端每 60s（+标签页回到前台时）拉 /api/admin/pending-count
 // 校准 exempt/need 分池计数：有新待审自动出现、清零自动消失。轮询器模块级单例，
 // 桌面/移动两副本只发一个请求；接口 401/403/5xx 时保持上次值不闪零（同后台 PendingCounts 口径）。
+//
+// 2026-12-14 张老师需求：一键过改分批滚动——免核定池按 40 条/批（BATCH_SIZE 常量）
+// 逐批过审，批批带 limit+deferHomeRefresh：每批完成即更新待审数字（本地 setCounts
+// + SYNC_EVENT 同步两副本），全部审完（服务端整池清空的最后一批）才收口刷首页缓存。
+// 原整池一单在 100+ 条时单请求可达数分钟，经常超时/中断审不完。
 
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { postOp } from "@/components/admin/AdminAction";
@@ -92,7 +97,13 @@ export function ReviewEntry({
   const t = useT();
   const router = useRouter();
   const [counts, setCounts] = useState({ exempt, need });
+  /** counts 镜像（2026-12-14 分批滚动循环里读最新 need 用，闭包不滞留旧值） */
+  const countsRef = useRef(counts);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    countsRef.current = counts;
+  }, [counts]);
 
   // 服务端重渲（router.refresh → RSC 重跑）带来新初值 → 以服务端权威数为准
   // （覆盖另一副本点完后的更新，也修正部分失败时的本地乐观值）
@@ -125,41 +136,65 @@ export function ReviewEntry({
   const total = counts.exempt + counts.need;
   if (total <= 0) return null;
 
+  /** 一键过分批大小（2026-12-14 张老师需求）：免核定池按 40 条/批滚动过审——
+   *  每批一次短请求（数秒级），批完成即更新首页待审数字；整池清空的最后一批由
+   *  服务端收口刷首页缓存（「所有录像全部审完之后再刷缓存」）。原 ids=["all"]
+   *  整池一单，100+ 条时单请求可达数分钟，经常超时/中断审不完。想改 20 条/批
+   *  只调这一个常量。 */
+  const BATCH_SIZE = 40;
+
   const approveAll = async () => {
     if (busy || counts.exempt <= 0) return;
     setBusy(true);
     window.dispatchEvent(new CustomEvent(BUSY_EVENT));
-    // 超时兜底（2026-11-29）：batchReview 分批 100 条/批、批间 1s，池子大时单请求可达数分钟；
-    // postOp 的 fetch 无超时，请求挂住（网关断连/网络抖动）时 busy 会永久卡死。到期按失败
-    // 复位并提示刷新核实——服务端可能已过审成功，不能让用户误以为没过而重复提交。
-    // 阈值按池子规模估算：每 100 条约 1s 处理 + 1s 间隔，上限 5 分钟（覆盖 5000+ 条）。
-    const timeoutMs = Math.max(30_000, Math.min(300_000, Math.ceil(counts.exempt / 100) * 5_000));
+    // 超时兜底（沿用 2026-11-29 口径，改按批估算）：单批 40 条约数秒，按 30s/批估，
+    // 上限 10 分钟。单批请求挂住（网关断连/网络抖动）时到期复位 busy——服务端可能
+    // 已过审成功，不能让用户误以为没过而重复提交。
+    const timeoutMs = Math.min(600_000, Math.max(60_000, Math.ceil(counts.exempt / BATCH_SIZE) * 30_000));
     const timer = window.setTimeout(() => {
       // 广播复位：另一副本（桌面/移动）经 BUSY_EVENT 也在转圈，必须一并解掉
       window.dispatchEvent(new CustomEvent(BUSY_EVENT, { detail: { busy: false } }));
       setBusy(false);
       toast("处理超时，服务端可能仍在过审——请稍后刷新页面核实", "error", 4000);
     }, timeoutMs);
-    const res = await postOp("video.batchReview", {
-      ids: ["all"],
-      pool: "exempt",
-      status: VIDEO_STATUS.REVIEWED,
-    });
+    let totalDone = 0;
+    let totalCong = 0;
+    let remain = counts.exempt;
+    // 逐批滚动（2026-12-14 张老师需求）：每批完成立即更新待审数字并同步桌面/移动
+    // 两副本（SYNC_EVENT）；全部审完（remain=0）后 router.refresh 重查分池计数，
+    // 整池清空的最后一批已由服务端收口刷首页缓存。
+    while (remain > 0) {
+      const res = await postOp("video.batchReview", {
+        ids: ["all"],
+        pool: "exempt",
+        status: VIDEO_STATUS.REVIEWED,
+        limit: BATCH_SIZE,
+        deferHomeRefresh: true,
+      });
+      if (!res.ok) {
+        toast(res.error ?? "操作失败", "error");
+        break;
+      }
+      totalDone += res.done ?? 0;
+      totalCong += res.congrats ?? 0;
+      // 服务端权威剩余数（分批请求每批回传）；无 remaining（异常回包）按本地扣减兜底
+      remain = res.remaining ?? Math.max(0, remain - (res.done ?? BATCH_SIZE));
+      const next = { exempt: remain, need: countsRef.current.need };
+      setCounts(next);
+      window.dispatchEvent(new CustomEvent(SYNC_EVENT, { detail: next }));
+      if ((res.done ?? 0) === 0) break; // 本批一条没过成（全失败/池被并发清走）→ 停，防死循环
+    }
     window.clearTimeout(timer);
-    // 无论成败都复位 busy（2026-11-29 张老师报「没点却显示处理中」）：成功后组件实例
-    // 仍活着，60s 轮询拉到新免核定录像时按钮会带着残留 busy 重新出现——显示「处理中」
-    // 且禁用，只能刷新页面才能再点。busy 只应表示「请求在途」，不该跨越请求生命周期。
+    // 无论成败都复位 busy（2026-11-29 张老师报「没点却显示处理中」）：广播给全部副本
+    // 一并解禁——busy 只表示「请求在途」，不该跨越整个滚动循环之外。
+    window.dispatchEvent(new CustomEvent(BUSY_EVENT, { detail: { busy: false } }));
     setBusy(false);
-    if (res.ok) {
-      // SUB 大关祝贺评论条数（2026-12-09）：服务端缺省开启，这里不传参、只回显实际新发条数
-      const cong = res.congrats ?? 0;
-      toast(`已通过${res.done ?? counts.exempt}个录像${cong > 0 ? `，祝贺评论${cong}条` : ""}`, "success", cong > 0 ? 3600 : 2400);
-      // 本地先收敛（免核定清零，剩手审则按钮只剩玫瑰红），router.refresh 用
-      // 服务端权威数校正（部分失败时免核定不清零会自动回显）
-      setCounts((c) => ({ ...c, exempt: 0 }));
+    if (totalDone > 0) {
+      // SUB 大关祝贺评论条数（2026-12-09）：服务端按批回传，这里汇总实际新发条数
+      toast(`已通过${totalDone}个录像${totalCong > 0 ? `，祝贺评论${totalCong}条` : ""}`, "success", totalCong > 0 ? 3600 : 2400);
+      // 本地先收敛（免核定=剩余数），router.refresh 用服务端权威数校正
+      setCounts((c) => ({ ...c, exempt: remain }));
       router.refresh();
-    } else {
-      toast(res.error ?? "操作失败", "error");
     }
   };
 

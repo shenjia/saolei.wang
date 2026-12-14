@@ -22,6 +22,7 @@ import { AVATAR_REVIEW_STATUS, isDefaultAvatar } from "@/lib/avatar";
 import { generateAvatarSizes } from "@/lib/small-avatar-gen";
 import { publishNews } from "@/lib/news";
 import { reviewVideo, syncRecordNewsChain } from "@/lib/review";
+import { refreshHomeNewsCache } from "@/lib/homenews-refresh";
 import { canPostSubCongrats, commentSubCongratsBatch } from "@/lib/congrats-comment";
 import { banUntilFromKey, unbanUser } from "@/lib/ban";
 import { broadcast, sendSystemMessage, retractReplyNotice, retractPostNotices, retractVideoCommentNotice, MESSAGE_CONTENT_LIMIT } from "@/lib/message";
@@ -240,7 +241,7 @@ import type { AdminLevel } from "./guard";
 // logDetail：落 admin_log 的说明与回显 message 不同时给（如签发 key / 重置密码——
 // 日志页管理员（role≥10）可见，明文凭据只能出现在签发/操作人的响应里，不进日志）
 export type OpResult =
-  | { ok: true; message: string; logDetail?: string; done?: number; congrats?: number }
+  | { ok: true; message: string; logDetail?: string; done?: number; congrats?: number; remaining?: number }
   | { ok: false; error: string };
 
 /** 每个 op 的最低权限要求 */
@@ -1271,19 +1272,49 @@ async function dispatch(
       if (![VIDEO_STATUS.BANNED, VIDEO_STATUS.REVIEWED].includes(status as 0 | 20)) {
         return { ok: false, error: "批量只能「通过」或「屏蔽」" };
       }
+      /* 分批滚动（2026-12-14 张老师需求）：首页一键过免核定池不再整池一单——
+         limit>0 时按「成绩从优到劣」全局排序后取队首 limit 条为一批，客户端批批
+         滚动直到 remaining=0。原 100+ 条整池单请求可达数分钟，容易超时/中断审不完。
+         只对 poolAll 生效（后台勾选模式传明确 ids，无需分批）；上限 500 防误传。 */
+      const limitRaw = parseInt(String(p.limit ?? "0"), 10);
+      const limit = Number.isFinite(limitRaw) ? Math.min(500, Math.max(0, limitRaw)) : 0;
+      /* 首页分批路径缓存收口（2026-12-14 张老师需求）：批内逐条 skipHomeRefresh 不打
+         首页缓存，批结束后（整池清空时）统一打脏+重建一次——「所有录像全部审完之后
+         再刷缓存」。后台整池模式不传此参，保持逐条 kickPreheat 合并窗口原行为。 */
+      const deferHome = toBool(p.deferHomeRefresh);
       // 屏蔽 → 低信任分流（2026-10-28 张老师需求）：批量屏蔽弹窗同款勾选，语义同 video.review
       const lowTrustParam = status === VIDEO_STATUS.BANNED && "lowTrust" in p ? toBool(p.lowTrust) : null;
       // 自动分拣闸门（2026-10-19 方案 v2）：需核定录像（auto_flag=0/2/-1）只能逐条手审，
       // 拒绝批量通过（批量屏蔽仍放行——下架不受限）。机器只分拣不审批，铁闸在服务端。
       let targetIds = ids;
       if (poolAll) {
-        const rows = await prisma.video.findMany({
-          where: { status: VIDEO_STATUS.NORMAL, autoFlag: 1 },
-          select: { id: true },
-          orderBy: { id: "asc" },
-        });
-        targetIds = rows.map((r) => Number(r.id));
-        if (!targetIds.length) return { ok: false, error: "当前没有免核定录像" };
+        if (limit > 0) {
+          // 分批取队首（2026-12-14 张老师需求）：整池按 real_time 从优到劣排好序后
+          // 截前 limit 条——跨批顺序与整池一次过审严格一致（同玩家同级别先优后劣，
+          // 差成绩被 userScoresOnInsert 拦截不发纪录动态的语义不变）。
+          const rows = await prisma.video.findMany({
+            where: { status: VIDEO_STATUS.NORMAL, autoFlag: 1 },
+            select: { id: true },
+          });
+          if (!rows.length) return { ok: false, error: "当前没有免核定录像" };
+          const infos = await prisma.videoInfo.findMany({
+            where: { id: { in: rows.map((r) => r.id) } },
+            select: { id: true, realTime: true },
+          });
+          const rt = new Map(infos.map((r) => [Number(r.id), r.realTime]));
+          targetIds = rows
+            .map((r) => Number(r.id))
+            .sort((a, b) => (rt.get(a) ?? Infinity) - (rt.get(b) ?? Infinity))
+            .slice(0, limit);
+        } else {
+          const rows = await prisma.video.findMany({
+            where: { status: VIDEO_STATUS.NORMAL, autoFlag: 1 },
+            select: { id: true },
+            orderBy: { id: "asc" },
+          });
+          targetIds = rows.map((r) => Number(r.id));
+          if (!targetIds.length) return { ok: false, error: "当前没有免核定录像" };
+        }
       } else if (status === VIDEO_STATUS.REVIEWED) {
         const flagged = await prisma.video.findMany({
           where: { id: { in: ids.map(BigInt) }, autoFlag: { not: 1 } },
@@ -1342,7 +1373,11 @@ async function dispatch(
       const BATCH_CHUNK = 100;
       for (let i = 0; i < targetIds.length; i += BATCH_CHUNK) {
         for (const id of targetIds.slice(i, i + BATCH_CHUNK)) {
-          const r = await reviewVideo(actor.uid, actor.role, id, status, { skipWatchCheck: skipWatch });
+          const r = await reviewVideo(actor.uid, actor.role, id, status, {
+            skipWatchCheck: skipWatch,
+            // 首页分批路径：批内不打首页缓存，收口见下方（2026-12-14 张老师需求）
+            skipHomeRefresh: deferHome,
+          });
           if (r.ok) done++;
           else errors.push(`#${id}: ${r.error}`);
         }
@@ -1351,6 +1386,16 @@ async function dispatch(
         }
       }
       if (!done) return { ok: false, error: errors[0] ?? "全部失败" };
+      // 剩余免核定数（2026-12-14 张老师需求：首页一键过按批滚动、批批更新待审数字）。
+      // limit 分批路径才查（后台整池/勾选模式前端自己清零，省一次计数）。
+      const remaining =
+        poolAll && limit > 0
+          ? await prisma.video.count({ where: { status: VIDEO_STATUS.NORMAL, autoFlag: 1 } })
+          : undefined;
+      // 首页分批路径缓存收口（2026-12-14 张老师需求）：「所有录像全部审完之后再刷缓存」
+      // ——remaining=0（整池清空）才打脏+重建；批内零重建开销，中途停手由 5 分钟 TTL
+      // 与下一批收口兜底。remaining=undefined（非分批路径）不在此收口。
+      if (deferHome && remaining === 0) refreshHomeNewsCache();
       // SUB 大关祝贺评论（2026-12-09 张老师需求）：批量**通过**全部审完后，对跨过 SUB 整数大关的
       // 录像以执行审核的管理员身份评论「恭喜SUBXX」。缺省开启（需求原话「默认」）——前端不传
       // congrats 即生效，传 congrats=false 关闭；屏蔽路径不触发。失败不影响审核结果。
@@ -1389,6 +1434,9 @@ async function dispatch(
         done,
         // 实际新发的 SUB 祝贺评论条数（前端气泡用；0＝本批无跨大关录像）
         congrats,
+        // 剩余免核定数（2026-12-14 张老师需求：首页一键过分批滚动，批批更新待审数字；
+        // 仅 limit 分批路径回传，undefined＝非分批调用）
+        remaining,
         message: `批量${statusName(status)} ${done}/${targetIds.length} 条${errors.length ? `（${errors.length} 条失败）` : ""}${congrats > 0 ? `，祝贺评论 ${congrats} 条` : ""}${trustNote}`,
       };
     }
