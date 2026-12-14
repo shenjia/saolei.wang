@@ -67,6 +67,8 @@ next-env.d.ts
 # 数据脚本的一次性导出（封禁快照 fix-record-ban-snapshots-*.tsv、审计导出等）：含用户 ID / 签名，
 # 仅作本地回滚与核查用，不入仓；脚本可用 SNAPSHOT_BACKUP 改写到仓库外
 *.tsv
+# 例外：预热主清单（preheat.sh / preheat-pages.mjs 共享的事实源，纯路径配置无用户数据）
+!scripts/preheat-pages.tsv
 
 # 安装包：体积大（Metasweeper arm64 约 265MB），发布靠服务器上已有的文件
 # （deploy.yml rsync --filter protect），不进 git

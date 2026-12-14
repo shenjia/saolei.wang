@@ -36,10 +36,12 @@ PAGE_TIMEOUT="${PREHEAT_TIMEOUT:-30}"
 PREHEAT_HOST="${PREHEAT_HOST:-127.0.0.1}"
 
 # ── 预热清单（按 DB 压力从高到低，最重的放最前，保证预算不够时先焐热关键页）──
-# 每条都注明成本依据，日后路由/查询变化时按注释维护。
-# 2026-11-03 起 cron 常态预热（scripts/preheat-cron.sh）以 PREHEAT_SLIM=1 调本脚本：
-#   slim 模式剔除清单末尾两个**无缓存**的实时重页（/area 实时窗口函数、/team 逐管理员
-#   全表 count）——它们没有缓存可保温，每分钟打一次纯烧 DB；仅发布预热（全量）时跑。
+# 2026-12-15 张老师定：once 与 cron 清单共享一份 → 主清单在 scripts/preheat-pages.tsv
+# （path⇥TTL⇥layers），本脚本按模式取层：SLIM=1 取 cron 层（每分钟直连保温）；
+# 全量（发布切槽前）取 cron+cron-full 层（含 /area /team 两个无缓存实时重页——
+# 它们没有缓存可保温，每分钟打纯烧 DB，仅发布预热时跑）。once 层由
+# preheat-pages.mjs 读取。TTL/记账规则与逐键依据的维护口径不变。
+# 2026-11-03 起 cron 常态预热（scripts/preheat-cron.sh）以 PREHEAT_SLIM=1 调本脚本。
 # ── 到期感知调度（2026-11-06 张老师定：距到期还有 5 分钟才刷，没到不刷）────────
 # 清单不剔除：每条以「path|TTL」登记——TTL=该页链路**最短重缓存键**的 revalidate 秒数
 # （逐键核实于 2026-11-06，来源见行尾注释；改缓存时长必须同步改这里）。
@@ -48,35 +50,27 @@ PREHEAT_HOST="${PREHEAT_HOST:-127.0.0.1}"
 #   平时跳过，仅在到期前 5 分钟窗口内由每分钟 cron 完成重建，其余时间零 DB 成本。
 # · 状态文件按槽位端口分片（preheat-cron.sh 传入）：蓝绿切槽后新槽无状态 ⇒ 首轮全量
 #   （等价发布预热），且不会误用旧槽的记账时刻。
-# · 完成一轮的判定：命中且响应耗时 ≥ TTL（说明真实发生了到期重建——unstable_cache
-#   新鲜命中不重置 TTL，秒回=没重建）⇒ 记账时刻前移为本次，进入下一个周期；秒回则
-#   记账不动，保持「到期后第一击由 cron 承担」——访客至多撞 ≤60s 过期窗，与原方案一致。
+# · 完成一轮的判定：命中且响应耗时 ≥ 阈值（2026-12-15 改毫秒级判定：旧整数秒 dt≥ttl
+#   永假，锚点永不前移，到期感知自 11-06 起实际失效、全路径每分钟都打；unstable_cache
+#   新鲜命中 ~10-50ms，重建 ~150ms-2s，阈值默认 150ms，PREHEAT_REBUILD_MS 可覆盖）。
+#   判定=真实发生了到期重建 ⇒ 记账时刻前移为本次，进入下一个周期；秒回则记账不动，
+#   保持「到期后第一击由 cron 承担」——访客至多撞 ≤60s 过期窗，与原方案一致。
 # · 无记账（新槽/新路径）＝冷启动：curl 成功即锚定该时刻，之后按 TTL 周期轮转
 #   （避免「记 0 恒进窗」导致冷启动后每分钟空打到首次真实重建为止）。
 # · 短 TTL 页（60s/300s 档）窗口恒成立，行为与原每分钟保温完全相同。
 # · 发布预热（server-release.sh 全量路径）不设状态文件，行为不变。
-PREHEAT_PATHS_TTL=(
-  "/ranking?view=bv|3600"        # fetchBvCollection（bv-collection，1h；d1318f2 后顶层调用缓存生效）
-  "/ranking?view=bv&nf=1|3600"   # NF BV：独立缓存键（同上，参数区分）
-  "/ranking?view=stnb|60"        # stnb-table-v2 落盘表（60s）
-  "/ranking?view=stnb&nf=1|60"   # NF STNB：同上（参数区分）
-  "/|300"                        # 首页链路 9 键统一 REVALIDATE_HOME_CACHE=300（config.ts；含发现流去重键）
-  # 注：/api/video/more 四条 feed 预热项已于 2026-12-14 剔除——匿名扫雷闸（2026-11-16）
-  # 上线后直连端口同样 403（无通行证 cookie），预热从未成功，纯死重 + 失败日志刷屏。
-  "/video|300"                   # video-list-join-count v12（REVALIDATE_HOME_CACHE，2026-11-03 起 300s）
-  "/video?order=stnb|300"        # 同上（排序参数区分键，行查询 <0.5s 顺手）
-  "/ranking|60"                  # 主榜读取无 unstable_cache（rank_snapshot 快查），保守 60s 档
-  "/area|0"                      # 无缓存实时页【slim 剔除；0=强制不跳过】
-  "/ranking?view=world|86400"    # world-top100-v5（1 天）
-  "/grow|60"                     # rank_snapshot 快查无缓存（借 /ranking 同源焐热），保守 60s 档
-  "/ranking?nf=1|60"             # 主榜 NF：user_scores_nf 同构读取
-  "/titles|60"                   # title-counts-v5（60s）
-  "/records|300"                 # records-tops-v7（300s）+ bv-top-v1（1h）+ curves（24h）——最短键 300s
-  "/bbs|60"                      # 论坛列表索引 count/分页：无 unstable_cache，查询轻，60s 保守档
-  "/tournaments|60"              # 比赛列表：force-dynamic + getTournamentPage(uid)，内部
-                                 # unstable_cache（全局统计/每场算分），整页 nginx 60s 保守档
-  "/team|0"                      # 无缓存实时页【slim 剔除；0=强制不跳过】
-)
+PREHEAT_LIST_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/preheat-pages.tsv"
+PREHEAT_REBUILD_MS="${PREHEAT_REBUILD_MS:-150}"
+PREHEAT_PATHS_TTL=()
+while IFS=$'\t' read -r p ttl layers; do
+  [[ -z "$p" || "$p" == \#* ]] && continue
+  if [[ "${PREHEAT_SLIM:-0}" == "1" ]]; then
+    [[ ",${layers// /}," == *",cron,"* ]] || continue
+  else
+    [[ ",${layers// /}," == *",cron,"* || ",${layers// /}," == *",cron-full,"* ]] || continue
+  fi
+  PREHEAT_PATHS_TTL+=("$p|$ttl")
+done < "$PREHEAT_LIST_FILE"
 # 到期感知参数与状态读入（PREHEAT_STATE_FILE 空=禁用，发布预热路径不受影响）
 PREHEAT_STATE_FILE="${PREHEAT_STATE_FILE:-}"
 PREHEAT_REFRESH_WINDOW="${PREHEAT_REFRESH_WINDOW:-300}"
@@ -87,18 +81,6 @@ if [[ -n "$PREHEAT_STATE_FILE" && -f "$PREHEAT_STATE_FILE" ]]; then
   done < "$PREHEAT_STATE_FILE"
 fi
 
-# slim 模式：剔除无缓存的实时重页（见上 2026-11-03 注）——在 TTL 表上按 path 部分过滤
-if [[ "${PREHEAT_SLIM:-0}" == "1" ]]; then
-  SLIM_SKIP=("/area" "/team")
-  FILTERED=()
-  for entry in "${PREHEAT_PATHS_TTL[@]}"; do
-    p="${entry%%|*}"
-    skip=0
-    for s in "${SLIM_SKIP[@]}"; do [[ "$p" == "$s" ]] && skip=1; done
-    (( skip == 0 )) && FILTERED+=("$entry")
-  done
-  PREHEAT_PATHS_TTL=("${FILTERED[@]}")
-fi
 PREHEAT_PATHS=("${PREHEAT_PATHS_TTL[@]%%|*}")
 
 printf "${BLUE}[PREHEAT]${NC} 预热备槽 ${PREHEAT_HOST}:%s（%s 个一级页面，串行，失败不阻断发布）\n" \
@@ -125,16 +107,18 @@ for entry in "${PREHEAT_PATHS_TTL[@]}"; do
     fi
   fi
 
-  t0=$SECONDS
-  t0e=$(date +%s)   # epoch 记账基准（SECONDS 是脚本内相对秒，不能当锚点）
+  t0=$(date +%s%N)
+  t0e=$(date +%s)   # epoch 记账基准（纳秒计时是相对值，不能当锚点）
   rc=0
   curl -sf --noproxy '*' --max-time "$PAGE_TIMEOUT" -o /dev/null "http://${PREHEAT_HOST}:${PORT}${path}" || rc=$?
-  dt=$((SECONDS - t0))
+  t1=$(date +%s%N)
+  dt_ms=$(( (t1 - t0) / 1000000 ))
   if (( rc == 0 )); then
-    printf "  ${GREEN}✓${NC} %-22s %ss\n" "$path" "$dt"
+    printf "  ${GREEN}✓${NC} %-22s %sms\n" "$path" "$dt_ms"
     ok_count=$((ok_count + 1))
-    # 记账规则：响应耗时 ≥ TTL ⇒ 真实发生了到期重建（unstable_cache 秒回不重置
-    # TTL），本轮完成、锚点前移；秒回（仍在窗口内重试）记账不动，下分钟再来。
+    # 记账规则（2026-12-15 毫秒级判定）：响应耗时 ≥ PREHEAT_REBUILD_MS（默认 150ms）
+    # ⇒ 真实发生了到期重建（unstable_cache 新鲜命中 ~10-50ms 不重置 TTL），本轮完成、
+    # 锚点前移；秒回（仍在窗口内重试）记账不动，下分钟再来。
     # 无记账（新槽/新路径）＝冷启动场景，curl 成功即说明重建完成（或已热），直接锚定。
     if [[ -n "$PREHEAT_STATE_FILE" ]]; then
       if [[ "$ttl" == "0" ]]; then
@@ -142,14 +126,14 @@ for entry in "${PREHEAT_PATHS_TTL[@]}"; do
         newState["$path"]="${lastHit[$path]:-0}"
       elif (( last == 0 )); then
         newState["$path"]="$(( t0e ))"
-      elif (( dt >= ttl )); then
+      elif (( dt_ms >= PREHEAT_REBUILD_MS )); then
         newState["$path"]="$(( t0e ))"
       else
         newState["$path"]="$last"
       fi
     fi
   else
-    printf "  ${YELLOW}✗${NC} %-22s rc=%s %ss （已跳过，不阻断发布）\n" "$path" "$rc" "$dt"
+    printf "  ${YELLOW}✗${NC} %-22s rc=%s %sms （已跳过，不阻断发布）\n" "$path" "$rc" "$dt_ms"
     fail_count=$((fail_count + 1))
     # 失败保留旧记账（若有），让重试继续留在窗口内
     [[ -n "$PREHEAT_STATE_FILE" && -n "${lastHit[$path]:-}" ]] && newState["$path"]="${lastHit[$path]}"

@@ -1,0 +1,34 @@
+﻿# preheat-pages.tsv — 预热主清单（唯一事实源，2026-12-15 张老师定：once 与 cron 共享一份）
+# 格式：path<TAB>TTL<TAB>layers（TAB 分隔；layers 逗号分隔，可多选）
+#   cron      每分钟直连端口保温 unstable_cache（preheat-cron.sh → preheat.sh SLIM 模式）
+#   cron-full 发布切槽前全量档（preheat.sh 非 SLIM 模式，含无缓存实时重页）
+#   once      @reboot 经 nginx 持通行证回填页缓存（preheat-pages.mjs --once）
+# TTL = 该页链路最短重缓存键的 revalidate 秒数（到期感知记账用；0=无缓存/不参与记账）。
+# 改缓存时长必须同步改这里；once 层不读 TTL。维护规则与成本依据见 preheat.sh 头注。
+/	300	cron,once
+/ranking?view=bv	3600	cron,once
+/ranking?view=bv&nf=1	3600	cron,once
+/ranking?view=stnb	60	cron,once
+/ranking?view=stnb&nf=1	60	cron,once
+/grow	60	cron,once
+/ranking?nf=1	60	cron,once
+/titles	60	cron,once
+/records	300	cron,once
+/bbs	60	cron,once
+/tournaments	60	cron,once
+/video	300	cron,once
+/video?order=stnb	300	cron,once
+/ranking	60	cron,once
+/ranking?view=world	86400	cron,once
+/area	0	cron-full,once
+/team	0	cron-full,once
+/online	0	once
+/page/about	0	once
+/page/api	0	once
+/page/donate	0	once
+/page/download	0	once
+/page/guide	0	once
+/page/help	0	once
+/page/history	0	once
+/page/rating	0	once
+/page/world	0	once

@@ -22,11 +22,20 @@ import { createHmac, createHash, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
+// 清单（2026-12-15 张老师定）：与 preheat.sh 共享主清单 scripts/preheat-pages.tsv
+// （path⇥TTL⇥layers），本脚本取 layers 含 once 的行——cron 层 15 页 + /online +
+// /page/* 系 9 页 + /area /team 全量档，nginx 重启后所有游客可达一级页一并回填。
 // 页缓存 TTL 200=60s；nginx 已挂 proxy_cache_background_update（2026-11-16），
 // 过期由 STALE 秒回+后台刷新兜底（lock 保证每 60s 窗口至多一次渲染，与拍频无关）。
 // ⚠️ curl 必须带 Accept-Encoding: gzip（2026-11-17）：缓存形态由 nginx 侧
 // proxy_set_header Accept-Encoding "" 锁定为明文（键不含 A-E）。
-const PAGES = ["/", "/video", "/bbs", "/ranking", "/online", "/tournaments", "/page/help"];
+const PAGES = readFileSync(new URL("./preheat-pages.tsv", import.meta.url), "utf8")
+  .split("\n")
+  .map((l) => l.trim())
+  .filter((l) => l && !l.startsWith("#"))
+  .map((l) => l.split("\t"))
+  .filter(([, , layers]) => layers.split(",").includes("once"))
+  .map(([p]) => p);
 const UA = "saolei-preheat/1";
 const HOST = "saolei.wang";
 // @reboot 场景：开机后 nginx/pm2 尚在启动，整轮全失败时重试（sleep 由 crontab 行承担）
@@ -71,7 +80,7 @@ function preheatRound(secret) {
         ["-sf", "-o", "/dev/null", "-A", UA, "-H", "Accept-Encoding: gzip",
          "-H", `Cookie: ${cookie}`,
          "--resolve", `${HOST}:443:127.0.0.1`, `https://${HOST}${p}`],
-        { timeout: 15_000 },
+        { timeout: 30_000 },  // /tournaments 冷重建实测 16s+，15s 会误判失败
       );
     } catch {
       failed.push(p);
