@@ -116,6 +116,9 @@ export async function HeadlinesBoard({
     // （同比赛列表 TourBlock 口径）。行时刻（时间列）由 queries.ts 按「未开赛=比赛日
     // 当天 00:00 / 已开赛=开赛时刻」落好，这里照常走 RelTime。点击比赛全称到详情页。
     // 中文全称与文案间不加空格（按张老师示例「XXXX将于x天后开始」），英文站补空格。
+    // 样式（同日张老师定）：全称与⑥结束行同款 .avatar_link（16px，news_finish_comp
+    // 在头条区被压 14px 正文观感，字面偏小）；倒计时短语金色（同⑥「已结束！冠军：」
+    // 的 .comp_ev_official，也同「开始了！」）；括号人数 #939387 站内正文灰。
     if (row.kind === "tourStart") {
       const st = row.tour;
       // 括号在组件里拼、词典键不带括号——zh 的 displayZh 会把结尾整段（…）当「语境键
@@ -135,16 +138,17 @@ export async function HeadlinesBoard({
           : st.days === 1
             ? t("将于明天开始")
             : t("将于{n}天后开始", { n: st.days });
+      const paren = started ? finSuffix : regSuffix;
       return (
         <tr key={`s${tour.comp.id}-${rank}`}>
           <td>
             <span className="hl_rank">{rank}</span>
-            <Link href={link} target="_blank" prefetch={false} className="score news_article news_finish_comp" title={fullName}>
+            <Link href={link} target="_blank" prefetch={false} className="avatar_link" title={fullName}>
               {fullName}
             </Link>
             {locale === "en" ? " " : ""}
-            {started ? <b className="comp_ev_official">{t("开始了！")}</b> : when}
-            {started ? finSuffix : regSuffix}
+            <b className="comp_ev_official">{started ? t("开始了！") : when}</b>
+            {paren && <span className="comp_start_count">{paren}</span>}
           </td>
           {timeCell}
         </tr>
