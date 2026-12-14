@@ -61,10 +61,8 @@ PREHEAT_PATHS_TTL=(
   "/ranking?view=stnb|60"        # stnb-table-v2 落盘表（60s）
   "/ranking?view=stnb&nf=1|60"   # NF STNB：同上（参数区分）
   "/|300"                        # 首页链路 9 键统一 REVALIDATE_HOME_CACHE=300（config.ts；含发现流去重键）
-  "/api/video/more?feedPage=1&base=18&size=18&level=beg|300"  # feed-dedup-v3 系（REVALIDATE_HOME_CACHE）
-  "/api/video/more?feedPage=1&base=18&size=18&level=int|300"
-  "/api/video/more?feedPage=1&base=18&size=18&level=exp|300"
-  "/api/video/more?feedPage=1&base=18&size=18&nf=1|300"
+  # 注：/api/video/more 四条 feed 预热项已于 2026-12-14 剔除——匿名扫雷闸（2026-11-16）
+  # 上线后直连端口同样 403（无通行证 cookie），预热从未成功，纯死重 + 失败日志刷屏。
   "/video|300"                   # video-list-join-count v12（REVALIDATE_HOME_CACHE，2026-11-03 起 300s）
   "/video?order=stnb|300"        # 同上（排序参数区分键，行查询 <0.5s 顺手）
   "/ranking|60"                  # 主榜读取无 unstable_cache（rank_snapshot 快查），保守 60s 档
