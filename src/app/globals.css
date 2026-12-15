@@ -20186,10 +20186,14 @@ body.en .fit_scope_hidden .title em {
   display: block;
   color: #b1b1a4;
 }
-/* 人名亮灰、气泡基准 12px（legacy #home .avatar_link 16px 大白名压回） */
+/* 人名亮灰 14px（2026-12-15 张老师三改：与军衔名互换字号——军衔 12 见下） */
 :is(#user_records, .records_box) .rw_tip .avatar_link {
-  font-size: 12px;
+  font-size: 14px;
   color: #b1b1a4;
+}
+/* 军衔名 12px（legacy #home .title em 14px 压回，与成绩行其他文字协调） */
+:is(#user_records, .records_box) .rw_tip .title em {
+  font-size: 12px;
 }
 /* 成绩染黄：仅 holder 直接子级 em——TitleBadge 的军衔名 em 保持军衔本色 */
 :is(#user_records, .records_box) .rw_tip > span > em {
