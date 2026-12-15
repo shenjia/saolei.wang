@@ -24,7 +24,7 @@ import { evfSignature } from "@/core/src/lib/evf-sign";
 import { addTourEvent, TOUR_EVENT_SCORE, matchTourByRace, ensureTourEntry, bumpTourRankRev } from "@/lib/tournament";
 import { ensureVideoTriage } from "@/lib/videometrics";
 import { LEVEL_MIN_3BV, VIDEO_STATUS, UNREACHABLE_3BV, type VideoLevel } from "@/lib/config";
-import { getUser3bvCollection, markFeedQuotaStale } from "@/lib/queries";
+import { getUser3bvCollection } from "@/lib/queries";
 import { checkSensitive, logSensitiveHit, sensitiveRejectMessage } from "@/lib/sensitive";
 import { userTitleSnapshot } from "@/lib/queries";
 import { isMaintenanceOn, maintenanceReject } from "@/lib/maintenance";
@@ -454,9 +454,8 @@ export async function uploadVideo(
     } catch {
       void ensureVideoTriage(videoId, triageExtra);
     }
-    // 发现流去重总数物化表标脏（2026-12-13）：新盘（含 status=10 待审、record_pending）
-    // 改变 video 行集与 pb 集合，读表时 SWR 后台重算；不拖上传响应，失败由 TTL 自愈。
-    void markFeedQuotaStale().catch(() => {});
+    // 2026-12-15 P0：video_feed_quota 物化层退役（窗口计数取代全量计数），
+    // 上传无需再标脏——发现流总数缓存随 300s TTL / 审核收口即时重建。
   }
   // 剩余额度（回传给上传页实时刷新）：countWeeklyUploads 此刻已含刚落的这条
   const remaining = Math.max(0, weeklyLimit - (await countWeeklyUploads(session.uid)));

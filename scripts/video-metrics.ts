@@ -453,6 +453,10 @@ async function main() {
     const { rows } = await rebuildUserStnbBest();
     const { rows: nfRows } = await rebuildUserStnbBestNf();
     console.log(`STNB 榜落盘表重建：混合 ${rows} 行，NF ${nfRows} 行`);
+    // BV 收集榜落盘表（2026-12-15）：跑批重放可能改写 board_3bv/status → 全量重建
+    const { rebuildUserBvCollection } = await import("../src/lib/userbvcollection");
+    const { rows: bvRows } = await rebuildUserBvCollection();
+    console.log(`BV 收集榜落盘表重建：${bvRows} 行`);
     // 全站每 BV 纪录落盘（2026-12-15）：跑批可能改写 stnb 值 → 全站 BV 纪录墙 STNB 列
     // 全量重建（同款跳过条件）
     const { rebuildSiteBvBest } = await import("../src/lib/site-bv-best");

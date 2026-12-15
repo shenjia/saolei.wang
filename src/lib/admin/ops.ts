@@ -30,6 +30,7 @@ import { notifyUserUnread } from "@/lib/message-bus";
 import { ensureTodaySnapshot } from "@/lib/ranksnap";
 import { rankEnter, rankLeave, safeRankOp, applyRankAreaChange } from "@/lib/userrank";
 import { refreshUserStnb, refreshUserStnbNf } from "@/lib/userstnb";
+import { refreshUserBvCollection } from "@/lib/userbvcollection";
 import { setMaintenance } from "@/lib/maintenance";
 import { normalizeSiteUpdateDate } from "@/lib/site-updates";
 import { genUniqueTourCode, addTourEvent, ensureTourEntry, bumpTourRankRev, getTourFinishersBulk, TOUR_EVENT_JOIN_OPEN, TOUR_EVENT_SCORE, revalidateTourPrizeCache } from "@/lib/tournament";
@@ -1118,6 +1119,11 @@ async function dispatch(
         }
         await tx.userStnbBest.deleteMany({ where: { user: src } });
         await tx.userStnbBestNf.deleteMany({ where: { user: src } });
+
+        // ⑦b BV 收集榜落盘（2026-12-15）：目标按合并后的录像重算；源行清除（同 STNB 榜惯例）
+        await refreshUserBvCollection(targetId, false, tx);
+        await refreshUserBvCollection(targetId, true, tx);
+        await tx.userBvCollection.deleteMany({ where: { user: src } });
 
         // ⑧ user_stat 录像计数：目标按前台可见口径重算；源计数清零
         await recomputeUserStatVideos(tx, targetId);

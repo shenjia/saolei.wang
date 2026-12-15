@@ -2900,7 +2900,8 @@ function videoStageCond(stage: FeedStage): string {
  *  N=4000 起跳到 263ms+（断崖）。故窗口**恒取 2000 行这一档**——能覆盖就零成本命中，
  *  覆盖不了（深页/稀疏筛选）直接全量，不落在「付大代价却省不多」的坏区间。
  *  2000 行窗口约产出 470 条去重结果 ≈ 覆盖前 ~23 页，即绝大多数真实流量。
- *  ⚠️ 仅 fetchFeedDedupIds（取每页 id）用窗口；总数 fetchFeedDedupCount 必须全量，不可截断。 */
+ *  ⚠️ 2026-12-15 P0 起**计数侧同步窗口化**：fetchFeedCountWindowImpl 用同一窗口身份
+ *  计数（「窗口值 ≡ 全量结果前缀长度」），深翻页才回全量真值（fetchFeedCountFull）。 */
 const FEED_WINDOW_ROWS = 2000;
 
 const fetchFeedDedupIdsImpl = async (
@@ -2965,7 +2966,8 @@ const fetchFeedDedupIds = singleFlight(
   })
 );
 
-/** 首页发现流去重总数（与 fetchFeedDedupIds 口径严格一致）：
+/** 全量精确计数实现（2026-12-15 P0 起仅作深翻页兜底，见 fetchFeedCountFull）。
+ *  首页发现流去重总数（与 fetchFeedDedupIds 口径严格一致）：
  *  Σ 每组 (用户,级别) 的 min(非纪录盘数, 配额) + 纪录盘总数。
  *  【2026-12-03 计划翻转治理·单遍聚合改写】原「两条 COUNT 分支各扫一遍 video」形态
  *  （NOT IN 分支 + IN 分支）在优化器计划翻转后单条 avg 2.7–4.9s、rE/次 39–82 万
@@ -3007,122 +3009,74 @@ const computeFeedQuotaImpl = async (
   return N(rows[0]?.c);
 };
 
-/** 首页发现流去重总数物化表 video_feed_quota（2026-12-13 张老师拍板，照
- *  user_stnb_best 先例）：computeFeedQuotaImpl 那条 30 万行单遍聚合低谷 1.4~1.6s、
- *  高峰并发挤兑 2.5~6.9s，缓存重建窗口（两槽/多组合）叠着跑是 12-13 22:2x
- *  全站变慢主因之一。本表把「结果」按 (level, nf, stage) 组合落盘，读表毫秒级；
- *  重算仍走**同一段原 SQL**，口径零漂移，且只发生在后台 / 首跑自愈 / 部署预热，
- *  不落访客请求路径。
- *  · update_time=0 = 标脏（审核收口 / 上传 markFeedQuotaStale），**只打标不重算**
- *    （2026-12-14 张老师第①项）；审核收口 kickPreheat("video-feed-count") 的后台
- *    run 先刷标脏行再重建缓存，保「审完即新」且不落访客路径
- *  · 行龄 > FEED_QUOTA_REFRESH_TTL 由同一后台刷新器周期兜底（15min）
- *  ⚠️ 状态挂 globalThis：Next 把 lib 打进多个 server chunk，模块级 Map 各持一份
- *    （2026-11-08 生产实证同槽 44~47 份注册表、12-11 singleFlight 同型事故）。 */
-type FeedQuotaInFlight = Map<string, Promise<number>>;
-const quotaState = globalThis as typeof globalThis & {
-  __saoleiFeedQuotaInFlight?: FeedQuotaInFlight;
-};
-const quotaInFlight = (quotaState.__saoleiFeedQuotaInFlight ??= new Map<string, Promise<number>>());
-
-const feedQuotaKey = (level: VideoLevel | "all", nf: boolean, stage: FeedStage): string =>
-  `${level}|${nf ? 1 : 0}|${stage}`;
-
-/** 重算并落盘一个组合（口径＝computeFeedQuotaImpl 原 SQL，零漂移），同键并发去重。 */
-async function refreshFeedQuota(
-  level: VideoLevel | "all",
-  nf: boolean,
-  stage: FeedStage
-): Promise<number> {
-  const key = feedQuotaKey(level, nf, stage);
-  const running = quotaInFlight.get(key);
-  if (running) return running;
-  const p = (async () => {
-    const c = await computeFeedQuotaImpl(level, nf, stage);
-    await prisma.$executeRaw`
-      INSERT INTO video_feed_quota (level, nf, stage, c, update_time)
-      VALUES (${level}, ${nf ? 1 : 0}, ${stage}, ${c}, UNIX_TIMESTAMP())
-      ON DUPLICATE KEY UPDATE c = VALUES(c), update_time = VALUES(update_time)
-    `;
-    return c;
-  })().finally(() => {
-    quotaInFlight.delete(key);
-  });
-  quotaInFlight.set(key, p);
-  return p;
-}
-
-/** 读物化表：恒返回表值（毫秒）；未命中＝首跑自愈一次（部署预热/后台刷新器提前填好）。
- *  2026-12-14：标脏/超龄不再在读端重算，改由后台 refreshStaleFeedQuotas 独占承担。 */
-async function readFeedQuota(
-  level: VideoLevel | "all",
-  nf: boolean,
-  stage: FeedStage
-): Promise<number> {
-  const rows = await prisma.$queryRaw<{ c: bigint; update_time: bigint }[]>`
-    SELECT c, update_time FROM video_feed_quota
-    WHERE level = ${level} AND nf = ${nf ? 1 : 0} AND stage = ${stage}
-  `;
-  const row = rows[0];
-  if (!row) return refreshFeedQuota(level, nf, stage);
-  // 2026-12-14 张老师第①项：标脏/超龄一律由后台串行刷新器 refreshStaleFeedQuotas
-  // 承担，读端**恒吃表值**（旧 c 最多滞后一个刷新周期），绝不在此跑 2.5s 重 SQL。
-  // 原「标脏同步重算」把重算频率绑到业务事件（上传 ≈3 次/分），慢日志实证
-  // 284/604 条 pb 聚合皆由此来，是把成本换个时机而非省掉。
-  return N(row.c);
-}
-
-/** 事件驱动标脏（审核收口 refreshHomeNewsCache / 上传后 fire-and-forget 调用）：
- *  保留旧 c 只置 update_time=0，**不触发重算**（2026-12-14）；表空时 no-op
- *  （首次部署由 readFeedQuota 未命中自愈填充）。 */
-export async function markFeedQuotaStale(): Promise<void> {
-  await prisma.$executeRaw`UPDATE video_feed_quota SET update_time = 0 WHERE update_time <> 0`;
-}
-
-/** 行龄上限（秒）：超龄或标脏的组合由本函数重算，15min 周期 + 审核收口 kick 两处触发。 */
-const FEED_QUOTA_REFRESH_TTL = 900;
-
-/** 后台刷新（2026-12-14 张老师第①项）：刷表中标脏/超龄组合，逐个 await 天然串行
- *  （再叠 preheat.ts 全局单飞，DB 上最多一条重 SQL）。重算频率从「每个业务事件」
- *  降到「审核收口 kick + 15min 周期」，访客路径恒毫秒级。返回刷新组合数便于观察。 */
-export async function refreshStaleFeedQuotas(): Promise<number> {
-  const rows = await prisma.$queryRaw<
-    { level: string; nf: number; stage: string; update_time: bigint }[]
-  >`SELECT level, nf, stage, update_time FROM video_feed_quota`;
-  const nowSec = Math.floor(Date.now() / 1000);
-  let n = 0;
-  for (const r of rows) {
-    const t = Number(r.update_time);
-    if (t !== 0 && nowSec - t < FEED_QUOTA_REFRESH_TTL) continue;
-    await refreshFeedQuota(r.level as VideoLevel | "all", r.nf === 1, r.stage as FeedStage);
-    n += 1;
-  }
-  return n;
-}
-
-/** 缓存重建入口：只读物化表（原 compute 退到后台 / 首跑自愈）。 */
-const fetchFeedDedupCountImpl = async (
+/** 首页发现流去重总数——**窗口计数**（2026-12-15 张老师拍板，扫表治理 P0）。
+ *  旧口径全量聚合（computeFeedQuotaImpl，40 万行 GROUP BY ×6 组合）曾走
+ *  video_feed_quota 物化层：每次上传/审核把 6 行全标脏 → 后台刷新器逐组合重算
+ *  （单条 1~2.4s），慢日志实证 521 条 / 689s = 当日全部慢 SQL 的 72%，全站动态页
+ *  被波次顶到秒级——物化层退役，改与取行（fetchFeedDedupIds）同构的窗口计数。
+ *  正确性地基 = 2026-11-28 A 方案判例的自然推论：窗口内某行的 rn 只取决于比它更新的
+ *  同组行（必然同在窗口），故「窗口内去重计数」≡「全量去重结果 ∩ 窗口」≡ 全量结果
+ *  列表的**前缀长度**——读者位置 (offset+limit) ≤ 窗口值时，窗口值对该读者就是精确总数。
+ *  成本：索引倒序扫 2000 行 + 2001 行哨兵计数，实测 1~3ms（同 fetchFeedDedupIds 窗口档）。
+ *  封顶语义：video 总行数 > 窗口（哨兵 scanned=2001）时 capped=true，窗口值是下界；
+ *  窗口不满 2000 行（录像总量少）时窗口值 = 全量精确值，零误差。
+ *  深翻页兜底（张老师口径「只有用户翻页时再尝试扫表」）：消费端位置超出窗口覆盖时
+ *  才跑全量聚合（fetchFeedCountFull，5min 缓存全局复用），低频路径。 */
+const fetchFeedCountWindowImpl = async (
   level: VideoLevel | "all",
   nf: boolean,
   stage: FeedStage,
   /** 登录态实时盐：仅作 unstable_cache 键成分，SQL 逻辑不使用 */
   salt = ""
-): Promise<number> => {
+): Promise<{ c: number; capped: boolean }> => {
   void salt;
-  return readFeedQuota(level, nf, stage);
+  const lvCond = level !== "all" ? ` AND v.level = '${assertVideoLevel(level)}'` : "";
+  // 与 fetchFeedDedupIdsImpl 完全同款 join/条件口径（保证行集与计数一致）
+  const needsVi = nf || stage !== "";
+  const viJoin = needsVi ? ` JOIN video_info vi ON vi.id = v.id${nf ? " AND vi.noflag = 1" : ""}` : "";
+  const stCond = stage !== "" ? videoStageCond(stage) : "";
+  const rows = await prisma.$queryRawUnsafe<{ c: bigint; scanned: bigint }[]>(`
+    WITH pb AS (${PB_VIDEO_IDS_BODY_SQL}),
+    vids AS (
+      SELECT v.id, v.user, v.level FROM
+        (SELECT * FROM video ORDER BY create_time DESC, id DESC LIMIT ${FEED_WINDOW_ROWS}) v${viJoin}
+      WHERE v.status <> ${VIDEO_STATUS.BANNED}${lvCond}${stCond}
+    )
+    SELECT
+      COALESCE((SELECT SUM(LEAST(t.cnt - t.pb_cnt, ${FEED_USER_LEVEL_QUOTA}) + t.pb_cnt) FROM (
+        SELECT m.user, m.level, COUNT(*) AS cnt, SUM(m.id IN (SELECT id FROM pb)) AS pb_cnt
+        FROM vids m GROUP BY m.user, m.level
+      ) t), 0) AS c,
+      (SELECT COUNT(*) FROM (
+        SELECT id FROM video ORDER BY create_time DESC, id DESC LIMIT ${FEED_WINDOW_ROWS + 1}
+      ) z) AS scanned
+  `);
+  return { c: N(rows[0]?.c), capped: N(rows[0]?.scanned) > FEED_WINDOW_ROWS };
 };
 
-// v6：2026-12-13 去重总数改读 video_feed_quota 物化表（口径同 computeFeedQuotaImpl，
-// 见下方 readFeedQuota 注）；v5：2026-11-25 纪录盘集合并入待审 record_pending（同 fetchFeedDedup-v5）
-const fetchFeedDedupCount = singleFlight(
-  unstable_cache(fetchFeedDedupCountImpl, ["feed-dedup-count-v6"], {
+// v7：2026-12-15 窗口计数（quota 物化层退役，键升版防命中旧缓存形态）
+const fetchFeedCountWindow = singleFlight(
+  unstable_cache(fetchFeedCountWindowImpl, ["feed-count-window-v7"], {
     revalidate: REVALIDATE_HOME_CACHE,
-    tags: ["home-video-feed"], // 同 fetchFeedDedupIds：审核收口即时打脏
+    tags: ["home-video-feed"], // 审核收口即时打脏（同 fetchFeedDedupIds）
+  })
+);
+
+/** 全量精确计数（深翻页兜底专用）：原 computeFeedQuotaImpl SQL 原样保留，仅当读者
+ *  位置超出窗口覆盖时才跑（低频）；5min 缓存 + 全局单飞，扫一次全天最多复用。 */
+const fetchFeedCountFull = singleFlight(
+  unstable_cache(computeFeedQuotaImpl, ["feed-count-full-v1"], {
+    revalidate: 300,
+    tags: ["home-video-feed"],
   })
 );
 
 /** 首页「最新录像」发现流总数（去重口径，2026-10-23）——
  *  仅首页 SSR 与 /api/video/more 的 feedPage 分支使用；/video 列表仍用 getVideoCount 全量口径。
+ *  2026-12-15 P0：窗口计数 + 深翻页真值兜底（见 fetchFeedCountWindowImpl 注）。
+ *  传 page/base/limit 时按读者位置判定：位置在窗口覆盖内（offset+limit ≤ 窗口值）
+ *  窗口值即精确；超出且封顶时回全量真值（5min 缓存）。不传位置（首页 SSR / 预热）
+ *  恒回窗口值——首页第 1 页位置恒在覆盖内，语义不变。
  *  salt（2026-11-09 登录态实时盐，服务端取，不信客户端参数）：登录态随水位即时重建。 */
 export async function getVideoFeedCount(
   opts: {
@@ -3132,12 +3086,28 @@ export async function getVideoFeedCount(
     salt?: string;
     /** 「关注」筛选（2026-11-18）：只数关注目标们的录像（全量不去重口径） */
     followeeOf?: number;
+    /** 读者位置（2026-12-15）：翻页消费端传 page/base/size，供深翻页真值判定 */
+    page?: number;
+    base?: number;
+    limit?: number;
   } = {}
 ): Promise<number> {
   if (opts.followeeOf) {
     return fetchFeedFolloweeCount(opts.followeeOf, opts.nf === true);
   }
-  return fetchFeedDedupCount(opts.level ?? "all", opts.nf === true, opts.stage ?? "", opts.salt ?? "");
+  const level = opts.level ?? "all";
+  const nf = opts.nf === true;
+  const stage = opts.stage ?? "";
+  const salt = opts.salt ?? "";
+  const win = await fetchFeedCountWindow(level, nf, stage, salt);
+  if (opts.page == null || !opts.base || !opts.limit) return win.c;
+  if (!win.capped) return win.c; // 窗口未吃满 = 全量精确值，任何位置都精确
+  const offset = (opts.page - 1) * opts.base;
+  // 读者位置超出窗口覆盖（>前 ~23 页）：窗口值只是下界，回全量真值（低频 + 5min 复用）
+  if (offset + opts.limit > win.c) {
+    return fetchFeedCountFull(level, nf, stage, salt);
+  }
+  return win.c;
 }
 
 /** 「关注」录像流（2026-11-18 张老师需求）：关注目标们的全部录像，上传时间倒序，
@@ -3240,10 +3210,8 @@ export function getHomeVideoFeedCount(salt = ""): Promise<number> {
   return getVideoFeedCount({ level: "all", salt });
 }
 registerPreheat("video-feed-page1", REVALIDATE_HOME_CACHE, () => getHomeVideoFeedPage());
-registerPreheat("video-feed-count", REVALIDATE_HOME_CACHE, async () => {
-  await refreshStaleFeedQuotas();
-  return getHomeVideoFeedCount();
-});
+// 2026-12-15 P0：quota 物化层退役，预热只重建窗口计数缓存（毫秒级 fetcher）
+registerPreheat("video-feed-count", REVALIDATE_HOME_CACHE, () => getHomeVideoFeedCount());
 
 /** 录像总数（「加载更多」括号内剩余条数口径，过滤条件与 getVideoFeed 严格一致）
  *  2026-10-15 性能审计：键空间仅 all/beg/int/exp 四档，缓存 60s（video 30 万行 count 走主键扫描）
@@ -5181,9 +5149,61 @@ export interface BvRankingResult {
   ranges: Partial<Record<VideoLevel, { min: number; max: number }>>;
 }
 
-// 全量收集聚合 1 小时缓存：30 万行级聚合并发会 P1017（铁律），
+// 全量收集聚合 1 小时缓存：40 万行级聚合并发会 P1017（铁律），
 // 缓存后页面渲染/加载更多只是对万级小数组排序切片，DB 每小时最多被打一次。
 // 注意改查询逻辑必须升缓存键版本号（unstable_cache 文件持久化，dev 重启不清）。
+// 2026-12-15 P1（张老师拍板落盘 + 每日化）：聚合退役，改读 user_bv_collection
+// 落盘表（~1 万行紧凑数字行，写入点四处置于 lib/userbvcollection.ts 注）——
+// 1h 读缓存保留（响应形态/内存切片逻辑零变化），载荷远低于 2MB 判例线。
+// 表空自愈回退（同 user_stnb_best 判例）：首次部署/异常清空窗口期回退实时聚合，
+// 页面不空；重建后自然回到表读。
+const fetchBvCollectionLiveFallback = async (nf: boolean): Promise<BvRankingEntry[]> => {
+  const rows = await prisma.$queryRaw<
+    {
+      id: bigint;
+      chinese_name: string;
+      sex: number;
+      exp_time: number | null;
+      beg: number;
+      inter: number;
+      exp: number;
+    }[]
+  >`
+    SELECT u.id, u.chinese_name, u.sex, us.exp_time,
+      SUM(CASE WHEN t.level = 'beg' THEN t.n ELSE 0 END) AS beg,
+      SUM(CASE WHEN t.level = 'int' THEN t.n ELSE 0 END) AS inter,
+      SUM(CASE WHEN t.level = 'exp' THEN t.n ELSE 0 END) AS exp
+    FROM (
+      SELECT v.user, v.level, COUNT(DISTINCT vi.board_3bv) AS n
+      FROM video v FORCE INDEX (video_user_level_idx) JOIN video_info vi ON vi.id = v.id
+      WHERE v.status = ${VIDEO_STATUS.REVIEWED}
+        ${nf ? Prisma.sql`AND vi.noflag = 1` : Prisma.empty}
+        AND vi.board_3bv >= CASE v.level
+          WHEN 'beg' THEN ${LEVEL_MIN_3BV.beg}
+          WHEN 'int' THEN ${LEVEL_MIN_3BV.int}
+          ELSE ${LEVEL_MIN_3BV.exp} END
+      GROUP BY v.user, v.level
+    ) t
+    JOIN user u ON u.id = t.user AND u.status = 0
+    LEFT JOIN user_scores us ON us.id = t.user
+    GROUP BY u.id, u.chinese_name, u.sex, us.exp_time`;
+  return rows.map((r) => {
+    const beg = N(r.beg);
+    const inter = N(r.inter);
+    const exp = N(r.exp);
+    return {
+      id: N(r.id),
+      chineseName: r.chinese_name,
+      sex: r.sex,
+      beg,
+      int: inter,
+      exp,
+      total: beg + inter + exp,
+      expTime: N(r.exp_time),
+    };
+  });
+};
+
 const fetchBvCollection = unstable_cache(
   async (nf: boolean = false): Promise<BvRankingEntry[]> => {
     const rows = await prisma.$queryRaw<
@@ -5191,32 +5211,18 @@ const fetchBvCollection = unstable_cache(
         id: bigint;
         chinese_name: string;
         sex: number;
-        exp_time: number | null;
+        exp_time: bigint;
         beg: number;
         inter: number;
         exp: number;
       }[]
     >`
-      SELECT u.id, u.chinese_name, u.sex, us.exp_time,
-        SUM(CASE WHEN t.level = 'beg' THEN t.n ELSE 0 END) AS beg,
-        SUM(CASE WHEN t.level = 'int' THEN t.n ELSE 0 END) AS inter,
-        SUM(CASE WHEN t.level = 'exp' THEN t.n ELSE 0 END) AS exp
-      FROM (
-        -- 2026-10-23 慢 SQL 巡检：驱动侧 FORCE INDEX (user, level) 让 GROUP BY 顺序
-        -- 即索引顺序，消除 15 万行 Sort（生产 avg 2.35s/次 × 50 次/日）
-        SELECT v.user, v.level, COUNT(DISTINCT vi.board_3bv) AS n
-        FROM video v FORCE INDEX (video_user_level_idx) JOIN video_info vi ON vi.id = v.id
-        WHERE v.status = ${VIDEO_STATUS.REVIEWED}
-          ${nf ? Prisma.sql`AND vi.noflag = 1` : Prisma.empty}
-          AND vi.board_3bv >= CASE v.level
-            WHEN 'beg' THEN ${LEVEL_MIN_3BV.beg}
-            WHEN 'int' THEN ${LEVEL_MIN_3BV.int}
-            ELSE ${LEVEL_MIN_3BV.exp} END
-        GROUP BY v.user, v.level
-      ) t
-      JOIN user u ON u.id = t.user AND u.status = 0
-      LEFT JOIN user_scores us ON us.id = t.user
-      GROUP BY u.id, u.chinese_name, u.sex, us.exp_time`;
+      SELECT u.id, u.chinese_name, u.sex, b.exp_time, b.beg, b.inter, b.exp
+      FROM user_bv_collection b
+      JOIN user u ON u.id = b.user AND u.status = 0
+      WHERE b.nf = ${nf ? 1 : 0}
+    `;
+    if (!rows.length) return fetchBvCollectionLiveFallback(nf);
     return rows.map((r) => {
       const beg = N(r.beg);
       const inter = N(r.inter);
@@ -5233,7 +5239,7 @@ const fetchBvCollection = unstable_cache(
       };
     });
   },
-  ["bv-collection-v6"], // v6（2026-10-26）：nf 参数进入缓存键，支持混合/NF 两套收集聚合
+  ["bv-collection-v7"], // v7（2026-12-15）：改读 user_bv_collection 落盘表（键升版防旧聚合缓存）
   { revalidate: 3600, tags: ["bv-collection"] }
 );
 

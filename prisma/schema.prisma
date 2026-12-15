@@ -599,6 +599,33 @@ model UserStnbBestNf {
   @@map("user_stnb_best_nf")
 }
 
+// BV 收集榜落盘表（2026-12-15 张老师拍板落盘 + 每日化，照 user_stnb_best 先例）：
+// 原 fetchBvCollection 实时聚合（video⋈video_info 40 万行 COUNT(DISTINCT) GROUP BY
+// ×nf 双池，avg 2.4s/次、1h 缓存到期重建 20 次/日）改落盘，读端毫秒级。
+// 口径：v.status=20 + board_3bv ≥ LEVEL_MIN_3BV（初2/中30/高100）分级 COUNT(DISTINCT)，
+// total = beg+inter+exp；用户须 u.status=0；exp_time = user_scores.exp_time 军衔快照。
+// 写入点四处（缺一处即失同步，见 lib/userbvcollection.ts 注释）：
+//   ① 审核通过/屏蔽（lib/review.ts reviewVideo，单用户重算）
+//   ② 指标落库后（lib/videometrics.ts，失败静默）
+//   ③ 跑批重算尾（scripts/video-metrics.ts 全量 rebuild）
+//   ④ 每日 4:00 cron + 对账命令（scripts/rebuild-user-bv-collection.ts，幂等）
+model UserBvCollection {
+  // user id（非 FK 约束，与 user_stnb_best 同惯例——同步管线灌表顺序不保证）
+  user       BigInt  @db.BigInt
+  // NF 池标记：false=混合池（全部录像），true=NF 池（仅 noflag=1）
+  nf         Boolean
+  beg        Int     @db.Int
+  inter      Int     @db.Int
+  exp        Int     @db.Int
+  total      Int     @db.Int
+  expTime    BigInt  @map("exp_time") @db.BigInt
+  updateTime BigInt  @default(0) @map("update_time") @db.BigInt
+
+  @@id([user, nf])
+  @@index([nf, total])
+  @@map("user_bv_collection")
+}
+
 // 各级别 3BV 收集区间（2026-10-13）：站内已通过（status=20）录像的 board_3bv 实际上下限，
 // 个人主页侧栏「3BV 收集」方格区间用。审核通过新录像突破区间时扩展
 // （lib/review.ts reviewVideo，INSERT ... ON DUPLICATE KEY UPDATE），只扩不缩；

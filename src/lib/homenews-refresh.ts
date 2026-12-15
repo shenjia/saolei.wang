@@ -32,7 +32,7 @@
 
 import { revalidateTag } from "next/cache";
 import { kickPreheat } from "./preheat";
-import { markFeedQuotaStale, markHomeMetricsStale } from "./queries";
+import { markHomeMetricsStale } from "./queries";
 
 export function refreshHomeNewsCache(): void {
   try {
@@ -42,10 +42,9 @@ export function refreshHomeNewsCache(): void {
   } catch {
     // 非请求上下文（脚本直调 reviewVideo）无 work store，忽略
   }
-  // 发现流去重总数物化表标脏（2026-12-13，2026-12-14 改只打标不重算）：
-  // 保留旧 c 只置 update_time=0，下面 kickPreheat("video-feed-count") 的后台
-  // run 先刷标脏行再重建缓存，保「审完即新」；fire-and-forget 不拖审核主流程。
-  void markFeedQuotaStale().catch(() => {});
+  // 2026-12-15 P0：video_feed_quota 物化层退役（窗口计数取代全量计数），
+  // markFeedQuotaStale 删除——发现流总数随上面的 revalidateTag("home-video-feed")
+  // 即时打脏，kickPreheat("video-feed-count") 后台重建窗口计数缓存。
   // 首页重查询结果物化表标脏（2026-12-14 第②项）：news count / 稀有录像 / 团队
   // 审核量随审核变化。下面 kick("news-count"/"rare-videos") 的后台 run 会按前缀
   // 刷对应键，其余键由 15min 的 home-metrics 周期 job 兜底；访客恒吃表值。

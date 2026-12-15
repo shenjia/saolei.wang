@@ -27,6 +27,7 @@ import { bumpTourRankRev } from "./tournament";
 import { publishNews } from "./news";
 import { sendSystemMessage } from "./message";
 import { refreshUserStnb, refreshUserStnbNf } from "./userstnb";
+import { refreshUserBvCollection } from "./userbvcollection";
 import { refreshSiteBvBest } from "./site-bv-best";
 import { applyRankScoreChange } from "./userrank";
 import { LEVEL_NAMES } from "./config";
@@ -541,6 +542,9 @@ export async function reviewVideo(
       // STNB 榜落盘表（2026-10-20）：屏蔽可能撤掉该用户该级最高 STNB → 单组重算
       await refreshUserStnb(rv.user, rv.level, tx);
       if (rv.noflag) await refreshUserStnbNf(rv.user, rv.level, tx);
+      // BV 收集榜落盘表（2026-12-15）：屏蔽撤掉该用户的 3BV 收集 → 单用户重算（毫秒级）
+      await refreshUserBvCollection(rv.user, false, tx);
+      if (rv.noflag) await refreshUserBvCollection(rv.user, true, tx);
       // 屏蔽级联（2026-10-22 张老师定）：录像下线时，其评论与引用它的动态一并删除——
       // 详情页不再有挂空评论/「XX破纪录」动态指向屏蔽录像的问题（video.delete 已同款）。
       // 2026-11-01：PERSON_RECORD 单独删并捕获条数——删到纪录动态说明撤掉了一个链上点，
@@ -603,6 +607,9 @@ export async function reviewVideo(
       //  那里会再刷新一次；此处先刷是兜「已算过行」的重新审核路径）
       await refreshUserStnb(rv.user, rv.level, tx);
       if (rv.noflag) await refreshUserStnbNf(rv.user, rv.level, tx);
+      // BV 收集榜落盘表（2026-12-15）：新过审录像可能带来新收集 3BV → 单用户重算（毫秒级）
+      await refreshUserBvCollection(rv.user, false, tx);
+      if (rv.noflag) await refreshUserBvCollection(rv.user, true, tx);
 
       const sumTime = updated.sumTime ?? 0;
       // 个人纪录动态（时间取录像上传时间）——快照取覆盖前旧 exp_time（显示破之前军衔）
