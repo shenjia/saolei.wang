@@ -189,10 +189,11 @@ function RecordBvWall({
             const enter = (e: React.SyntheticEvent<HTMLElement>) =>
               showTip(e.currentTarget, bv, prob, v, grade, vid);
             return has ? (
+              /* 2026-12-15 张老师需求：点格子跳该 BV 全部录像列表（成绩升序，与 /records 全站墙同款） */
               <Link
                 key={bv}
                 className={cls}
-                href={`/video/${vid}`}
+                href={`/video?level=${level}&3bv=${bv}&order=time&dir=asc`}
                 target="_blank"
                 rel="noopener"
                 prefetch={false}
@@ -213,7 +214,8 @@ function RecordBvWall({
       {tip && (
         <i className={`rw_tip${tip.below ? " rw_tip_b" : ""}`} style={{ left: tip.x, top: tip.y }}>
           <b className="rw_tip_bv">
-            3BV {tip.bv}
+            {/* 第一行「3BV=XX」带等号（2026-12-15 张老师口径，与 /online 练习页墙、/records 全站墙同款） */}
+            3BV={tip.bv}
             {tip.prob != null && <span className="rw_prob">　{t("出现概率：")}{tip.prob}%</span>}
           </b>
           {tip.v !== null ? (

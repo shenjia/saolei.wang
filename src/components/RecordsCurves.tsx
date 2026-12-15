@@ -777,10 +777,12 @@ function SiteBvWall({
             );
             const enter = (e: React.SyntheticEvent<HTMLElement>) => cell && showTip(e.currentTarget, cell);
             return has ? (
+              /* 2026-12-15 张老师需求：点格子跳该 BV 全部录像列表（成绩升序）
+                 ——/video 定向视图 level+3bv+order=time，升序是该列默认方向 */
               <Link
                 key={bv}
                 className={cls}
-                href={`/video/${vid}`}
+                href={`/video?level=${level}&3bv=${bv}&order=time&dir=asc`}
                 target="_blank"
                 rel="noopener"
                 prefetch={false}

@@ -85,11 +85,14 @@ export function VideoListSection({
         pageSize={pageSize}
         query={{ level, order, dir, explicit, author, time, bv, nf }}
         headSort={{ base: "/video", order, authorInLinks: true }}
-        noSort3bv={!!(authorName && bv)}
+        /* 3BV 列禁排序扩展到一切 3BV 筛选态（2026-12-15）：只要 bv 筛选生效整列同值，
+           排序无意义——原仅 authorName+bv 定向视图禁，全站 BV 墙格子进入（无 author）同语义 */
+        noSort3bv={!!bv}
         head={(ctx) => (
           <div className="page_head">
-            {/* 标题：定向视图（3BV 收集格子进入）显示「XXX的XX录像（3BV=XX）」并随
-                ctx.level 实时变化，其余恒为「录像」（张老师 2026-10-15：搜索后标题不变，
+            {/* 标题：定向视图显示「XXX的XX录像（3BV=XX）」（3BV 收集格子进入）或
+                「XX录像（3BV=XX）」（全站 BV 墙格子进入，2026-12-15 张老师需求），
+                均随 ctx.level 实时变化；其余恒为「录像」（张老师 2026-10-15：搜索后标题不变，
                 级别状态由 tabs 表达） */}
             <h1 className="page_title">
               {authorName && bv
@@ -98,7 +101,12 @@ export function VideoListSection({
                     level: t(LEVEL_NAMES[ctx.level as Level | "all"] ?? ""),
                     bv,
                   })
-                : t("录像")}
+                : bv
+                  ? t("{level}录像（3BV={bv}）", {
+                      level: t(LEVEL_NAMES[ctx.level as Level | "all"] ?? ""),
+                      bv,
+                    })
+                  : t("录像")}
             </h1>
             <div className="video_nav">
               {/* 普通左键 → ctx.setLevel 就地切换（不导航不跳顶）；

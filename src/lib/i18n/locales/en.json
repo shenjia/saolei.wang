@@ -652,6 +652,7 @@
   "玩家/成绩/3BV/ID": "Name/Score/3BV/ID",
   "成绩/3BV/ID": "Score/3BV/ID",
   "{name}的{level}录像（3BV={bv}）": "{name}'s {level} videos (3BV={bv})",
+  "{level}录像（3BV={bv}）": "{level} videos (3BV={bv})",
   "的玩家": "of players",
   "的活跃玩家": "of active players",
   "中级录像": "Int videos",

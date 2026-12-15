@@ -45,11 +45,13 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const sp = await searchParams;
   // 定向视图（author+3bv 全带，与壳内 h1 同判定）：标题「XXX的初级录像（3BV=42）」，
-  // 级别词随 URL level（all=「全部」）；其余恒「录像」
+  // 级别词随 URL level（all=「全部」）；仅 3bv（全站 BV 墙格子进入，2026-12-15）：
+  // 「高级录像（3BV=42）」；其余恒「录像」
   const author = sp.author ? parseInt(sp.author, 10) || 0 : 0;
   const bv = parseInt(sp["3bv"]?.trim() ?? "", 10);
   const level = parseLevel(sp.level);
-  if (!author || !bv) return { title: "录像" };
+  if (!bv) return { title: "录像" };
+  if (!author) return { title: `${LEVEL_NAMES[level]}录像（3BV=${bv}）` };
   const u = await prisma.user.findUnique({
     where: { id: BigInt(author) },
     select: { chineseName: true },
