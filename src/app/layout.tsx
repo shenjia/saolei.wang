@@ -340,10 +340,11 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
               <Link prefetch={false} href="/team">{t("管理团队")}</Link> ·{" "}
               <Link prefetch={false} href="/page/donate">{t("提供赞助")}</Link> ·{" "}
               <Link prefetch={false} href="/page/api">{t("开放API")}</Link>
-              {/* ICP 备案链接（2026-12-09 张老师定：英文版页脚也显示） */}
+              {/* ICP 备案链接（2026-12-09 张老师定：英文版页脚也显示；
+                  2026-12-15 张老师定：英文版（minesweepers.cn）用 -2 号，中文站保持 -1 号） */}
               {" "}·{" "}
               <a href="https://beian.miit.gov.cn/" target="_blank" rel="noopener noreferrer">
-                陕ICP备19026089号-1
+                {locale === "en" ? "陕ICP备19026089号-2" : "陕ICP备19026089号-1"}
               </a>
             </p>
           </div>
