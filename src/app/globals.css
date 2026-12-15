@@ -17234,6 +17234,8 @@ body #page.rating_page .rating_metric_tabs li em:not(.active):hover {
   color: #f0f0e6;
   font-size: 18px;
   font-weight: 500;
+  /* en 标题词典值带 \n（2026-12-15 张老师：在 to 前断行），pre-line 使其生效；zh 无换行零影响 */
+  white-space: pre-line;
 }
 .mscap_close {
   position: absolute;

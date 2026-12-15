@@ -43,7 +43,7 @@ const COPY: Record<Locale, {
     lang: "en",
     title: "Minesweeper Verification | Minesweepers.cn",
     win: "Verification passed",
-    heading: "Beginner minesweeper — prove you're human",
+    heading: "Finish a beginner game<br>to prove you are human",
     newGame: "New game",
     loading: "Fetching a pre-generated board…",
     note: `Verification-free for<span class="gold"> 2 </span>hours after passing — <a href="/account/login">log in</a> to stop seeing this notice`,

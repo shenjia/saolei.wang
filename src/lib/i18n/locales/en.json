@@ -1753,7 +1753,7 @@
   "@管理后台": "",
   "今日/累计调用次数": "Today / Total calls",
   "@扫雷人机验证闸（2026-12-15：英文站撞闸界面英文——全局弹窗 BotChallengeGate + /bot/challenge 独立页）": "",
-  "扫盘初级，证明你是真人": "Beginner minesweeper — prove you're human",
+  "扫盘初级，证明你是真人": "Finish a beginner game\nto prove you are human",
   "换一局": "New game",
   "关闭验证": "Close verification",
   "正在取一张预生成盘面…": "Fetching a pre-generated board…",
