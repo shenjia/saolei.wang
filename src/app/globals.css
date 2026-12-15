@@ -1055,10 +1055,10 @@ body #video_view .video_cell .playable {
   clear: both;
 }
 /* ---------- 首页发现流窗口底注（2026-12-15 张老师需求，VideoFeed 流底）----------
-   翻到最后一页时：分割线 + 深灰小字「首页流只包含最近 1000 条录像」（数字亮灰），
-   行末「查看全部 X 个录像」链接到 /video 列表页。
+   翻到最后一页时：分割线 + 居中深灰小字「首页流只呈现最近7天上传的录像」，
+   文案右侧紧靠「查看全部录像」按钮（跳 /video 列表页，nf 随开关带参）。
    全色沿用 2013 Monokai 色板零新色：线 #49483e、灰字 #75715e（同 all_loaded）、
-   亮灰 #a8a8a8、链接绿 #a6e22e（hover 同款） */
+   按钮绿 #a6e22e + 同色边框（hover 反白实底） */
 .feed_end_note {
   clear: both;
   border-top: 1px solid #49483e;
@@ -1066,24 +1066,26 @@ body #video_view .video_cell .playable {
   padding-top: 10px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: center; /* 整行居中（2026-12-15 张老师定） */
+  gap: 10px; /* 文案与按钮紧靠 */
 }
 .feed_end_text {
   font-size: 13px;
   color: #75715e; /* 深灰小字（同 .more_loader .all_loaded 口径） */
 }
-.feed_end_text .feed_end_num {
-  color: #a8a8a8; /* 亮灰 1000 */
-  font-weight: 600;
-}
 .feed_end_btn {
   font-size: 13px;
   color: #a6e22e;
+  border: 1px solid #a6e22e;
+  border-radius: 4px;
+  padding: 3px 12px;
   white-space: nowrap;
+  transition: background-color 0.15s, color 0.15s;
 }
 .feed_end_btn:hover {
-  text-decoration: underline;
+  background-color: #a6e22e;
+  color: #272822;
+  text-decoration: none;
 }
 /* 排行表 + 页脚同宽容器（2026-10-15 张老师要求：翻页控件与最后一行数据左右对齐）。
    表格与页脚同置本容器，容器宽随表格走：fit-content = min(max-content, max(min-content,

@@ -455,8 +455,8 @@ const fetchHomeNewsCached = singleFlight(
     // 改 home 口径必须升版本换键，否则旧缓存条目（含纯保底行）最长 5 分钟不更新
     // v4：2026-12-11 首页同人合并（被合并行出流 + recordTimes24h 新字段）
     // v5：2026-12-12 白名单撤 STAR(54)/NEWBIE(10)——「全部」档不再显示这两类（张老师定）
-    // v6：2026-12-15 新闻流窗口化（getNews home raw FROM 改最近 1000 行，见 newsFeedFrom）
-    ["home-news-live-v6"],
+    // v7：2026-12-15 晚二修——窗口改「过滤口径产出 + 渐进翻倍」（type 条件下推），升键防旧缓存
+    ["home-news-live-v7"],
     { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
   )
 );
@@ -473,7 +473,7 @@ const fetchHomeNewsStageCached = singleFlight(
   unstable_cache(
     async (salt: string, stage: FeedStage, limit: number) => getNews({ limit, home: true, stage }),
     // v2：2026-12-15 新闻流窗口化（getNews stage raw FROM 改最近 1000 行，见 newsFeedFrom）
-    ["home-news-stage-v2"],
+    ["home-news-stage-v3"],
     { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
   )
 );
@@ -1458,15 +1458,26 @@ interface NewsFeedSqlOpts {
  * home 口径含首创行（or=0 双标记）与 exp_time/ranked=0 排除，同 homeNewsTypeFilter。
  */
 /** gate：首页 3BV/s 闸阈值（opts.home 时必传，调用方 await getHomeBvsGate() 取得；非 home 路径不传） */
-function newsFeedSqlParts(opts: NewsFeedSqlOpts, gate?: HomeBvsGate): { conds: string[]; params: unknown[] } {
+function newsFeedSqlParts(
+  opts: NewsFeedSqlOpts,
+  gate?: HomeBvsGate
+): { conds: string[]; params: unknown[]; winConds: string[] } {
   const conds: string[] = [];
   const params: unknown[] = [];
+  // 可下推进窗口子查询的静态条件（2026-12-15 窗口治理）：全部字面量、无 ? 参数。
+  // news 最新原始行里 ~75% 是不进首页的动态（BV 收集 57 等），窗口若按原始行取，
+  // 过滤完产出率仅 ~6%；把 type 类条件下推后窗口即「过滤口径的最近 7 天」，
+  // 且 winConds 与时间条件同走 news_type_create_time_idx (type, create_time) 复合索引，
+  // 窗口扫描恒毫秒级。下推条件与 conds 中同款条件幂等并存（外层保留不删）。
+  const winConds: string[] = [];
   // 类型口径（与 feedTypeFilter 同义：显式 type/types 各自成口径，home 白名单，级别只认成绩类）
   if (opts.type !== undefined) {
     conds.push("n.type = ?");
     params.push(opts.type);
+    winConds.push(`n.type = ${Number(opts.type)}`);
   } else if (opts.types) {
     conds.push(`n.type IN (${opts.types.map((t) => Number(t)).join(",")})`);
+    winConds.push(`n.type IN (${opts.types.map((t) => Number(t)).join(",")})`);
   } else if (opts.home) {
     const marks = NEWS_RECORD_FIRST_MARKS.map((m) => `n.details_data LIKE '%${m}%'`).join(" OR ");
     // 完赛纯保底排除（2026-11-22 张老师定，与 homeNewsTypeFilter 同口径）：
@@ -1475,11 +1486,12 @@ function newsFeedSqlParts(opts: NewsFeedSqlOpts, gate?: HomeBvsGate): { conds: s
     // 入伍动态（type=10）只进「士兵」档（2026-12-12 张老师定）：白名单已不含 10，
     // sol 档 OR 回；AND 优先级高于 OR——OR 组必须自带括号，不能破坏后面两组 NOT
     const newbieOr = opts.stage === "sol" ? ` OR n.type = ${NEWS_TYPE.NEWBIE}` : "";
-    conds.push(
+    const homeCond =
       `(n.type IN (${NEWS_HOME_TYPES.map(Number).join(",")})${newbieOr})` +
-        ` AND NOT (n.type = ${NEWS_TYPE.PERSON_RECORD} AND (${marks} OR n.exp_time = 0 OR n.ranked = 0))` +
-        ` AND NOT (n.type = ${NEWS_TYPE.TOUR_FINISH} AND (${floorMarks}))`
-    );
+      ` AND NOT (n.type = ${NEWS_TYPE.PERSON_RECORD} AND (${marks} OR n.exp_time = 0 OR n.ranked = 0))` +
+      ` AND NOT (n.type = ${NEWS_TYPE.TOUR_FINISH} AND (${floorMarks}))`;
+    conds.push(homeCond);
+    winConds.push(homeCond);
     // 3BV/s 闸 + 同人合并（2026-12-11）：它们的 ? 参数紧跟在此，先于 userId / 游标参数
     if (!gate) throw new Error("newsFeedSqlParts: home 口径必须传 3BV/s 闸阈值");
     const extra = newsHomeExtraSql(opts.stage ?? "", gate);
@@ -1487,8 +1499,10 @@ function newsFeedSqlParts(opts: NewsFeedSqlOpts, gate?: HomeBvsGate): { conds: s
     params.push(...extra.params);
   } else if (opts.level) {
     conds.push(`n.type IN (${NEWS_LEVEL_TYPES.join(",")})`);
+    winConds.push(`n.type IN (${NEWS_LEVEL_TYPES.join(",")})`);
   } else {
     conds.push(`n.type NOT IN (${NEWS_FEED_EXCLUDED.map(Number).join(",")})`);
+    winConds.push(`n.type NOT IN (${NEWS_FEED_EXCLUDED.map(Number).join(",")})`);
   }
   if (opts.userId) {
     conds.push("n.`user` = ?");
@@ -1506,20 +1520,24 @@ function newsFeedSqlParts(opts: NewsFeedSqlOpts, gate?: HomeBvsGate): { conds: s
     conds.push("(n.create_time < ? OR (n.create_time = ? AND n.id < ?))");
     params.push(opts.cursorTime, opts.cursorTime, BigInt(opts.cursor));
   }
-  return { conds, params };
+  return { conds, params, winConds };
 }
 
 /** 阶段筛选路径的公共 FROM（vi 别名供 newsPromotedExpSql 使用） */
-// 首页新闻流窗口行数（2026-12-15 张老师拍板「新闻直接明确取最近 1000 条，永不扫全表」）：
+// 首页新闻流窗口（2026-12-15 三修·张老师终版口径）：**时间过滤，只显示最近 7 天**，
+// 不再使用固定条数（条数窗口的两个缺陷：①原始行 ~75% 是不进首页的类型，1000 行原始
+// 窗口过滤完只剩 60 条＝「新闻流只有 3 页」根因；②按产出条数语义需要渐进翻倍扫行，
+// 复杂度高）。时间窗口天然有界：news 26 万行、7 天窗口走 create_time 索引 +
+// winConds（type 白名单等静态条件下推，见 newsFeedSqlParts）走 news_type_create_time_idx
+// 复合索引，扫描恒毫秒级；产出多少显示多少，翻过 7 天边界即空流（到底语义）。
 // home / stage 的 getNews / getNewsPage / getNewsCount 三处共用 newsFeedFrom，单点生效。
-// FROM 换「最近 1000 行」子查询后，keyset 游标 / OFFSET 深翻页在窗口内自然工作——
-// 翻过窗口边界即空流（到底语义，完整的动态去个人主页看）。计数同窗（毫秒级），
-// home_metric 物化层保留，重算成本同降 ~300 倍（原 home 口径 count 全扫 1.8s+）。
-const NEWS_WINDOW_ROWS = 1000;
+const NEWS_WINDOW_SECONDS = 7 * 86400;
 
-function newsFeedFrom(stage?: FeedStage): string {
-  const win = `(SELECT * FROM news ORDER BY create_time DESC, id DESC LIMIT ${NEWS_WINDOW_ROWS}) n`;
-  return stage ? `${win} LEFT JOIN video_info vi ON vi.id = n.reference` : win;
+/** 新闻流窗口 FROM：winConds（字面量静态条件）+ 7 天时间条件下推进窗口子查询内部。 */
+function newsFeedFrom(stage?: FeedStage, winConds: string[] = []): string {
+  const conds = [`n.create_time >= UNIX_TIMESTAMP() - ${NEWS_WINDOW_SECONDS}`, ...winConds];
+  const winSub = `(SELECT n.* FROM news n WHERE ${conds.join(" AND ")} ORDER BY n.create_time DESC, n.id DESC) n`;
+  return stage ? `${winSub} LEFT JOIN video_info vi ON vi.id = n.reference` : winSub;
 }
 
 /** getNews 行装配所需的最小字段：Prisma 行与 stage 路径 raw 行的公共形状
@@ -1678,13 +1696,13 @@ export async function getNews(opts: {
   const rows = (opts.stage || opts.home) && !opts.ids
     ? await (async () => {
         const gate = opts.home ? await getHomeBvsGate() : undefined;
-        const { conds, params } = newsFeedSqlParts({ ...opts, cursorTime, cursor: opts.cursor }, gate);
+        const { conds, params, winConds } = newsFeedSqlParts({ ...opts, cursorTime, cursor: opts.cursor }, gate);
         const times = opts.home && gate ? newsRecordTimesSql(opts.stage ?? "", gate) : null;
         return prisma.$queryRawUnsafe<NewsFeedRow[]>(
           `SELECT n.id, n.type, n.\`user\` AS user, n.reference,` +
             ` n.exp_time AS expTime, n.ranked, n.details_data AS detailsData, n.create_time AS createTime` +
             (times ? `, ${times.sql} AS times` : "") +
-            ` FROM ${newsFeedFrom(opts.stage)} WHERE ${conds.join(" AND ")}` +
+            ` FROM ${newsFeedFrom(opts.stage, winConds)} WHERE ${conds.join(" AND ")}` +
             ` ORDER BY n.create_time DESC, n.id DESC LIMIT ?`,
           ...(times ? times.params : []),
           ...params,
@@ -1926,11 +1944,11 @@ export async function getNewsPage(opts: {
   let idRows: { id: bigint; times?: bigint | null }[];
   if (opts.stage || opts.home) {
     const gate = opts.home ? await getHomeBvsGate() : undefined;
-    const { conds, params } = newsFeedSqlParts(opts, gate);
+    const { conds, params, winConds } = newsFeedSqlParts(opts, gate);
     const times = opts.home && gate ? newsRecordTimesSql(opts.stage ?? "", gate) : null;
     idRows = await prisma.$queryRawUnsafe<{ id: bigint; times?: bigint | null }[]>(
       `SELECT n.id${times ? `, ${times.sql} AS times` : ""}` +
-        ` FROM ${newsFeedFrom(opts.stage)} WHERE ${conds.join(" AND ")}` +
+        ` FROM ${newsFeedFrom(opts.stage, winConds)} WHERE ${conds.join(" AND ")}` +
         ` ORDER BY n.create_time DESC, n.id DESC LIMIT ? OFFSET ?`,
       ...(times ? times.params : []),
       ...params,
@@ -2033,9 +2051,9 @@ async function getNewsCountImpl(opts: {
     return readMetric<number>(
       key,
       async () => {
-        const { conds, params } = newsFeedSqlParts(opts, opts.home ? await getHomeBvsGate() : undefined);
+        const { conds, params, winConds } = newsFeedSqlParts(opts, opts.home ? await getHomeBvsGate() : undefined);
         const rows = await prisma.$queryRawUnsafe<{ c: bigint }[]>(
-          `SELECT COUNT(*) AS c FROM ${newsFeedFrom(opts.stage)} WHERE ${conds.join(" AND ")}`,
+          `SELECT COUNT(*) AS c FROM ${newsFeedFrom(opts.stage, winConds)} WHERE ${conds.join(" AND ")}`,
           ...params
         );
         return N(rows[0]?.c);
@@ -2089,7 +2107,7 @@ const fetchNewsCountNoUser = singleFlight(
   // v12：2026-12-11 首页同人合并——被合并掉的行不再计数，换键防旧总数滞后
   // v13：2026-12-12 白名单撤 STAR(54)/NEWBIE(10)——home 计数行集同变（张老师定）
   // v14：2026-12-15 新闻流窗口化——home/stage 计数改「最近 1000 行内 COUNT」（永不扫全表）
-  ["news-count-v14"],
+  ["news-count-v15"],
     { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
   )
 );
@@ -2101,7 +2119,7 @@ const fetchNewsCountLive = singleFlight(
       getNewsCountImpl(opts),
     // v6 与 fetchNewsCountNoUser v14 同步（v5＝白名单撤 STAR/NEWBIE；v4＝首页同人合并；
     // v6＝2026-12-15 新闻流窗口化，home 计数改最近 1000 行内 COUNT）
-    ["news-count-live-v6"],
+    ["news-count-live-v7"],
     { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
   )
 );
@@ -2895,24 +2913,16 @@ function videoStageCond(stage: FeedStage): string {
   }
 }
 
-/** 首页发现流「先截窗口再去重」（2026-11-28 张老师定 A 方案）。
- *  原实现每 80s 为取首页 18 条把 34 万行全表排序（EXPLAIN ANALYZE：全表 NOT IN 探测 1.8s
- *  + (user,level,create_time) 排序 1.1s），生产高峰单条 8–12s、最大 37s。
- *  正确性地基（生产 M=200/1000/5000/20000 四档实测 仅一侧有=0）：
- *    在「最近 M 行」内算配额去重 ≡ 全量去重结果 ∩ 最近 M 行
- *  ——窗口内某行的 rn 只取决于比它更新的同组行，而那些行必然也在窗口里。
- *  所以只要去重结果的第 (offset+limit) 条落在窗口内，本页返回就与全量完全一致。
- *  判法：LIMIT 多取 1 行哨兵——取到第 need 条即覆盖；取不到时分不清「窗口太短」还是
- *  「本页恰是末页」，一律按可能太短处理：直接回落全量（= 原实现，必正确）。
- *  成本结构（本地实测取最近 N 行的代价）：N≤2000 → 1–3ms（索引倒序扫够数即停）；
- *  N=4000 起跳到 263ms+（断崖）。
- *  ⚠️ 2026-12-15 P0 起**计数侧同步窗口化**：fetchFeedCountWindowImpl 用同一窗口身份
- *  计数（「窗口值 ≡ 全量结果前缀长度」）。
- *  ⚠️ 2026-12-15 二次拍板（张老师）：首页发现流**明确只取最新 1000 条，永不扫全表**——
- *  「首页录像流本身就不需要完整，完整的应去录像页看」。窗口 2000→1000，原「取不满
- *  回落全量」分支删除：窗口内凑不满一页即到底（返回窗口内的行），深页位置直接剪枝
- *  返回空；计数恒回窗口值（封顶语义），原深翻页全量兜底 fetchFeedCountFull 退役。 */
-const FEED_WINDOW_ROWS = 1000;
+/** 首页发现流窗口（2026-11-28 A 方案起，2026-12-15 三修·张老师终版口径：**时间过滤，
+ *  只显示最近 7 天**，不再使用固定条数）。
+ *  演进史：原实现每 80s 为取首页 18 条全表排序（34 万行 1.8s+，高峰 8~12s）→ 11-28 改
+ *  「先截窗口再去重」（最近 M 行，正确性地基：窗口内某行的 rn 只取决于比它更新的同组
+ *  行，故窗口内去重 ≡ 全量去重 ∩ 窗口）→ 12-15 P0 计数侧同步窗口化（quota 物化层退役，
+ *  慢日志 72% 火力归零）→ 二次拍板「明确只取最新 1000 条永不扫全表」→ 终版弃固定条数
+ *  改 **7 天时间窗口**：天然有界（生产 ≈3 次上传/分 → 7 天 ~3 万行），走 create_time
+ *  索引范围扫，无哨兵/无回落/无封顶——窗口就是完整范围，翻过 7 天边界即到底
+ *  （完整的去 /video 看）。 */
+const FEED_WINDOW_SECONDS = 7 * 86400;
 
 const fetchFeedDedupIdsImpl = async (
   level: VideoLevel | "all",
@@ -2933,41 +2943,32 @@ const fetchFeedDedupIdsImpl = async (
   const stCond = stage !== "" ? videoStageCond(stage) : "";
   const quota = FEED_USER_LEVEL_QUOTA;
   const offset = (page - 1) * base;
-  const run = async (windowRows: number | null): Promise<{ id: bigint }[]> => {
-    // 子查询别名仍为 v —— viJoin / lvCond / stCond / 纪录盘子查询一字不改
-    const fromVideo = windowRows === null
-      ? "video v"
-      : `(SELECT * FROM video ORDER BY create_time DESC, id DESC LIMIT ${windowRows}) v`;
-    return prisma.$queryRawUnsafe<{ id: bigint }[]>(`
-      SELECT f.id FROM (
-        SELECT q.id, q.create_time FROM (
-          SELECT v.id AS id, v.create_time AS create_time,
-                 ROW_NUMBER() OVER (PARTITION BY v.user, v.level ORDER BY v.create_time DESC, v.id DESC) AS rn
-          FROM ${fromVideo}${viJoin}
-          WHERE v.status <> ${VIDEO_STATUS.BANNED}${lvCond}${stCond} AND v.id NOT IN (${PB_VIDEO_IDS_SQL})
-        ) q WHERE q.rn <= ${quota}
-        UNION ALL
-        SELECT v.id, v.create_time FROM ${fromVideo}${viJoin}
-        WHERE v.status <> ${VIDEO_STATUS.BANNED}${lvCond}${stCond} AND v.id IN (${PB_VIDEO_IDS_SQL})
-      ) f
-      ORDER BY f.create_time DESC, f.id DESC
-      LIMIT ${limit + 1} OFFSET ${offset}
-    `);
-  };
-  const toIds = (rows: { id: bigint }[]) => rows.slice(0, limit).map((r) => N(r.id));
-  // 哨兵：多取 1 行。窗口版取满 limit+1 条 = 窗口足够覆盖本页（且后面还有）；
-  // 取不满 = 窗口内去重结果不足（末页）→ 返回窗口内的行（到顶截断）。
-  // 2026-12-15 二次拍板（张老师）：**永不扫全表**——原「取不满回落全量 run(null)」分支
-  // 删除；先验剪枝：窗口 M 行最多产出 M 条去重结果（每条至少占 1 行），need > M 必然
-  // 取不到，不白跑窗口直接返回空（深页位置 = 已翻过流底，完整的去 /video 看）。
-  if (offset + limit + 1 > FEED_WINDOW_ROWS) return [];
-  return toIds(await run(FEED_WINDOW_ROWS));
+  // 子查询别名仍为 v —— viJoin / lvCond / stCond / 纪录盘子查询一字不改；
+  // 时间窗口走 video(create_time) 索引范围扫（≈3 万行/7 天），无 LIMIT 哨兵——
+  // 窗口=完整范围，产出不足一页即真末页
+  const fromVideo = `(SELECT * FROM video WHERE create_time >= UNIX_TIMESTAMP() - ${FEED_WINDOW_SECONDS} ORDER BY create_time DESC, id DESC) v`;
+  const rows = await prisma.$queryRawUnsafe<{ id: bigint }[]>(`
+    SELECT f.id FROM (
+      SELECT q.id, q.create_time FROM (
+        SELECT v.id AS id, v.create_time AS create_time,
+               ROW_NUMBER() OVER (PARTITION BY v.user, v.level ORDER BY v.create_time DESC, v.id DESC) AS rn
+        FROM ${fromVideo}${viJoin}
+        WHERE v.status <> ${VIDEO_STATUS.BANNED}${lvCond}${stCond} AND v.id NOT IN (${PB_VIDEO_IDS_SQL})
+      ) q WHERE q.rn <= ${quota}
+      UNION ALL
+      SELECT v.id, v.create_time FROM ${fromVideo}${viJoin}
+      WHERE v.status <> ${VIDEO_STATUS.BANNED}${lvCond}${stCond} AND v.id IN (${PB_VIDEO_IDS_SQL})
+    ) f
+    ORDER BY f.create_time DESC, f.id DESC
+    LIMIT ${limit} OFFSET ${offset}
+  `);
+  return rows.map((r) => N(r.id));
 };
 // 2026-11-09 登录态实时化：salt 进键（访客 "" = 原键空间）；2026-11-25 纪录盘集合
 // 并入待审 record_pending（SQL 口径变更），键升 v5 避免部署后命中旧缓存结果
-// v6：2026-12-15 窗口 1000 + 永不回落全量（二次拍板），结果集口径变，换键防旧缓存
+// v7：2026-12-15 三修——窗口改 7 天时间过滤（终版口径），结果集口径变，换键防旧缓存
 const fetchFeedDedupIds = singleFlight(
-  unstable_cache(fetchFeedDedupIdsImpl, ["feed-dedup-v6"], {
+  unstable_cache(fetchFeedDedupIdsImpl, ["feed-dedup-v7"], {
     revalidate: REVALIDATE_HOME_CACHE,
     // 审核联动（2026-11-09）：一键过/屏蔽后审核收口 revalidateTag("home-video-feed")
     // 即时打脏 + kick 预热重建，不等 300s TTL（屏蔽录像最长 5 分钟仍挂首页的根因）
@@ -2975,18 +2976,13 @@ const fetchFeedDedupIds = singleFlight(
   })
 );
 
-/** 首页发现流去重总数——**窗口计数**（2026-12-15 张老师拍板，扫表治理 P0）。
- *  旧口径全量聚合（40 万行 GROUP BY ×6 组合）曾走 video_feed_quota 物化层：每次上传/审核
- *  把 6 行全标脏 → 后台刷新器逐组合重算（单条 1~2.4s），慢日志实证 521 条 / 689s =
- *  当日全部慢 SQL 的 72%，全站动态页被波次顶到秒级——物化层退役，改与取行
- *  （fetchFeedDedupIds）同构的窗口计数。
- *  正确性地基 = 2026-11-28 A 方案判例的自然推论：窗口内某行的 rn 只取决于比它更新的
- *  同组行（必然同在窗口），故「窗口内去重计数」≡「全量去重结果 ∩ 窗口」≡ 全量结果
- *  列表的**前缀长度**——窗口值即首页流可见的总数。
- *  成本：索引倒序扫 1000 行聚合，实测 1~3ms（同 fetchFeedDedupIds 窗口档）。
- *  ⚠️ 2026-12-15 二次拍板（张老师）：**永不扫全表**——原深翻页全量兜底
- *  （computeFeedQuotaImpl / fetchFeedCountFull）整体退役，计数恒回窗口值（封顶语义）；
- *  窗口不满 1000 行（录像总量少）时窗口值 = 全量精确值，零误差。 */
+/** 首页发现流去重总数——**7 天时间窗口计数**（2026-12-15 三修·张老师终版口径）。
+ *  演进史：旧口径全量聚合（40 万行 GROUP BY ×6 组合）曾走 video_feed_quota 物化层，
+ *  每次上传把 6 行全标脏 → 后台刷新器逐组合重算（单条 1~2.4s），慢日志实证占当日全部
+ *  慢 SQL 的 72%，全站动态页被波次顶到秒级 → P0 退役物化层改窗口计数 → 二次拍板
+ *  「明确只取最新 1000 条」→ 终版弃固定条数改 **7 天时间过滤**（与取行 fetchFeedDedupIds
+ *  同一窗口身份，天然有界无封顶语义）：video(create_time) 索引范围扫 ≈3 万行/7 天，
+ *  聚合毫秒级~几十 ms。 */
 const fetchFeedCountWindowImpl = async (
   level: VideoLevel | "all",
   nf: boolean,
@@ -3004,7 +3000,7 @@ const fetchFeedCountWindowImpl = async (
     WITH pb AS (${PB_VIDEO_IDS_BODY_SQL}),
     vids AS (
       SELECT v.id, v.user, v.level FROM
-        (SELECT * FROM video ORDER BY create_time DESC, id DESC LIMIT ${FEED_WINDOW_ROWS}) v${viJoin}
+        (SELECT * FROM video WHERE create_time >= UNIX_TIMESTAMP() - ${FEED_WINDOW_SECONDS}) v${viJoin}
       WHERE v.status <> ${VIDEO_STATUS.BANNED}${lvCond}${stCond}
     )
     SELECT COALESCE((SELECT SUM(LEAST(t.cnt - t.pb_cnt, ${FEED_USER_LEVEL_QUOTA}) + t.pb_cnt) FROM (
@@ -3015,10 +3011,9 @@ const fetchFeedCountWindowImpl = async (
   return N(rows[0]?.c);
 };
 
-// v7：2026-12-15 窗口计数（quota 物化层退役，键升版防命中旧缓存形态）
-// v8：2026-12-15 二次拍板——窗口 1000 + 深翻页全量兜底退役（返回值简化为 number）
+// v9：2026-12-15 三修——窗口改 7 天时间过滤（终版口径），键升版防命中旧缓存形态
 const fetchFeedCountWindow = singleFlight(
-  unstable_cache(fetchFeedCountWindowImpl, ["feed-count-window-v8"], {
+  unstable_cache(fetchFeedCountWindowImpl, ["feed-count-window-v9"], {
     revalidate: REVALIDATE_HOME_CACHE,
     tags: ["home-video-feed"], // 审核收口即时打脏（同 fetchFeedDedupIds）
   })
@@ -3026,8 +3021,8 @@ const fetchFeedCountWindow = singleFlight(
 
 /** 首页「最新录像」发现流总数（去重口径，2026-10-23）——
  *  仅首页 SSR 与 /api/video/more 的 feedPage 分支使用；/video 列表仍用 getVideoCount 全量口径。
- *  2026-12-15：窗口计数（最近 1000 条内精确，封顶语义），永不扫全表——首页发现流
- *  本就不需要完整，完整的去 /video 看（张老师二次拍板）。
+ *  2026-12-15 三修（终版）：**7 天时间窗口计数**，永不扫全表——首页发现流本就不需要
+ *  完整，完整的去 /video 看（张老师定）。
  *  salt（2026-11-09 登录态实时盐，服务端取，不信客户端参数）：登录态随水位即时重建。 */
 export async function getVideoFeedCount(
   opts: {

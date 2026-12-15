@@ -1766,6 +1766,6 @@
   "正在准备扫雷验证局…": "Preparing your verification board…",
   "开局失败，请重试": "Failed to load the board, please retry",
   "验证成功": "Verification passed",
-  "首页流只包含最近{n}条录像": "The home feed only includes the latest {n} videos",
-  "查看全部{n}个录像": "View all {n} videos"
+  "首页流只呈现最近7天上传的录像": "The home feed only shows videos uploaded in the last 7 days",
+  "查看全部录像": "View all videos"
 }

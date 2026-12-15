@@ -318,27 +318,15 @@ export function VideoFeed({
           )}
         </tbody>
       </table>
-      {/* 窗口底注（2026-12-15 张老师需求）：翻到最后一页（流底）时，分割线下深灰小字
-          标明「首页流只包含最近 1000 条录像」（数字亮灰），右侧「查看全部 X 个录像」
-          链到录像页 /video（nf 随开关带参）。totalAll 未知（未拿到末页响应）或关注流
-          （全量口径、无窗口语义）不渲染。 */}
+      {/* 窗口底注（2026-12-15 张老师需求，晚三修定稿）：翻到最后一页（流底）时，分割线下
+          居中深灰小字「首页流只呈现最近7天上传的录像」，文案右侧紧靠「查看全部录像」按钮
+          （a 标签按钮样式，跳 /video，nf 随开关带参）。totalAll 未知（未拿到末页响应）或
+          关注流（全量口径、无窗口语义）不渲染。 */}
       {!hasMore && !switching && level !== "fol" && typeof totalAll === "number" && (
         <div className="feed_end_note">
-          <span className="feed_end_text">
-            {(() => {
-              // 整句键 + {n} 占位拆段（数字亮灰需独立节点；zh/en 语序均为「前段+数字+后段」）
-              const [before, after] = tr("首页流只包含最近{n}条录像").split("{n}");
-              return (
-                <>
-                  {before}
-                  <span className="feed_end_num">1000</span>
-                  {after}
-                </>
-              );
-            })()}
-          </span>
+          <span className="feed_end_text">{tr("首页流只呈现最近7天上传的录像")}</span>
           <a className="feed_end_btn" href={`/video${nf ? "?nf=1" : ""}`}>
-            {tr("查看全部{n}个录像", { n: totalAll })}
+            {tr("查看全部录像")}
           </a>
         </div>
       )}
