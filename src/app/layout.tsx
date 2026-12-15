@@ -133,7 +133,11 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
         <div id="header">
           <div className="wrapper">
             <div className="logo">
-              <Link prefetch={false} href="/">
+              {/* 首页 logo 恢复默认预取（2026-12-15）：目标 / 有 (home)/loading.tsx 骨架边界，
+                  本版 Next 对带 loading 边界的动态页只预取「layout→loading 边界」的壳且该边界按
+                  static 周期（5min）复用——点击时骨架从客户端缓存即时上屏，数据再走服务端流式。
+                  无 loading 边界的页面默认预取会被整页跳过，故其余导航链接维持 prefetch={false} 不动 */}
+              <Link href="/">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img className="logo_icon" src="/icon.svg" alt="" width={26} height={26} />
                 {/* 站名：zh＝「扫雷网」+ 域名小字 Saolei.wang；en＝单行 Saolei.wang
@@ -152,13 +156,13 @@ export default async function RootLayout({ children }: LayoutProps<"/">) {
             <div className="nav">
               <ul id="header_nav">
                 <li>
-                  <Link prefetch={false} href="/">{t("首页")}</Link>
+                  <Link href="/">{t("首页")}</Link>
                 </li>
                 <li>
-                  <Link prefetch={false} href="/ranking">{t("排行")}</Link>
+                  <Link href="/ranking">{t("排行")}</Link>
                 </li>
                 <li>
-                  <Link prefetch={false} href="/video">{t("录像")}</Link>
+                  <Link href="/video">{t("录像")}</Link>
                 </li>
                 {/* 比赛入口（2026-11-13 张老师需求）：公开页，未登录可看（报名需登录）。
                     2026-11-28 张老师定：不再按比赛状态变色（原进行中绿/未开始金下线），
