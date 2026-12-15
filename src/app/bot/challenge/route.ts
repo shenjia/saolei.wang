@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { localeOfHost, type Locale } from "@/lib/i18n/core";
 
 /* /bot/challenge 独立验证页：原生重写为自包含 HTML（2026-11-10 张老师：
    「挺废流量的…大头 css 和 JS 压缩精简…必要时可以原生重写」）。
@@ -9,9 +10,51 @@ import { NextResponse } from "next/server";
    8×8 预生成盘（10 雷/3BV<4，初始已开 opening）、左键开格、右键/长按
    插旗、已开格双击 chord、换一局、踩雷重开、通关后跳 next。贴图路径
    1:1 取自 FlopSprites（GPL-3.0，与站内既有使用同源），只内联挑战盘
-   需要的 symbol。 */
+   需要的 symbol。
+   2026-12-15 张老师：英文站撞闸界面也应英文——page(locale) 双语预计算，
+   GET 按 Host 择一吐出（与站内「域名分语言」同一口径）。 */
 
-function page(): string {
+/* 界面文案（zh 键=中文源文案；en 与 en.json 词典同口径） */
+const COPY: Record<Locale, {
+  lang: string;
+  title: string;
+  win: string;
+  heading: string;
+  newGame: string;
+  loading: string;
+  note: string;
+  openFail: string;
+  actFail: string;
+  ariaRow: string;
+}> = {
+  zh: {
+    lang: "zh-CN",
+    title: "扫雷验证 | 扫雷网 Saolei.wang",
+    win: "验证成功",
+    heading: "扫盘初级，证明你是真人",
+    newGame: "换一局",
+    loading: "正在取一张预生成盘面…",
+    note: `完成后<span class="gold"> 2 </span>小时免验证，<a href="/account/login">登录</a>后不再出现此提示`,
+    openFail: "开局失败，请重试",
+    actFail: "操作失败，请重试",
+    ariaRow: "{r} 行 {c} 列",
+  },
+  en: {
+    lang: "en",
+    title: "Minesweeper Verification | Minesweepers.cn",
+    win: "Verification passed",
+    heading: "Beginner minesweeper — prove you're human",
+    newGame: "New game",
+    loading: "Fetching a pre-generated board…",
+    note: `Verification-free for<span class="gold"> 2 </span>hours after passing — <a href="/account/login">log in</a> to stop seeing this notice`,
+    openFail: "Failed to load the board, please retry",
+    actFail: "Operation failed, please retry",
+    ariaRow: "Row {r}, Column {c}",
+  },
+};
+
+function page(locale: Locale): string {
+  const s = COPY[locale];
   /* SVG symbol 集（viewBox 0 0 168 168）：cell-normal 未开 / cell-press 凹面 /
      cell-number-1..8 / cell-flag-hd 旗 / face-flat·face-lose·face-win 笑脸三态。
      2026-11-10：数字/旗/踩雷格对齐全站高清口径（-hd，Metasweeper 同源，
@@ -62,6 +105,8 @@ body{background:#11150f;font-family:"微软雅黑",Arial,"宋体";color:#d8d8cc;
 
   const js = `(function(){
 "use strict";
+/* 双语文案（2026-12-15）：报错与格子 aria 按页面语言注入 */
+var T=${JSON.stringify({ openFail: s.openFail, actFail: s.actFail, ariaRow: s.ariaRow })};
 /* next 跳转参数改客户端解析（2026-11-13）：页面本体变纯静态可挂 ESA 边缘缓存。
    校验口径与旧服务端版一致：只收站内相对地址（以 / 开头且非 //），防开放跳转；
    query 缺失/畸形/不合法一律回落 /video。 */
@@ -75,7 +120,7 @@ var token="",busy=false,B=null,longT=null,suppress=false,mineCell=-1,pressed={};
 function sym(i){if(i===mineCell)return "#cell-mine-bomb-hd";var c=B.cells[i];if(c.state===1)return c.num?"#cell-number-"+c.num+"-hd":"#cell-number-0";if(c.state===2)return "#cell-flag-hd";return pressed[i]?"#cell-number-0":"#cell-normal"}
 function render(){if(!B)return;var w=B.width,h=B.height,s="";
 for(var y=0;y<h;y++){s+="<tr>";for(var x=0;x<w;x++){var i=y*w+x;
-s+='<td aria-label="'+(y+1)+" 行 "+(x+1)+' 列" data-i="'+i+'"></td>'}s+="</tr>"}
+s+='<td aria-label="'+T.ariaRow.replace("{r}",y+1).replace("{c}",x+1)+'" data-i="'+i+'"></td>'}s+="</tr>"}
 boardEl.getElementsByTagName("tbody")[0].innerHTML=s;
 var v='<rect x="0" y="0" width="100%" height="100%" fill="#808080"/>';for(var j=0;j<B.cells.length;j++)v+='<use data-i="'+j+'" href="'+sym(j)+'" x="'+(j%w)*16+'" y="'+((j/w)|0)*16+'" width="16" height="16"/>';
 vec.setAttribute("viewBox","0 0 "+w*16+" "+h*16);
@@ -95,12 +140,12 @@ for(var k=0;k<d.diff.length;k++){var c=d.diff[k];B.cells[c.i]={state:c.s,num:c.n
 B.won=d.won;B.lost=d.lost;B.moves=d.moves}
 async function load(){busy=true;faceEl.disabled=true;showErr("");
 try{var r=await fetch("/api/bot/challenge",{method:"POST",cache:"no-store"});
-if(!r.ok)throw 0;var d=await r.json();token=d.token;B=d;mineCell=-1;render()}catch(e){showErr("开局失败，请重试")}finally{busy=false;faceEl.disabled=false}}async function act(a,i){if(!B||busy||B.won||B.lost)return;busy=true;showErr("");
+if(!r.ok)throw 0;var d=await r.json();token=d.token;B=d;mineCell=-1;render()}catch(e){showErr(T.openFail)}finally{busy=false;faceEl.disabled=false}}async function act(a,i){if(!B||busy||B.won||B.lost)return;busy=true;showErr("");
 try{var r=await fetch("/api/bot/challenge",{method:"PUT",headers:{"Content-Type":"application/json"},
 body:JSON.stringify({token:token,action:a,cell:i,base:states()}),cache:"no-store"});
 if(r.status===410){await load();return}
 if(!r.ok)throw 0;var d=await r.json();token=d.token;apply(d);mineCell=typeof d.mineCell==="number"?d.mineCell:-1;render();
-if(B.won){winEl.style.display="block";setTimeout(function(){location.replace(NEXT)},650)}}catch(e){showErr("操作失败，请重试")}finally{busy=false}}
+if(B.won){winEl.style.display="block";setTimeout(function(){location.replace(NEXT)},650)}}catch(e){showErr(T.actFail)}finally{busy=false}}
 boardEl.addEventListener("click",function(e){var t=e.target.closest("td");if(!t)return;
 if(suppress){suppress=false;return}
 var i=+t.dataset.i;if(B.cells[i].state===1)act("chord",i);else act("open",i)});
@@ -136,44 +181,47 @@ faceEl.addEventListener("click",load);
 load()})();`;
 
   return `<!doctype html>
-<html lang="zh-CN">
+<html lang="${s.lang}">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="icon" href="/images/favicon-mini.ico" sizes="16x16 32x32">
-<title>扫雷验证 | 扫雷网 Saolei.wang</title>
+<title>${s.title}</title>
 <meta name="robots" content="noindex,nofollow">
 <style>${css}</style>
 </head>
 <body>
 ${svg}
-<div class="win" id="win" style="display:none">验证成功</div>
+<div class="win" id="win" style="display:none">${s.win}</div>
 <section class="modal" role="dialog" aria-modal="true" aria-labelledby="t">
-<h1 id="t">扫盘初级，证明你是真人</h1>
+<h1 id="t">${s.heading}</h1>
 <button type="button" class="face" id="face" style="width:222px">
 <svg viewBox="0 0 260 260" width="24" height="24" aria-hidden="true"><use id="faceSym" href="#face-flat"/></svg>
-<span id="btnText">换一局</span>
+<span id="btnText">${s.newGame}</span>
 </button>
 <div class="board" id="board">
 <table cellPadding="0" cellSpacing="0"><tbody></tbody></table>
 <svg class="vec" id="vec" viewBox="0 0 128 128" preserveAspectRatio="none" aria-hidden="true"></svg>
 </div>
-<p class="status" id="status">正在取一张预生成盘面…</p>
+<p class="status" id="status">${s.loading}</p>
 <p class="error" id="err"></p>
-<p class="note">完成后<span class="gold"> 2 </span>小时免验证，<a href="/account/login">登录</a>后不再出现此提示</p>
+<p class="note">${s.note}</p>
 </section>
 <script>${js}</script>
 </body>
 </html>`;
 }
 
-/* 页面纯静态（next 客户端解析），模块级预计算一次 */
-const CHALLENGE_HTML = page();
+/* 页面纯静态（next 客户端解析），双语文案各预计算一份，GET 按 Host 择一 */
+const CHALLENGE_HTML: Record<Locale, string> = { zh: page("zh"), en: page("en") };
 
-export async function GET() {
-  /* 2026-11-13 张老师拍板：页面挂 ESA 边缘缓存，省每日 ~1.2GB 质询页回源。
-     max-age=3600：改动后最多 1 小时全量生效，可接受；验证 API 不受影响（POST）。 */
-  return new NextResponse(CHALLENGE_HTML, {
+export async function GET(req: Request) {
+  /* 语言判定与 getLocale 同口径：生产只看 Host（minesweepers.cn 及子域 → en）。
+     2026-11-13 张老师拍板：页面挂 ESA 边缘缓存，省每日 ~1.2GB 质询页回源。
+     max-age=3600：改动后最多 1 小时全量生效，可接受；验证 API 不受影响（POST）。
+     两语言缓存隔离：ESA 按域名分 zone、nginx 游客缓存键含 $host，同一 URL
+     两域各存一份（与站内整页缓存「域名分语言」同一假设）。 */
+  return new NextResponse(CHALLENGE_HTML[localeOfHost(req.headers.get("host"))], {
     headers: {
       "Content-Type": "text/html; charset=utf-8",
       "Cache-Control": "public, max-age=3600",

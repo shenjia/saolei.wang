@@ -1751,5 +1751,13 @@
   "经管理员复核，之前您在排行模式中出现的疑似作弊行为属于误报，现已恢复。给您带来不便，敬请谅解。": "After admin review, the suspected cheating in ranked mode was a false positive and has been restored. We apologize for the inconvenience.",
   "经系统检测，您在排行模式中存在作弊行为，已将您移入低信任用户组（7 天内上传录像每日限 5 部且需人工审核），排行模式禁用 7 天。如有异议请联系管理员。": "System detection found cheating in ranked mode: you have been moved to the low-trust group (uploads limited to 5/day with manual review for 7 days) and ranked mode is disabled for 7 days. Contact an admin if you wish to appeal.",
   "@管理后台": "",
-  "今日/累计调用次数": "Today / Total calls"
+  "今日/累计调用次数": "Today / Total calls",
+  "@扫雷人机验证闸（2026-12-15：英文站撞闸界面英文——全局弹窗 BotChallengeGate + /bot/challenge 独立页）": "",
+  "扫盘初级，证明你是真人": "Beginner minesweeper — prove you're human",
+  "换一局": "New game",
+  "关闭验证": "Close verification",
+  "正在取一张预生成盘面…": "Fetching a pre-generated board…",
+  "正在准备扫雷验证局…": "Preparing your verification board…",
+  "开局失败，请重试": "Failed to load the board, please retry",
+  "验证成功": "Verification passed"
 }

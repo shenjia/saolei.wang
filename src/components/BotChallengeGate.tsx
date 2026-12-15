@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { CaptchaAction } from "@/core/src/lib/captcha-board";
+import { useLocale, useT } from "./LocaleProvider";
 import { FlopSprites } from "./FlopSprites";
 import { LoginLink } from "./LoginLink";
 import { toast } from "./Toast";
@@ -91,6 +92,10 @@ function chordSet(board: Board, i: number): Set<number> {
 }
 
 export function BotChallengeGate() {
+  /* i18n（2026-12-15 张老师：英文站撞闸界面也应英文）——layout 的 LocaleProvider
+     包住本组件，useT() 按请求 Host 出译文；中文站原样零回归 */
+  const t = useT();
+  const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [board, setBoard] = useState<Board | null>(null);
   const [busy, setBusy] = useState(false);
@@ -166,12 +171,12 @@ export function BotChallengeGate() {
     // 不清空旧盘面：换局时旧局原地保留，新局到达后整盘替换（避免弹窗高度塌缩跳动）
     try {
       const res = await fetch("/api/bot/challenge", { method: "POST", cache: "no-store" });
-      if (!res.ok) throw new Error("开局失败，请重试");
+      if (!res.ok) throw new Error(t("开局失败，请重试"));
       const data = await res.json() as BoardResponse;
       token.current = data.token;
       setBoard(data);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "网络异常，请重试");
+      setError(e instanceof Error ? e.message : t("网络异常，请重试"));
     } finally {
       setBusy(false);
     }
@@ -242,14 +247,14 @@ export function BotChallengeGate() {
         await load();
         return;
       }
-      if (!res.ok) throw new Error("操作失败，请重试");
+      if (!res.ok) throw new Error(t("操作失败，请重试"));
       const data = await res.json() as DeltaResponse;
       token.current = data.token;
       const next = applyDelta(board, data);
       if (next.lost && data.mineCell === undefined) next.mineCell = board.mineCell;
       setBoard(next);
       if (next.won) {
-        toast("验证成功", "success");
+        toast(t("验证成功"), "success");
         const target = redirect.current;
         redirect.current = null;
         settle(true);
@@ -262,7 +267,7 @@ export function BotChallengeGate() {
         }, 650);
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "网络异常，请重试");
+      setError(e instanceof Error ? e.message : t("网络异常，请重试"));
     } finally {
       setBusy(false);
     }
@@ -273,8 +278,8 @@ export function BotChallengeGate() {
   return (
     <div className="mscap_overlay" role="presentation">
       <section className="mscap_modal" role="dialog" aria-modal="true" aria-labelledby="mscap_title">
-        <button type="button" className="mscap_close" onClick={close} aria-label="关闭验证">×</button>
-        <h2 id="mscap_title">扫盘初级，证明你是真人</h2>
+        <button type="button" className="mscap_close" onClick={close} aria-label={t("关闭验证")}>×</button>
+        <h2 id="mscap_title">{t("扫盘初级，证明你是真人")}</h2>
         {/* 换局按钮：首页「开始练习」同款扁平笑脸银灰凸起（flop 四态笑脸：胜=墨镜/负=僵尸） */}
         {/* 宽度与游戏区域一致：棋盘渲染宽 = cols×16 + 左右 2px 边框，zoom 1.5 等比 */}
         <button
@@ -287,7 +292,7 @@ export function BotChallengeGate() {
           <svg viewBox="0 0 260 260" width={24} height={24} aria-hidden="true">
             <use href={`#${face}`} />
           </svg>
-          <span>换一局</span>
+          <span>{t("换一局")}</span>
         </button>
         {board && (
           <div
@@ -304,11 +309,15 @@ export function BotChallengeGate() {
                     {board.cells.slice(y * board.width, (y + 1) * board.width).map((cell, x) => {
                       const i = y * board.width + x;
                       const dead = busy || board.won || board.lost;
+                      // 格子 aria（仅读屏用）：en 语序不同，按语言拼——zh 原文零回归
+                      const cellAria = locale === "en"
+                        ? `Row ${y + 1}, Column ${x + 1}`
+                        : `${y + 1} 行 ${x + 1} 列`;
                       return (
                         <td
                           key={x}
                           className={cellClass(cell)}
-                          aria-label={`${y + 1} 行 ${x + 1} 列`}
+                          aria-label={cellAria}
                           data-i={i}
                           onClick={() => {
                             if (suppressClick.current) {
@@ -378,11 +387,24 @@ export function BotChallengeGate() {
             <FlopSprites />
           </div>
         )}
-        {busy && !board && <p className="mscap_status">正在取一张预生成盘面…</p>}
+        {busy && !board && <p className="mscap_status">{t("正在取一张预生成盘面…")}</p>}
         {error && <p className="mscap_error">{error}</p>}
+        {/* 底部提示（金"2"高亮 + 登录链接混排）：英英语序不同不能按段查词典，
+            整句按语言出两版 JSX——中文版逐字未动 */}
         <p className="mscap_note">
-          完成后<span className="mscap_gold"> 2 </span>小时免验证，
-          <LoginLink>登录</LoginLink>后不再出现此提示
+          {locale === "en"
+            ? (
+              <>
+                Verification-free for<span className="mscap_gold"> 2 </span>hours after
+                passing — <LoginLink>log in</LoginLink> to stop seeing this notice
+              </>
+            )
+            : (
+              <>
+                完成后<span className="mscap_gold"> 2 </span>小时免验证，
+                <LoginLink>登录</LoginLink>后不再出现此提示
+              </>
+            )}
         </p>
       </section>
     </div>
