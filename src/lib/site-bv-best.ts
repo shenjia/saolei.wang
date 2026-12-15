@@ -224,40 +224,69 @@ export async function rebuildSiteBvBest(db: Db = prisma): Promise<{ rows: number
   }
 
   const now = BigInt(Math.floor(Date.now() / 1000));
-  await db.$executeRaw`DELETE FROM site_bv_best`;
-  if (accs.size > 0) {
-    await db.siteBvBest.createMany({
-      data: [...accs.entries()].map(([k, a]) => {
-        const [lv, bvs] = k.split(":");
-        return {
-          level: lv,
-          bv: Number(bvs),
-          timeMs: a.timeMs ?? 0,
-          timeVid: a.timeVid ?? BigInt(0),
-          timeNf: a.timeNf ?? false,
-          bvs: a.bvs ?? 0,
-          bvsVid: a.bvsVid ?? BigInt(0),
-          bvsNf: a.bvsNf ?? false,
-          stnb: a.stnb ?? 0,
-          stnbVid: a.stnbVid ?? BigInt(0),
-          stnbNf: a.stnbNf ?? false,
-          updateTime: now,
-        };
-      }),
+  // DELETE+INSERT 事务化：中断不落半表（2026-12-15 生产判例：部署后表空窗口期
+  // 钩子先行写入零星行 → 9 行世界被 24h 共享缓存钉住，beg/int 墙整天缺失）
+  const write = async (tx: Db) => {
+    await tx.$executeRaw`DELETE FROM site_bv_best`;
+    if (accs.size > 0) {
+      await tx.siteBvBest.createMany({
+        data: [...accs.entries()].map(([k, a]) => {
+          const [lv, bvs] = k.split(":");
+          return {
+            level: lv,
+            bv: Number(bvs),
+            timeMs: a.timeMs ?? 0,
+            timeVid: a.timeVid ?? BigInt(0),
+            timeNf: a.timeNf ?? false,
+            bvs: a.bvs ?? 0,
+            bvsVid: a.bvsVid ?? BigInt(0),
+            bvsNf: a.bvsNf ?? false,
+            stnb: a.stnb ?? 0,
+            stnbVid: a.stnbVid ?? BigInt(0),
+            stnbNf: a.stnbNf ?? false,
+            updateTime: now,
+          };
+        }),
+      });
+    }
+  };
+  if (db === prisma) {
+    await prisma.$transaction(async (tx) => {
+      await write(tx);
     });
+  } else {
+    await write(db);
   }
   return { rows: accs.size };
 }
 
+/** 并发重建锁（本模块私有，不与 queries.ts 的 singleFlight 共享注册表——
+ *  88c72b4 判例：全局注册表必须按被包装函数隔离）：并发首访只放一个重建，
+ *  其余共享同一 Promise，防并发 DELETE×N + createMany 主键冲突 */
+let inflightRebuild: Promise<{ rows: number }> | null = null;
+
+export function rebuildSiteBvBestExclusive(): Promise<{ rows: number }> {
+  if (!inflightRebuild) {
+    inflightRebuild = rebuildSiteBvBest().finally(() => {
+      inflightRebuild = null;
+    });
+  }
+  return inflightRebuild;
+}
+
 /** 全站 BV 墙读取（缓存回调）：
- *  · 表空自愈：rebuildSiteBvBest() 播种一次（首次部署/误清空兜底，同 getLevel3bvRanges 模式）
- *  · 保持者 JOIN user/video 带出（行内 exp_time/ranked 快照随纪录盘走）
- *  · 评级按 video_metric_dist bucket=-1 组分位现算（与个人纪录墙 rate() 同算法，
- *    组缺失/样本不足给 "?"——与收集墙 getUser3bvCollection 同语义） */
+ *  · 自愈播种：表空**或任一级别零行**时 rebuildSiteBvBestExclusive() 播种一次。
+ *    ⚠️ 只判表空不够——2026-12-15 生产判例：部署后指标钩子抢先写入 9 行 exp，
+ *    首个墙访客到达时表已非空 → 自愈永不触发 → 9 行世界被 24h 共享缓存钉住，
+ *    beg/int 墙整天缺失。级别行数判定：完整重建后三级别必有大量行（每级别每个
+ *    BV 组都有关录像），任一为零即视作未完成播种 */
 async function fetchSiteBvWall(): Promise<Record<WallLevel, SiteBvWallCell[]>> {
   let rows = await prisma.siteBvBest.findMany();
-  if (rows.length === 0) {
-    await rebuildSiteBvBest();
+  const perLevel = new Map<string, number>();
+  for (const r of rows) perLevel.set(r.level, (perLevel.get(r.level) ?? 0) + 1);
+  const underseeded = LEVELS3.some((lv) => (perLevel.get(lv) ?? 0) === 0);
+  if (rows.length === 0 || underseeded) {
+    await rebuildSiteBvBestExclusive();
     rows = await prisma.siteBvBest.findMany();
   }
 
