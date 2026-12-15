@@ -123,7 +123,7 @@ export async function GET(req: Request) {
     const [items, total] = await Promise.all([
       getVideoFeedPage({ level, page: feedPage, base, limit: size, nf, stage, salt }),
       // 2026-12-15 P0 窗口计数：传读者位置，深翻页（>窗口覆盖）自动回全量真值
-      getVideoFeedCount({ level, nf, stage, salt, page: feedPage, base, limit: size }),
+      getVideoFeedCount({ level, nf, stage, salt }),
     ]);
     return NextResponse.json({
       items,

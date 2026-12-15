@@ -455,7 +455,8 @@ const fetchHomeNewsCached = singleFlight(
     // 改 home 口径必须升版本换键，否则旧缓存条目（含纯保底行）最长 5 分钟不更新
     // v4：2026-12-11 首页同人合并（被合并行出流 + recordTimes24h 新字段）
     // v5：2026-12-12 白名单撤 STAR(54)/NEWBIE(10)——「全部」档不再显示这两类（张老师定）
-    ["home-news-live-v5"],
+    // v6：2026-12-15 新闻流窗口化（getNews home raw FROM 改最近 1000 行，见 newsFeedFrom）
+    ["home-news-live-v6"],
     { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
   )
 );
@@ -471,7 +472,8 @@ export async function getNewbies(salt = "", limit = HOME_NEWBIE_NUMBER): Promise
 const fetchHomeNewsStageCached = singleFlight(
   unstable_cache(
     async (salt: string, stage: FeedStage, limit: number) => getNews({ limit, home: true, stage }),
-    ["home-news-stage-v1"],
+    // v2：2026-12-15 新闻流窗口化（getNews stage raw FROM 改最近 1000 行，见 newsFeedFrom）
+    ["home-news-stage-v2"],
     { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
   )
 );
@@ -1508,12 +1510,16 @@ function newsFeedSqlParts(opts: NewsFeedSqlOpts, gate?: HomeBvsGate): { conds: s
 }
 
 /** 阶段筛选路径的公共 FROM（vi 别名供 newsPromotedExpSql 使用） */
-const NEWS_STAGE_FROM = "news n LEFT JOIN video_info vi ON vi.id = n.reference";
+// 首页新闻流窗口行数（2026-12-15 张老师拍板「新闻直接明确取最近 1000 条，永不扫全表」）：
+// home / stage 的 getNews / getNewsPage / getNewsCount 三处共用 newsFeedFrom，单点生效。
+// FROM 换「最近 1000 行」子查询后，keyset 游标 / OFFSET 深翻页在窗口内自然工作——
+// 翻过窗口边界即空流（到底语义，完整的动态去个人主页看）。计数同窗（毫秒级），
+// home_metric 物化层保留，重算成本同降 ~300 倍（原 home 口径 count 全扫 1.8s+）。
+const NEWS_WINDOW_ROWS = 1000;
 
-/** 动态流 raw 路径的 FROM：阶段档要按关联录像 real_time 求有效评定时间（LEFT JOIN video_info）；
- *  首页「全部」档（home 且无 stage，2026-12-11 同人合并起也走 raw）不需要 join，裸表免空耗 */
 function newsFeedFrom(stage?: FeedStage): string {
-  return stage ? NEWS_STAGE_FROM : "news n";
+  const win = `(SELECT * FROM news ORDER BY create_time DESC, id DESC LIMIT ${NEWS_WINDOW_ROWS}) n`;
+  return stage ? `${win} LEFT JOIN video_info vi ON vi.id = n.reference` : win;
 }
 
 /** getNews 行装配所需的最小字段：Prisma 行与 stage 路径 raw 行的公共形状
@@ -2082,7 +2088,8 @@ const fetchNewsCountNoUser = singleFlight(
   // total 仅用于页码滑条 maxPage 与 hasMore，滞后 5 分钟无感（新动态多一页晚 5 分钟可翻）
   // v12：2026-12-11 首页同人合并——被合并掉的行不再计数，换键防旧总数滞后
   // v13：2026-12-12 白名单撤 STAR(54)/NEWBIE(10)——home 计数行集同变（张老师定）
-  ["news-count-v13"],
+  // v14：2026-12-15 新闻流窗口化——home/stage 计数改「最近 1000 行内 COUNT」（永不扫全表）
+  ["news-count-v14"],
     { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
   )
 );
@@ -2092,8 +2099,9 @@ const fetchNewsCountLive = singleFlight(
   unstable_cache(
     async (salt: string, opts: Omit<Parameters<typeof getNewsCountImpl>[0], "userId">) =>
       getNewsCountImpl(opts),
-    // v5 与 fetchNewsCountNoUser v13 同步（白名单撤 STAR/NEWBIE；v4＝首页同人合并）
-    ["news-count-live-v5"],
+    // v6 与 fetchNewsCountNoUser v14 同步（v5＝白名单撤 STAR/NEWBIE；v4＝首页同人合并；
+    // v6＝2026-12-15 新闻流窗口化，home 计数改最近 1000 行内 COUNT）
+    ["news-count-live-v6"],
     { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
   )
 );
@@ -2897,12 +2905,14 @@ function videoStageCond(stage: FeedStage): string {
  *  判法：LIMIT 多取 1 行哨兵——取到第 need 条即覆盖；取不到时分不清「窗口太短」还是
  *  「本页恰是末页」，一律按可能太短处理：直接回落全量（= 原实现，必正确）。
  *  成本结构（本地实测取最近 N 行的代价）：N≤2000 → 1–3ms（索引倒序扫够数即停）；
- *  N=4000 起跳到 263ms+（断崖）。故窗口**恒取 2000 行这一档**——能覆盖就零成本命中，
- *  覆盖不了（深页/稀疏筛选）直接全量，不落在「付大代价却省不多」的坏区间。
- *  2000 行窗口约产出 470 条去重结果 ≈ 覆盖前 ~23 页，即绝大多数真实流量。
+ *  N=4000 起跳到 263ms+（断崖）。
  *  ⚠️ 2026-12-15 P0 起**计数侧同步窗口化**：fetchFeedCountWindowImpl 用同一窗口身份
- *  计数（「窗口值 ≡ 全量结果前缀长度」），深翻页才回全量真值（fetchFeedCountFull）。 */
-const FEED_WINDOW_ROWS = 2000;
+ *  计数（「窗口值 ≡ 全量结果前缀长度」）。
+ *  ⚠️ 2026-12-15 二次拍板（张老师）：首页发现流**明确只取最新 1000 条，永不扫全表**——
+ *  「首页录像流本身就不需要完整，完整的应去录像页看」。窗口 2000→1000，原「取不满
+ *  回落全量」分支删除：窗口内凑不满一页即到底（返回窗口内的行），深页位置直接剪枝
+ *  返回空；计数恒回窗口值（封顶语义），原深翻页全量兜底 fetchFeedCountFull 退役。 */
+const FEED_WINDOW_ROWS = 1000;
 
 const fetchFeedDedupIdsImpl = async (
   level: VideoLevel | "all",
@@ -2946,19 +2956,18 @@ const fetchFeedDedupIdsImpl = async (
   };
   const toIds = (rows: { id: bigint }[]) => rows.slice(0, limit).map((r) => N(r.id));
   // 哨兵：多取 1 行。窗口版取满 limit+1 条 = 窗口足够覆盖本页（且后面还有）；
-  // 取不满 = 分不清窗口太短还是本页即末页 → 回落全量拿真值（末页/深页 = 原行为，不劣化）
-  // 先验剪枝：窗口 M 行最多产出 M 条去重结果（每条至少占 1 行），need > M 必然取不到，
-  // 不白跑窗口直接全量（否则深页多付一次 ~70ms，本地实测慢 22–24%）。
-  if (offset + limit + 1 <= FEED_WINDOW_ROWS) {
-    const rows = await run(FEED_WINDOW_ROWS);
-    if (rows.length > limit) return toIds(rows);
-  }
-  return toIds(await run(null));
+  // 取不满 = 窗口内去重结果不足（末页）→ 返回窗口内的行（到顶截断）。
+  // 2026-12-15 二次拍板（张老师）：**永不扫全表**——原「取不满回落全量 run(null)」分支
+  // 删除；先验剪枝：窗口 M 行最多产出 M 条去重结果（每条至少占 1 行），need > M 必然
+  // 取不到，不白跑窗口直接返回空（深页位置 = 已翻过流底，完整的去 /video 看）。
+  if (offset + limit + 1 > FEED_WINDOW_ROWS) return [];
+  return toIds(await run(FEED_WINDOW_ROWS));
 };
 // 2026-11-09 登录态实时化：salt 进键（访客 "" = 原键空间）；2026-11-25 纪录盘集合
 // 并入待审 record_pending（SQL 口径变更），键升 v5 避免部署后命中旧缓存结果
+// v6：2026-12-15 窗口 1000 + 永不回落全量（二次拍板），结果集口径变，换键防旧缓存
 const fetchFeedDedupIds = singleFlight(
-  unstable_cache(fetchFeedDedupIdsImpl, ["feed-dedup-v5"], {
+  unstable_cache(fetchFeedDedupIdsImpl, ["feed-dedup-v6"], {
     revalidate: REVALIDATE_HOME_CACHE,
     // 审核联动（2026-11-09）：一键过/屏蔽后审核收口 revalidateTag("home-video-feed")
     // 即时打脏 + kick 预热重建，不等 300s TTL（屏蔽录像最长 5 分钟仍挂首页的根因）
@@ -2966,117 +2975,59 @@ const fetchFeedDedupIds = singleFlight(
   })
 );
 
-/** 全量精确计数实现（2026-12-15 P0 起仅作深翻页兜底，见 fetchFeedCountFull）。
- *  首页发现流去重总数（与 fetchFeedDedupIds 口径严格一致）：
- *  Σ 每组 (用户,级别) 的 min(非纪录盘数, 配额) + 纪录盘总数。
- *  【2026-12-03 计划翻转治理·单遍聚合改写】原「两条 COUNT 分支各扫一遍 video」形态
- *  （NOT IN 分支 + IN 分支）在优化器计划翻转后单条 avg 2.7–4.9s、rE/次 39–82 万
- *  （慢日志实证），生产 ANALYZE TABLE 不回退（noflag=1 占 36% 后索引失宜，属优化器
- *  理性选择）。改写为单遍聚合恒等式：每行要么在 pb 要么不在，故
- *    min(非pb数, 配额) + pb数 ≡ min(总数 − pb数, 配额) + pb数
- *  一次 join + 一次 GROUP BY 同时算齐（WITH pb 物化一次共享）。生产 A/B 实测
- *  （12-03 00:2x 低谷，结果逐位一致 28128/83172 两口径）：noflag 变体 3.0s→1.6s、
- *  全部版 2.4s→1.4s，且耗时不再随优化器计划翻转波动（驱动形态只剩「video 扫一遍」）。
- *  反向驱动（vi.noflag_idx 驱动 2.4s）、CTE 仅共享 pb（2.6s）、NOT EXISTS 反连接
- *  （2.7s）均实测更劣或无增益，弃。 */
-const computeFeedQuotaImpl = async (
-  level: VideoLevel | "all",
-  nf: boolean,
-  stage: FeedStage,
-  /** 登录态实时盐（2026-11-09）：仅作 unstable_cache 键成分，SQL 逻辑不使用 */
-  salt = ""
-): Promise<number> => {
-  void salt;
-  const lvCond = level !== "all" ? ` AND v.level = '${assertVideoLevel(level)}'` : "";
-  // 与 fetchFeedDedupIdsImpl 完全同款 join/条件口径（保证行集与计数一致）；
-  // lvCond/stCond 引用 v./vi. 别名，故必须留在 vids CTE 内层原位
-  const needsVi = nf || stage !== "";
-  const viJoin = needsVi ? ` JOIN video_info vi ON vi.id = v.id${nf ? " AND vi.noflag = 1" : ""}` : "";
-  const stCond = stage !== "" ? videoStageCond(stage) : "";
-  const rows = await prisma.$queryRawUnsafe<{ c: bigint }[]>(`
-    WITH pb AS (${PB_VIDEO_IDS_BODY_SQL}),
-    vids AS (
-      SELECT v.id, v.user, v.level FROM video v${viJoin}
-      WHERE v.status <> ${VIDEO_STATUS.BANNED}${lvCond}${stCond}
-    )
-    SELECT COALESCE(SUM(LEAST(t.cnt - t.pb_cnt, ${FEED_USER_LEVEL_QUOTA}) + t.pb_cnt), 0) AS c
-    FROM (
-      SELECT m.user, m.level, COUNT(*) AS cnt, SUM(m.id IN (SELECT id FROM pb)) AS pb_cnt
-      FROM vids m
-      GROUP BY m.user, m.level
-    ) t
-  `);
-  return N(rows[0]?.c);
-};
-
 /** 首页发现流去重总数——**窗口计数**（2026-12-15 张老师拍板，扫表治理 P0）。
- *  旧口径全量聚合（computeFeedQuotaImpl，40 万行 GROUP BY ×6 组合）曾走
- *  video_feed_quota 物化层：每次上传/审核把 6 行全标脏 → 后台刷新器逐组合重算
- *  （单条 1~2.4s），慢日志实证 521 条 / 689s = 当日全部慢 SQL 的 72%，全站动态页
- *  被波次顶到秒级——物化层退役，改与取行（fetchFeedDedupIds）同构的窗口计数。
+ *  旧口径全量聚合（40 万行 GROUP BY ×6 组合）曾走 video_feed_quota 物化层：每次上传/审核
+ *  把 6 行全标脏 → 后台刷新器逐组合重算（单条 1~2.4s），慢日志实证 521 条 / 689s =
+ *  当日全部慢 SQL 的 72%，全站动态页被波次顶到秒级——物化层退役，改与取行
+ *  （fetchFeedDedupIds）同构的窗口计数。
  *  正确性地基 = 2026-11-28 A 方案判例的自然推论：窗口内某行的 rn 只取决于比它更新的
  *  同组行（必然同在窗口），故「窗口内去重计数」≡「全量去重结果 ∩ 窗口」≡ 全量结果
- *  列表的**前缀长度**——读者位置 (offset+limit) ≤ 窗口值时，窗口值对该读者就是精确总数。
- *  成本：索引倒序扫 2000 行 + 2001 行哨兵计数，实测 1~3ms（同 fetchFeedDedupIds 窗口档）。
- *  封顶语义：video 总行数 > 窗口（哨兵 scanned=2001）时 capped=true，窗口值是下界；
- *  窗口不满 2000 行（录像总量少）时窗口值 = 全量精确值，零误差。
- *  深翻页兜底（张老师口径「只有用户翻页时再尝试扫表」）：消费端位置超出窗口覆盖时
- *  才跑全量聚合（fetchFeedCountFull，5min 缓存全局复用），低频路径。 */
+ *  列表的**前缀长度**——窗口值即首页流可见的总数。
+ *  成本：索引倒序扫 1000 行聚合，实测 1~3ms（同 fetchFeedDedupIds 窗口档）。
+ *  ⚠️ 2026-12-15 二次拍板（张老师）：**永不扫全表**——原深翻页全量兜底
+ *  （computeFeedQuotaImpl / fetchFeedCountFull）整体退役，计数恒回窗口值（封顶语义）；
+ *  窗口不满 1000 行（录像总量少）时窗口值 = 全量精确值，零误差。 */
 const fetchFeedCountWindowImpl = async (
   level: VideoLevel | "all",
   nf: boolean,
   stage: FeedStage,
   /** 登录态实时盐：仅作 unstable_cache 键成分，SQL 逻辑不使用 */
   salt = ""
-): Promise<{ c: number; capped: boolean }> => {
+): Promise<number> => {
   void salt;
   const lvCond = level !== "all" ? ` AND v.level = '${assertVideoLevel(level)}'` : "";
   // 与 fetchFeedDedupIdsImpl 完全同款 join/条件口径（保证行集与计数一致）
   const needsVi = nf || stage !== "";
   const viJoin = needsVi ? ` JOIN video_info vi ON vi.id = v.id${nf ? " AND vi.noflag = 1" : ""}` : "";
   const stCond = stage !== "" ? videoStageCond(stage) : "";
-  const rows = await prisma.$queryRawUnsafe<{ c: bigint; scanned: bigint }[]>(`
+  const rows = await prisma.$queryRawUnsafe<{ c: bigint }[]>(`
     WITH pb AS (${PB_VIDEO_IDS_BODY_SQL}),
     vids AS (
       SELECT v.id, v.user, v.level FROM
         (SELECT * FROM video ORDER BY create_time DESC, id DESC LIMIT ${FEED_WINDOW_ROWS}) v${viJoin}
       WHERE v.status <> ${VIDEO_STATUS.BANNED}${lvCond}${stCond}
     )
-    SELECT
-      COALESCE((SELECT SUM(LEAST(t.cnt - t.pb_cnt, ${FEED_USER_LEVEL_QUOTA}) + t.pb_cnt) FROM (
-        SELECT m.user, m.level, COUNT(*) AS cnt, SUM(m.id IN (SELECT id FROM pb)) AS pb_cnt
-        FROM vids m GROUP BY m.user, m.level
-      ) t), 0) AS c,
-      (SELECT COUNT(*) FROM (
-        SELECT id FROM video ORDER BY create_time DESC, id DESC LIMIT ${FEED_WINDOW_ROWS + 1}
-      ) z) AS scanned
+    SELECT COALESCE((SELECT SUM(LEAST(t.cnt - t.pb_cnt, ${FEED_USER_LEVEL_QUOTA}) + t.pb_cnt) FROM (
+      SELECT m.user, m.level, COUNT(*) AS cnt, SUM(m.id IN (SELECT id FROM pb)) AS pb_cnt
+      FROM vids m GROUP BY m.user, m.level
+    ) t), 0) AS c
   `);
-  return { c: N(rows[0]?.c), capped: N(rows[0]?.scanned) > FEED_WINDOW_ROWS };
+  return N(rows[0]?.c);
 };
 
 // v7：2026-12-15 窗口计数（quota 物化层退役，键升版防命中旧缓存形态）
+// v8：2026-12-15 二次拍板——窗口 1000 + 深翻页全量兜底退役（返回值简化为 number）
 const fetchFeedCountWindow = singleFlight(
-  unstable_cache(fetchFeedCountWindowImpl, ["feed-count-window-v7"], {
+  unstable_cache(fetchFeedCountWindowImpl, ["feed-count-window-v8"], {
     revalidate: REVALIDATE_HOME_CACHE,
     tags: ["home-video-feed"], // 审核收口即时打脏（同 fetchFeedDedupIds）
   })
 );
 
-/** 全量精确计数（深翻页兜底专用）：原 computeFeedQuotaImpl SQL 原样保留，仅当读者
- *  位置超出窗口覆盖时才跑（低频）；5min 缓存 + 全局单飞，扫一次全天最多复用。 */
-const fetchFeedCountFull = singleFlight(
-  unstable_cache(computeFeedQuotaImpl, ["feed-count-full-v1"], {
-    revalidate: 300,
-    tags: ["home-video-feed"],
-  })
-);
-
 /** 首页「最新录像」发现流总数（去重口径，2026-10-23）——
  *  仅首页 SSR 与 /api/video/more 的 feedPage 分支使用；/video 列表仍用 getVideoCount 全量口径。
- *  2026-12-15 P0：窗口计数 + 深翻页真值兜底（见 fetchFeedCountWindowImpl 注）。
- *  传 page/base/limit 时按读者位置判定：位置在窗口覆盖内（offset+limit ≤ 窗口值）
- *  窗口值即精确；超出且封顶时回全量真值（5min 缓存）。不传位置（首页 SSR / 预热）
- *  恒回窗口值——首页第 1 页位置恒在覆盖内，语义不变。
+ *  2026-12-15：窗口计数（最近 1000 条内精确，封顶语义），永不扫全表——首页发现流
+ *  本就不需要完整，完整的去 /video 看（张老师二次拍板）。
  *  salt（2026-11-09 登录态实时盐，服务端取，不信客户端参数）：登录态随水位即时重建。 */
 export async function getVideoFeedCount(
   opts: {
@@ -3086,10 +3037,6 @@ export async function getVideoFeedCount(
     salt?: string;
     /** 「关注」筛选（2026-11-18）：只数关注目标们的录像（全量不去重口径） */
     followeeOf?: number;
-    /** 读者位置（2026-12-15）：翻页消费端传 page/base/size，供深翻页真值判定 */
-    page?: number;
-    base?: number;
-    limit?: number;
   } = {}
 ): Promise<number> {
   if (opts.followeeOf) {
@@ -3099,15 +3046,7 @@ export async function getVideoFeedCount(
   const nf = opts.nf === true;
   const stage = opts.stage ?? "";
   const salt = opts.salt ?? "";
-  const win = await fetchFeedCountWindow(level, nf, stage, salt);
-  if (opts.page == null || !opts.base || !opts.limit) return win.c;
-  if (!win.capped) return win.c; // 窗口未吃满 = 全量精确值，任何位置都精确
-  const offset = (opts.page - 1) * opts.base;
-  // 读者位置超出窗口覆盖（>前 ~23 页）：窗口值只是下界，回全量真值（低频 + 5min 复用）
-  if (offset + opts.limit > win.c) {
-    return fetchFeedCountFull(level, nf, stage, salt);
-  }
-  return win.c;
+  return fetchFeedCountWindow(level, nf, stage, salt);
 }
 
 /** 「关注」录像流（2026-11-18 张老师需求）：关注目标们的全部录像，上传时间倒序，
@@ -3265,36 +3204,58 @@ const HOT_VIDEO_QUALITY_MAX = 1.4;
  * 乘 STNB 质量系数，并按发布时长做重力衰减。
  * 热度 = (点击量 + 有效评论数 × 20) × clamp(√(STNB/100), 0.7, 1.4) / (发布天数 + 1)^1.2；
  * 评论只计 NORMAL，且 c.user <> v.user，排除作者自评（包括在自己录像下回复他人）对热度的影响。
- * 屏蔽录像仍不进前台。30 天窗口保留（约束候选集规模），衰减到第 30 天时
- * 热度已缩水约 56 倍，出窗不再产生名次跳变。
+ * 屏蔽录像仍不进前台。30 天窗口保留作**渐进扫描外边界**（2026-12-15 张老师拍板：候选
+ * 从最新 1000 行起步、凑不满再每次追加 1000，取够为止，永不一次扫全候选集）；衰减到
+ * 第 30 天时热度已缩水约 56 倍，出窗不再产生名次跳变。
  */
+/** 热门录像窗口渐进扫描步长（2026-12-15 张老师拍板）：不再对 30 天全候选集（≈13 万行
+ *  JOIN + 每行评论数相关子查询）排序，从最新 1000 行开始，窗口内凑不满 limit 再每次
+ *  往前追加 1000 行整体重评，取够为止（或 30 天候选耗尽）。排序含时间重力衰减、
+ *  越新越占优——从最新往旧扫天然对齐榜单语义；30 天 cutoff 保留作扫描外边界。 */
+const HOT_SCAN_STEP = 1000;
+
 async function getHotVideosImpl(limit = 10): Promise<VideoListItem[]> {
   const cutoff = BigInt(Math.floor(Date.now() / 1000) - HOT_VIDEO_WINDOW_SECONDS);
   const safeLimit = Math.max(1, Math.floor(limit));
-  const rows = await prisma.$queryRaw<{ id: bigint }[]>`
-    WITH hot_candidates AS (
-      SELECT v.id, v.create_time, vs.clicks,
-        COALESCE(NULLIF(m.stnb, 0), ${HOT_VIDEO_STNB_REF}) AS stnb,
-        (SELECT COUNT(*) FROM comment c
-         WHERE c.video = v.id AND c.status = ${COMMENT_STATUS.NORMAL} AND c.user <> v.user
-        ) AS external_comments
-      FROM video v
-      JOIN video_stat vs ON vs.id = v.id
-      LEFT JOIN video_metrics m ON m.id = v.id
-      WHERE v.status <> ${VIDEO_STATUS.BANNED} AND v.create_time >= ${cutoff}
-    )
-    SELECT id FROM hot_candidates
-    ORDER BY (clicks + external_comments * ${HOT_VIDEO_COMMENT_WEIGHT})
-      * LEAST(GREATEST(SQRT(stnb / ${HOT_VIDEO_STNB_REF}), ${HOT_VIDEO_QUALITY_MIN}), ${HOT_VIDEO_QUALITY_MAX})
-      / POW((UNIX_TIMESTAMP() - create_time) / 86400 + 1, ${HOT_VIDEO_GRAVITY}) DESC,
-      id DESC
-    LIMIT ${safeLimit}`;
-  return getVideosByIds(rows.map((r) => N(r.id)));
+  // 值走 Prisma.sql 参数化片段；结构位（ORDER BY / LIMIT 数字）用 Prisma.raw 内部常量拼接
+  const conds = Prisma.sql`v.status <> ${VIDEO_STATUS.BANNED} AND v.create_time >= ${cutoff}`;
+  const orderSql = Prisma.raw("v.create_time DESC, v.id DESC");
+  let ids: number[] = [];
+  for (let win = HOT_SCAN_STEP; ; win += HOT_SCAN_STEP) {
+    const rows = await prisma.$queryRaw<{ id: bigint; scanned: bigint }[]>`
+      WITH hot_candidates AS (
+        SELECT v.id, v.create_time, vs.clicks,
+          COALESCE(NULLIF(m.stnb, 0), ${HOT_VIDEO_STNB_REF}) AS stnb,
+          (SELECT COUNT(*) FROM comment c
+           WHERE c.video = v.id AND c.status = ${COMMENT_STATUS.NORMAL} AND c.user <> v.user
+          ) AS external_comments
+        FROM (SELECT * FROM video v WHERE ${conds} ORDER BY ${orderSql} LIMIT ${Prisma.raw(String(win))}) v
+        JOIN video_stat vs ON vs.id = v.id
+        LEFT JOIN video_metrics m ON m.id = v.id
+      )
+      SELECT id,
+        (SELECT COUNT(*) FROM (
+          SELECT id FROM video v WHERE ${conds} ORDER BY ${orderSql} LIMIT ${Prisma.raw(String(win))}
+        ) z) AS scanned
+      FROM hot_candidates
+      ORDER BY (clicks + external_comments * ${HOT_VIDEO_COMMENT_WEIGHT})
+        * LEAST(GREATEST(SQRT(stnb / ${HOT_VIDEO_STNB_REF}), ${HOT_VIDEO_QUALITY_MIN}), ${HOT_VIDEO_QUALITY_MAX})
+        / POW((UNIX_TIMESTAMP() - create_time) / 86400 + 1, ${HOT_VIDEO_GRAVITY}) DESC,
+        id DESC
+      LIMIT ${Prisma.raw(String(safeLimit))}`;
+    ids = rows.map((r) => N(r.id));
+    if (rows.length >= safeLimit) break; // 窗口内已凑够
+    // 窗口内不足且 30 天候选已耗尽（scanned < win）→ 全候选已评，就这些
+    if (N(rows[0]?.scanned) < win) break;
+    // 否则往前追加 1000 行整体重评（下一轮循环）
+  }
+  return getVideosByIds(ids);
 }
 
 // 2026-10-28 v10：衰减分母改按发布天数+1（张老师指令），升键作废旧缓存
 // 2026-11-03 首页缓存永续化：60→REVALIDATE_HOME_CACHE
-const fetchHotVideos = singleFlight(unstable_cache(getHotVideosImpl, ["hot-videos-v10"], { revalidate: REVALIDATE_HOME_CACHE }));
+// v11：2026-12-15 渐进扫描（张老师拍板）——候选集从 30 天全量改最新 1000 行起步
+const fetchHotVideos = singleFlight(unstable_cache(getHotVideosImpl, ["hot-videos-v11"], { revalidate: REVALIDATE_HOME_CACHE }));
 
 /** 席位数默认值即 config.HOME_HOT_VIDEO_NUMBER（page 与预热零参调用天然同参） */
 export async function getHotVideos(limit = HOME_HOT_VIDEO_NUMBER): Promise<VideoListItem[]> {
@@ -3305,14 +3266,20 @@ registerPreheat("hot-videos", REVALIDATE_HOME_CACHE, () => getHotVideos());
 // ---------- 首页「稀有地图」板块（2026-12-11 张老师定，dev 先行） ----------
 //
 // 收集所在级别 3BV 出现概率 < 0.01% 的录像（概率数据同个人主页 BV 收集墙，
-// 稀有值集合与稀有倍数见 lib/bbv-probability.ts）。不限上传时间——候选全集仅数千条，
-// 全量取回内存排序；缓存 5 分钟 + 自驱预热（同热门录像）。
+// 稀有值集合与稀有倍数见 lib/bbv-probability.ts）。不限上传时间，但**永不扫全表**
+// （2026-12-15 张老师拍板）：从最新 1000 行开始找稀有候选，凑不满 5 条每次往前追加
+// 1000 行，取够为止；缓存 1 小时 + 审核收口即时打脏（同热门录像形态）。
 // 稀有度 = 稀有倍数（0.01% ÷ 出现概率）× STNB 质量系数 ÷ (发布天数 + 1)^1.2
 // ——与热门录像同构：热门的「点击 + 评论×20」项换成稀有倍数，质量系数与时间重力衰减
 // 原样复用（越稀有、越新、成绩越好越占优）。
 // 低于级别 3BV 下限的运气盘（初 1 / 中 29 以下 / 高 99 以下）恰是最稀有的地图，照常纳入
 // ——本板块衡量地图稀有度，不涉及成绩登记。屏蔽录像不进前台。改口径必须升 rare-videos 缓存键。
 const HOME_RARE_VIDEO_NUMBER = 5;
+
+/** 稀有地图窗口渐进扫描步长（2026-12-15 张老师拍板）：不再全表扫稀有值集（候选全集
+ *  仅数千条但驱动侧要过滤整张 video），从最新 1000 行开始，稀有候选凑不满 5 条再每次
+ *  往前追加 1000 行，取够为止（或全表耗尽——候选全集仅数千条，正常 1~2 轮收敛）。 */
+const RARE_SCAN_STEP = 1000;
 
 async function getRareVideosImpl(): Promise<VideoListItem[]> {
   // 各级别「level + 稀有 3BV 值 IN 列表」条件（值来自站内常量表，非用户输入，全程参数化）
@@ -3324,27 +3291,48 @@ async function getRareVideosImpl(): Promise<VideoListItem[]> {
     }
   }
   const nowSec = Math.floor(Date.now() / 1000);
-  const rows = await prisma.$queryRaw<
-    { id: bigint; level: string; b3bv: number | bigint; stnb: number | null; ct: number | bigint }[]
-  >`
-    SELECT v.id, v.level, vi.board_3bv AS b3bv,
-      COALESCE(NULLIF(m.stnb, 0), ${HOT_VIDEO_STNB_REF}) AS stnb,
-      v.create_time AS ct
-    FROM video v
-    JOIN video_info vi ON vi.id = v.id
-    LEFT JOIN video_metrics m ON m.id = v.id
-    WHERE v.status <> ${VIDEO_STATUS.BANNED}
-      AND (${Prisma.join(condParts, " OR ")})`;
+  const orderSql = Prisma.raw("v.create_time DESC, v.id DESC");
+  const rareCond = Prisma.join(condParts, " OR ");
+  // 屏蔽录像不进前台（原口径保留）：窗口子查询与 scanned 判定共用「非屏蔽」行集，同构
+  const notBanned = Prisma.sql`v.status <> ${VIDEO_STATUS.BANNED}`;
   const scored: { id: number; score: number }[] = [];
-  for (const r of rows) {
-    const rarity = bbvRarity(r.level as VideoLevel, N(r.b3bv));
-    if (rarity == null) continue;
-    const quality = Math.min(
-      Math.max(Math.sqrt(N(r.stnb) / HOT_VIDEO_STNB_REF), HOT_VIDEO_QUALITY_MIN),
-      HOT_VIDEO_QUALITY_MAX
-    );
-    const days = (nowSec - N(r.ct)) / 86400 + 1;
-    scored.push({ id: N(r.id), score: (rarity * quality) / Math.pow(days, HOT_VIDEO_GRAVITY) });
+  for (let win = RARE_SCAN_STEP; ; win += RARE_SCAN_STEP) {
+    const winSql = Prisma.raw(String(win));
+    const rows = await prisma.$queryRaw<
+      { id: bigint; level: string; b3bv: number | bigint; stnb: number | null; ct: number | bigint; scanned: bigint }[]
+    >`
+      SELECT v.id, v.level, vi.board_3bv AS b3bv,
+        COALESCE(NULLIF(m.stnb, 0), ${HOT_VIDEO_STNB_REF}) AS stnb,
+        v.create_time AS ct,
+        (SELECT COUNT(*) FROM (
+          SELECT id FROM video v WHERE ${notBanned} ORDER BY ${orderSql} LIMIT ${winSql}
+        ) z) AS scanned
+      FROM (SELECT * FROM video v WHERE ${notBanned} ORDER BY ${orderSql} LIMIT ${winSql}) v
+      JOIN video_info vi ON vi.id = v.id
+      LEFT JOIN video_metrics m ON m.id = v.id
+      WHERE (${rareCond})`;
+    for (const r of rows) {
+      const rarity = bbvRarity(r.level as VideoLevel, N(r.b3bv));
+      if (rarity == null) continue;
+      const quality = Math.min(
+        Math.max(Math.sqrt(N(r.stnb) / HOT_VIDEO_STNB_REF), HOT_VIDEO_QUALITY_MIN),
+        HOT_VIDEO_QUALITY_MAX
+      );
+      const days = (nowSec - N(r.ct)) / 86400 + 1;
+      scored.push({ id: N(r.id), score: (rarity * quality) / Math.pow(days, HOT_VIDEO_GRAVITY) });
+    }
+    if (scored.length >= HOME_RARE_VIDEO_NUMBER) break; // 窗口内已凑够
+    // 窗口内不足且全表已耗尽（scanned < win）→ 候选全集已扫，就这些；
+    // 主查询空行（rows.length=0，窗口内无稀有候选）时单独跑一次轻量判定避免无限翻倍
+    if (rows.length) {
+      if (N(rows[0].scanned) < win) break;
+    } else {
+      const z = await prisma.$queryRaw<{ scanned: bigint }[]>`
+        SELECT COUNT(*) AS scanned FROM (
+          SELECT id FROM video v WHERE ${notBanned} ORDER BY ${orderSql} LIMIT ${winSql}
+        ) s`;
+      if (N(z[0]?.scanned) < win) break;
+    }
   }
   scored.sort((a, b) => b.score - a.score || b.id - a.id);
   return getVideosByIds(scored.slice(0, HOME_RARE_VIDEO_NUMBER).map((s) => s.id));
@@ -3355,10 +3343,12 @@ async function getRareVideosImpl(): Promise<VideoListItem[]> {
 // 反而 cost 384478 > 原 193858（覆盖索引范围扫 37.6 万行），video 侧 FORCE INDEX
 // 亦 232343 > 原值——「加索引」无收益，故改降频：5 分钟 → 1 小时，并随审核收口
 // tag "home-news" 即时打脏（形态同 BV 收集 3600s + tags）。预热 TTL 同步 3600。
+// v3：2026-12-15 渐进扫描（张老师拍板）——全表扫稀有值集改最新 1000 行起步、
+// 取够为止（RARE_SCAN_STEP），结果集口径变，换键防旧缓存。
 const fetchRareVideos = singleFlight(
   unstable_cache(
     () => readMetric<VideoListItem[]>("rare-videos", getRareVideosImpl, 3600),
-    ["rare-videos-v2"],
+    ["rare-videos-v3"],
     { revalidate: 3600, tags: ["home-news"] }
   )
 );

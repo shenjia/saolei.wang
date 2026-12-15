@@ -9,7 +9,7 @@
 // · tag "home-news"（挂点在 queries.ts）：首页动态流（home-news-v1）、新兵动态
 //   （home-newbies-v1）、首页动态总数（news-count-v9；板块计数条目一并标脏、
 //   访问时按原 TTL 语义重建，无额外成本）。
-// · tag "home-news" 另覆盖稀有地图板块（rare-videos-v2，2026-12-12 起 1h 缓存 +
+// · tag "home-news" 另覆盖稀有地图板块（rare-videos-v3，2026-12-12 起 1h 缓存 +
 //   审核收口打脏；kickPreheat 合并窗口后后台重建，不让首个访客承担 1.9s 重建）。
 // · tag "home-video-feed"（挂点在 queries.ts，2026-11-09 张老师需求：一键过后首页
 //   录像流自动更新）：发现流 id 集（feed-dedup-v3）、发现流总数（feed-dedup-count-v3）、

@@ -112,7 +112,7 @@ export default async function HomePage() {
   // 筛选记忆档（2026-12-11 二轮）：点选筛选档落 cookie（homeFilterPref.ts），SSR 按
   // cookie 档直出数据与选中态——替代一轮的 localStorage 挂载后应用方案（先「全部」后
   // 记忆档的二次拉取抖动）。各档行/计数查询全走服务端既有缓存键（stage/nf/fol 已入键，
-  // 见 queries.ts fetchHomeNewsStageCached / feed-dedup-v5 / news-count-v13），访客零重建成本。
+  // 见 queries.ts fetchHomeNewsStageCached / feed-dedup-v6 / news-count-v14），访客零重建成本。
   const ck = await cookies();
   const newsPref = parseHomeFilterPref(ck.get(HOME_FILTER_COOKIE_NEWS)?.value);
   const videoPref = parseHomeFilterPref(ck.get(HOME_FILTER_COOKIE_VIDEO)?.value);
