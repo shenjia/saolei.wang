@@ -19,6 +19,7 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { useT } from "./LocaleProvider";
 
 const LS_KEY = "signup_invite_day";
 
@@ -29,6 +30,7 @@ function todayCn(): string {
 
 export default function SignupInvite({ logged, players }: { logged: boolean; players: number }) {
   const router = useRouter();
+  const t = useT();
   const [open, setOpen] = useState(false);
   const [fsHost, setFsHost] = useState<Element | null>(null);
 
@@ -59,18 +61,18 @@ export default function SignupInvite({ logged, players }: { logged: boolean; pla
   const overlay = (
     <div className="si_mask" role="dialog" aria-modal="true" aria-label="邀请注册" onClick={() => setOpen(false)}>
       <div className="si_card" onClick={(e) => e.stopPropagation()}>
-        <div className="si_title">喜欢扫雷吗？那就快加入我们吧！</div>
+        <div className="si_title">{t("喜欢扫雷吗？那就快加入我们吧！")}</div>
         <div className="si_desc">
-          你在线玩的成绩可以被记录，并加入排行
+          {t("你在线玩的成绩可以被记录，并加入排行")}
           <br />
-          和 <span style={{ color: "#fdc61a", fontWeight: 600 }}>{players}</span> 位扫雷爱好者们一起进步！
+          {t("和")} <span style={{ color: "#fdc61a", fontWeight: 600 }}>{players}</span> {t("位扫雷爱好者们一起进步！")}
         </div>
         <div className="si_btns">
           <button type="button" className="si_yes" onClick={() => router.push("/account/register")}>
-            马上注册
+            {t("马上注册")}
           </button>
           <button type="button" className="si_no" onClick={() => setOpen(false)}>
-            以后再说
+            {t("以后再说")}
           </button>
         </div>
       </div>
