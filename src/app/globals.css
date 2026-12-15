@@ -20179,11 +20179,20 @@ body.en .fit_scope_hidden .title em {
   font-weight: normal;
   color: #b1b1a4;
 }
-:is(#user_records, .records_box) .rw_tip span {
+/* 仅直接子级 span 块级成行（2026-12-15 张老师反馈：人名/性别/军衔要与成绩同排一行）——
+   泛后代 span{display:block} 会把 holder 内 GenderMark（.gender_txt span）与
+   TitleBadge（span.title）各自压成新行；收紧为 > 直接子级后内部元素天然 inline */
+:is(#user_records, .records_box) .rw_tip > span {
   display: block;
   color: #b1b1a4;
 }
-:is(#user_records, .records_box) .rw_tip span em {
+/* 人名亮灰、气泡基准 12px（legacy #home .avatar_link 16px 大白名压回） */
+:is(#user_records, .records_box) .rw_tip .avatar_link {
+  font-size: 12px;
+  color: #b1b1a4;
+}
+/* 成绩染黄：仅 holder 直接子级 em——TitleBadge 的军衔名 em 保持军衔本色 */
+:is(#user_records, .records_box) .rw_tip > span > em {
   font-style: normal;
   color: #fdc61d;
 }
