@@ -1768,5 +1768,6 @@
   "开局失败，请重试": "Failed to load the board, please retry",
   "验证成功": "Verification passed",
   "首页流只呈现最近7天上传的录像": "The home feed only shows videos uploaded in the last 7 days",
+  "首页只显示最近30天内的新动态": "The home feed only shows recent activity from the last 30 days",
   "查看全部录像": "View all videos"
 }

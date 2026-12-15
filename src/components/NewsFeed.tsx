@@ -361,6 +361,14 @@ export function NewsFeed({
       </table>
       {/* 翻页条一行合一（2026-10-14 四轮：首页+用户主页统一；··· + 滑轨 + 页码）
           2026-10-15 张老师要求：单页也显示（PageSlider single 态全灰不可点） */}
+      {/* 窗口底注（2026-12-15 张老师需求）：翻到流底（无更多）时，分割线下居中深灰小字
+          「首页只显示最近30天内的新动态」。仅首页口径（homeOnly）渲染；关注流（fol）
+          全量口径无窗口语义，不渲染。与录像区底注同款样式（feed_end_note）。 */}
+      {!hasMore && !switching && homeOnly && level !== "fol" && (
+        <div className="feed_end_note">
+          <span className="feed_end_text">{tr("首页只显示最近30天内的新动态")}</span>
+        </div>
+      )}
       <div className="list_footer">
         <PageSlider
           page={curPage}

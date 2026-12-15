@@ -456,7 +456,8 @@ const fetchHomeNewsCached = singleFlight(
     // v4：2026-12-11 首页同人合并（被合并行出流 + recordTimes24h 新字段）
     // v5：2026-12-12 白名单撤 STAR(54)/NEWBIE(10)——「全部」档不再显示这两类（张老师定）
     // v7：2026-12-15 晚二修——窗口改「过滤口径产出 + 渐进翻倍」（type 条件下推），升键防旧缓存
-    ["home-news-live-v7"],
+    // v8：2026-12-15 四修——新闻流窗口 7 天放宽到 30 天（张老师定），升键防旧缓存
+    ["home-news-live-v8"],
     { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
   )
 );
@@ -473,7 +474,8 @@ const fetchHomeNewsStageCached = singleFlight(
   unstable_cache(
     async (salt: string, stage: FeedStage, limit: number) => getNews({ limit, home: true, stage }),
     // v2：2026-12-15 新闻流窗口化（getNews stage raw FROM 改最近 1000 行，见 newsFeedFrom）
-    ["home-news-stage-v3"],
+    // v4：2026-12-15 四修——新闻流窗口 7 天放宽到 30 天，升键防旧缓存
+    ["home-news-stage-v4"],
     { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
   )
 );
@@ -1524,14 +1526,15 @@ function newsFeedSqlParts(
 }
 
 /** 阶段筛选路径的公共 FROM（vi 别名供 newsPromotedExpSql 使用） */
-// 首页新闻流窗口（2026-12-15 三修·张老师终版口径）：**时间过滤，只显示最近 7 天**，
-// 不再使用固定条数（条数窗口的两个缺陷：①原始行 ~75% 是不进首页的类型，1000 行原始
+// 首页新闻流窗口（2026-12-15 四修·张老师定）：**时间过滤，只显示最近 30 天**——
+// 7 天口径上线后「新闻太少了」（晚 21:28 反馈），放宽到 30 天。仍不用固定条数
+// （条数窗口的两个缺陷：①原始行 ~75% 是不进首页的类型，1000 行原始
 // 窗口过滤完只剩 60 条＝「新闻流只有 3 页」根因；②按产出条数语义需要渐进翻倍扫行，
-// 复杂度高）。时间窗口天然有界：news 26 万行、7 天窗口走 create_time 索引 +
+// 复杂度高）。时间窗口天然有界：news 26 万行、30 天窗口走 create_time 索引 +
 // winConds（type 白名单等静态条件下推，见 newsFeedSqlParts）走 news_type_create_time_idx
-// 复合索引，扫描恒毫秒级；产出多少显示多少，翻过 7 天边界即空流（到底语义）。
+// 复合索引，扫描恒毫秒级；产出多少显示多少，翻过 30 天边界即空流（到底语义）。
 // home / stage 的 getNews / getNewsPage / getNewsCount 三处共用 newsFeedFrom，单点生效。
-const NEWS_WINDOW_SECONDS = 7 * 86400;
+const NEWS_WINDOW_SECONDS = 30 * 86400;
 
 /** 新闻流窗口 FROM：winConds（字面量静态条件）+ 7 天时间条件下推进窗口子查询内部。 */
 function newsFeedFrom(stage?: FeedStage, winConds: string[] = []): string {
@@ -2107,7 +2110,8 @@ const fetchNewsCountNoUser = singleFlight(
   // v12：2026-12-11 首页同人合并——被合并掉的行不再计数，换键防旧总数滞后
   // v13：2026-12-12 白名单撤 STAR(54)/NEWBIE(10)——home 计数行集同变（张老师定）
   // v14：2026-12-15 新闻流窗口化——home/stage 计数改「最近 1000 行内 COUNT」（永不扫全表）
-  ["news-count-v15"],
+  // v16：2026-12-15 四修——新闻流窗口 7 天放宽到 30 天，计数行集同变，升键防旧计数
+  ["news-count-v16"],
     { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
   )
 );
@@ -2118,8 +2122,8 @@ const fetchNewsCountLive = singleFlight(
     async (salt: string, opts: Omit<Parameters<typeof getNewsCountImpl>[0], "userId">) =>
       getNewsCountImpl(opts),
     // v6 与 fetchNewsCountNoUser v14 同步（v5＝白名单撤 STAR/NEWBIE；v4＝首页同人合并；
-    // v6＝2026-12-15 新闻流窗口化，home 计数改最近 1000 行内 COUNT）
-    ["news-count-live-v7"],
+    // v6＝2026-12-15 新闻流窗口化；v8＝2026-12-15 四修窗口 7 天放宽到 30 天，计数行集同变）
+    ["news-count-live-v8"],
     { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
   )
 );
