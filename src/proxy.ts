@@ -17,7 +17,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { canUseRsc } from "@/lib/bot-challenge";
 import { apiKeyAllowsDownload } from "@/lib/partner";
 import { ADMIN_PAGE_HEADER, DEV_LANG_HEADER, isLocale } from "@/lib/i18n/core";
-import { enDomainActiveFromEnv } from "@/lib/site-config";
+import { enDomainActiveFromEnv, HOSTS } from "@/lib/site-config";
 
 export const config = {
   // 拦截旧站路径。三类：
@@ -207,12 +207,15 @@ function withDevLang(req: NextRequest, res: NextResponse): NextResponse {
   const dev = process.env.NODE_ENV === "development";
   const domainActive = !dev && enDomainActiveFromEnv();
   if (isLocale(lang)) {
-    // en 域名可用后：?lang=en 301 到 minesweepers.cn 同路径（?lang= 剔除）
+    // en 域名可用后：?lang=en 301 到 minesweepers.cn 同路径（?lang= 剔除）。
+    // ⚠️ 2026-12-15 实证：nginx 反代下 req.nextUrl 的 host 带内部端口（saolei.wang:3102），
+    // 只 url.hostname= 会让 location 泄成 https://minesweepers.cn:3102/...——必须按
+    // X-Forwarded-Proto + 固定英文域名重建绝对地址（movedTo 同款纪律，不用内部 url 的 host）。
     if (domainActive && lang === "en") {
       const url = new URL(req.nextUrl.toString());
       url.searchParams.delete("lang");
-      url.hostname = "minesweepers.cn";
-      return NextResponse.redirect(url, 301);
+      const proto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() || "https";
+      return NextResponse.redirect(new URL(`${proto}://${HOSTS.en}${url.pathname}${url.search}`), 301);
     }
     const headers = new Headers(req.headers);
     headers.set(DEV_LANG_HEADER, lang);
