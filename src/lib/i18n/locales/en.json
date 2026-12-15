@@ -1738,7 +1738,6 @@
   "使用说明": "User guide",
   "常见问题": "FAQ",
   "返回新手上路": "Back to Getting Started",
-
   "@系统消息模板（lib/message-en.ts：is_system=1 站内信英文版，键=中文骨架，渲染层正则回填占位）": "",
   "{name} 关注了你。": "{name} followed you.",
   "{name} 关注了你。[url /followers]查看[/url]": "{name} followed you. [url /followers]View[/url]",
@@ -1766,5 +1765,7 @@
   "正在取一张预生成盘面…": "Fetching a pre-generated board…",
   "正在准备扫雷验证局…": "Preparing your verification board…",
   "开局失败，请重试": "Failed to load the board, please retry",
-  "验证成功": "Verification passed"
+  "验证成功": "Verification passed",
+  "首页流只包含最近{n}条录像": "The home feed only includes the latest {n} videos",
+  "查看全部{n}个录像": "View all {n} videos"
 }

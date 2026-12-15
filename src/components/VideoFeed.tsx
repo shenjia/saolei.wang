@@ -33,6 +33,7 @@ export function VideoFeed({
   pageSize,
   initialHasMore,
   initialTotal,
+  initialTotalAll,
   title,
   titleClassName,
   viewerId,
@@ -42,8 +43,10 @@ export function VideoFeed({
   initial: VideoListItem[];
   pageSize: number;
   initialHasMore: boolean;
-  /** 当前筛选条件下的录像总数 */
+  /** 当前筛选条件下的录像总数（窗口值，2026-12-15 窗口口径） */
   initialTotal: number;
+  /** 窗口底注的全量总数（SSR 首屏即末页时由 page.tsx 传入；常规首屏为 null） */
+  initialTotalAll?: number | null;
   /** 标题节点；筛选 tabs 收进标题行右侧（首页版块布局） */
   title?: ReactNode;
   /** 标题附加类名（首页「录像」版块传 gray 走灰色次级标题，2026-09-24 张老师要求） */
@@ -58,6 +61,9 @@ export function VideoFeed({
   const [items, setItems] = useState(initial);
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [total, setTotal] = useState(initialTotal);
+  // 全量总数（2026-12-15 张老师需求「查看全部X个录像」窗口底注）：末页响应携带，
+  // null = 尚未知（底注不渲染按钮数字）。关注流是全量口径，不显示窗口底注。
+  const [totalAll, setTotalAll] = useState<number | null>(initialTotalAll ?? null);
   const [loading, setLoading] = useState(false);
   const [level, setLevel] = useState(initialLevel ?? "");
   const [switching, setSwitching] = useState(false);
@@ -94,6 +100,8 @@ export function VideoFeed({
       cursor: number;
       count: number;
       total: number;
+      /** 末页附带的全量精确总数（「查看全部X个录像」底注，2026-12-15） */
+      totalAll?: number;
     };
   }
 
@@ -135,6 +143,7 @@ export function VideoFeed({
       }
       setBatchStep((s) => s + 1);
       if (typeof data.total === "number") setTotal(data.total);
+      if (typeof data.totalAll === "number") setTotalAll(data.totalAll);
       if (data.count < size) setHasMore(false);
     } finally {
       if (seq === reqSeq.current) setLoading(false);
@@ -190,6 +199,7 @@ export function VideoFeed({
       setBatchStep(0);
       setHasMore(p * pageSize < total);
       if (typeof data.total === "number") setTotal(data.total);
+      if (typeof data.totalAll === "number") setTotalAll(data.totalAll);
     } catch {
       /* 失败静默，重试可再拖 */
     } finally {
@@ -213,6 +223,8 @@ export function VideoFeed({
       pageCache.current = new PageCache();
       pageCache.current.set(1, data.items);
       if (typeof data.total === "number") setTotal(data.total);
+      // 切筛选重置底注数字：新口径的 totalAll 只能来自本响应（末页才带）
+      setTotalAll(typeof data.totalAll === "number" ? data.totalAll : null);
       setHasMore(data.count >= pageSize);
     } finally {
       setSwitching(false);
@@ -306,6 +318,30 @@ export function VideoFeed({
           )}
         </tbody>
       </table>
+      {/* 窗口底注（2026-12-15 张老师需求）：翻到最后一页（流底）时，分割线下深灰小字
+          标明「首页流只包含最近 1000 条录像」（数字亮灰），右侧「查看全部 X 个录像」
+          链到录像页 /video（nf 随开关带参）。totalAll 未知（未拿到末页响应）或关注流
+          （全量口径、无窗口语义）不渲染。 */}
+      {!hasMore && !switching && level !== "fol" && typeof totalAll === "number" && (
+        <div className="feed_end_note">
+          <span className="feed_end_text">
+            {(() => {
+              // 整句键 + {n} 占位拆段（数字亮灰需独立节点；zh/en 语序均为「前段+数字+后段」）
+              const [before, after] = tr("首页流只包含最近{n}条录像").split("{n}");
+              return (
+                <>
+                  {before}
+                  <span className="feed_end_num">1000</span>
+                  {after}
+                </>
+              );
+            })()}
+          </span>
+          <a className="feed_end_btn" href={`/video${nf ? "?nf=1" : ""}`}>
+            {tr("查看全部{n}个录像", { n: totalAll })}
+          </a>
+        </div>
+      )}
       {/* 2026-10-15 张老师要求：单页也显示翻页条（PageSlider single 态全灰不可点） */}
       <div className="list_footer">
         <PageSlider

@@ -122,15 +122,20 @@ export async function GET(req: Request) {
     const salt = (await getFeedSalts()).video;
     const [items, total] = await Promise.all([
       getVideoFeedPage({ level, page: feedPage, base, limit: size, nf, stage, salt }),
-      // 2026-12-15 P0 窗口计数：传读者位置，深翻页（>窗口覆盖）自动回全量真值
+      // 2026-12-15 窗口计数（最近 1000 条内精确，封顶语义，永不扫全表）
       getVideoFeedCount({ level, nf, stage, salt }),
     ]);
-    return NextResponse.json({
+    const payload: Record<string, unknown> = {
       items,
       cursor: items.length ? items[items.length - 1].id : 0,
       count: items.length,
       total,
-    });
+    };
+    // 末页附带全量精确总数（2026-12-15 张老师需求「查看全部X个录像」底注）：
+    // X 与 /video 列表页同口径（level/nf 过滤，stage 在 /video 无对应视图故不入口径），
+    // getVideoCount 300s 缓存点查，仅在流底多一次
+    if (items.length < size) payload.totalAll = await getVideoCount({ level, nf });
+    return NextResponse.json(payload);
   }
 
   // ① 首页游标模式（2026-10-22 排序键改 create_time）：cursorTime=上一批末条的
