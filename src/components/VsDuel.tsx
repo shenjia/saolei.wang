@@ -64,9 +64,9 @@ async function VsRule() {
     <div className="vs_rule">
       <p className="vs_rule_line">
         <span className="vs_rule_label">{t("规则：")}</span>
-        <span className="vs_rule_text">{VS_RULE_TEXT}</span>
+        <span className="vs_rule_text">{t(VS_RULE_TEXT)}</span>
       </p>
-      <p className="vs_rule_line vs_declare">{VS_DECLARE_TEXT}</p>
+      <p className="vs_rule_line vs_declare">{t(VS_DECLARE_TEXT)}</p>
     </div>
   );
 }

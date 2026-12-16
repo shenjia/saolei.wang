@@ -586,6 +586,8 @@
   "不能和自己比拼": "You cannot compete against yourself",
   "换一个对手试试？": "Try another opponent?",
   "规则：": "Rules:",
+  "初中高级纪录胜一局3/5/7分，平各得一半；BV胜一局计1分，独有计0.25分，平各得0.5": "Record wins at Beg/Int/Exp score 3/5/7 pts, ties score half each; BV wins score 1 pt, uniques score 0.25, ties score 0.5",
+  "BV对抗系统借鉴了钟言开发的小瞄机器人，特在此表示感谢": "The BV battle system draws on Xiaomiao bot by Zhong Yan — special thanks",
   "@VS 选人页": "",
   "搜索玩家（姓名/ID）": "Search players (name/ID)",
   "换人": "Swap",
