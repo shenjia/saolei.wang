@@ -439,6 +439,7 @@
   "点击选择本地图片": "Click to choose a local image",
   "自动压缩至 200K 内上传服务器": "Auto-compressed under 200K, then uploaded",
   "或输入图片链接 http(s)://": "or paste an image URL http(s)://",
+  "插入": "Insert",
   "正在上传粘贴的图片…": "Uploading pasted image…",
   "上传失败": "Upload failed",
   "上传失败（HTTP {n}）": "Upload failed (HTTP {n})",

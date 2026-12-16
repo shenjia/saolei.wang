@@ -950,7 +950,7 @@ export function RichEditor({
                   closePop();
                 }}
               >
-                插入
+                {t("插入")}
               </button>
             </div>
           </div>
