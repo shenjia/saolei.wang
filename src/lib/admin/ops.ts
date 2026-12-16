@@ -44,6 +44,7 @@ import {
   MAX_CUSTOM_COLUMNS,
 } from "@/lib/tournament-prize";
 import { translateTourFields, TOUR_EN_FIELD_LABELS } from "@/lib/tour-ai-translate";
+import { translateSiteUpdateContent } from "@/lib/update-ai-translate";
 
 /** 比赛标识参数校验（2026-11-18 张老师需求）：默认留空（null=不设置/保持不变）；
  *  手填时 1-10 位数字+大小写字母（与列宽 varchar(10) 一致），全库查重防撞（唯一索引兜底） */
@@ -2019,14 +2020,24 @@ async function dispatch(
     }
 
     // ---------- 更新历史（2026-11-02 /page/history 落库，后台可编辑）----------
+    // 英文存档（2026-12-16 张老师需求，与比赛英文版同例但触发口径不同）：
+    // 「每当中文变化后，都重新翻译」——add 恒翻；edit 仅 content 与库中旧值不同才重译覆盖；
+    // content 没变（如只改日期）不调模型、原存档不动。英文无人工入口，失败降级＝照常保存 +
+    // 回执告知（存档置空，英文站渲染层回落中文）。
     case "siteupdate.add": {
       const date = normalizeSiteUpdateDate(String(p.date ?? ""));
       if (!date) return { ok: false, error: "参数错误：日期格式应为 YYYY-MM-DD 或 Y.M.D" };
       const content = toText(p.content, 500);
       if (!content) return { ok: false, error: "参数错误：请填写更新内容" };
       const t = BigInt(now());
-      await prisma.siteUpdate.create({ data: { date, content, createTime: t, updateTime: t } });
-      return { ok: true, message: `已登记更新历史：${date} ${content}` };
+      const tr = await translateSiteUpdateContent(content);
+      await prisma.siteUpdate.create({
+        data: { date, content, contentEn: tr.en, createTime: t, updateTime: t },
+      });
+      const note = tr.ok
+        ? "；已自动生成英文存档"
+        : `；⚠️ 英文存档未生成（${tr.reason}），英文站暂显示中文`;
+      return { ok: true, message: `已登记更新历史：${date} ${content}${note}` };
     }
 
     case "siteupdate.edit": {
@@ -2038,11 +2049,23 @@ async function dispatch(
       if (!content) return { ok: false, error: "参数错误：请填写更新内容" };
       const row = await prisma.siteUpdate.findUnique({ where: { id: BigInt(id) } });
       if (!row) return { ok: false, error: "更新历史记录不存在" };
+      // 中文变了才重译（张老师口径「每当中文变化后，都重新翻译」）；重译失败存档置空（旧译文
+      // 对应的是旧中文，留着会文不对题），英文站回落中文原文
+      const changed = content !== row.content;
+      let contentEn = row.contentEn;
+      let note = "";
+      if (changed) {
+        const tr = await translateSiteUpdateContent(content);
+        contentEn = tr.en;
+        note = tr.ok
+          ? "；中文有变化，英文存档已重译"
+          : `；⚠️ 中文有变化但英文存档重译失败（${tr.reason}），暂显示中文`;
+      }
       await prisma.siteUpdate.update({
         where: { id: BigInt(id) },
-        data: { date, content, updateTime: BigInt(now()) },
+        data: { date, content, contentEn, updateTime: BigInt(now()) },
       });
-      return { ok: true, message: `已修改更新历史 #${id}：${date} ${content}` };
+      return { ok: true, message: `已修改更新历史 #${id}：${date} ${content}${note}` };
     }
 
     case "siteupdate.delete": {

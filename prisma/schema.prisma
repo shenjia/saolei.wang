@@ -1579,6 +1579,9 @@ model SiteUpdate {
   id         BigInt @id @default(autoincrement()) @db.BigInt
   date       String @db.VarChar(20)
   content    String @db.VarChar(500)
+  // 英文存档（2026-12-16 张老师需求：与比赛英文版同例，后台登记/修改中文后 AI 自动翻译落库；
+  // 中文变化即重译覆盖，无人工英文入口；空串=未生成，英文站渲染层回落中文原文）
+  contentEn  String @default("") @map("content_en") @db.VarChar(1000)
   createTime BigInt @default(0) @map("create_time") @db.BigInt
   updateTime BigInt @default(0) @map("update_time") @db.BigInt
 

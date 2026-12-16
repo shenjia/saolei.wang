@@ -11,6 +11,8 @@ export interface SiteUpdateRow {
   /** 展示日期串，如 "2026.10.29"（不补零，沿用存量风格） */
   date: string;
   content: string;
+  /** 英文存档（2026-12-16：后台登记中文后 AI 自动翻译；空串=未生成，英文站渲染层回落中文） */
+  contentEn: string;
 }
 
 /** 解析「Y.M.D」串 → [y, m, d]；非法格式返回 null（后台校验层已挡，防御性兜底） */
@@ -35,13 +37,14 @@ export function normalizeSiteUpdateDate(raw: string): string | null {
 /** 全量更新历史，排好序的扁平列表（新在前） */
 export async function getSiteUpdates(): Promise<SiteUpdateRow[]> {
   const rows = await prisma.siteUpdate.findMany({
-    select: { id: true, date: true, content: true },
+    select: { id: true, date: true, content: true, contentEn: true },
   });
   return rows
     .map((r) => ({
       id: Number(r.id),
       date: r.date,
       content: r.content,
+      contentEn: r.contentEn,
       key: parseSiteUpdateDate(r.date) ?? [0, 0, 0],
     }))
     .sort((a, b) => {
@@ -49,7 +52,7 @@ export async function getSiteUpdates(): Promise<SiteUpdateRow[]> {
       const [by, bm, bd] = b.key;
       return by - ay || bm - am || bd - ad;
     })
-    .map(({ id, date, content }) => ({ id, date, content }));
+    .map(({ id, date, content, contentEn }) => ({ id, date, content, contentEn }));
 }
 
 /** 按年分组（年份从新到旧，组内新在前），前台 /page/history 直接渲染用。

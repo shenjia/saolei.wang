@@ -27,6 +27,7 @@ export default async function AdminSiteUpdatesPage() {
       <AdminCard title="登记更新">
         <div className="admin_note" style={{ marginBottom: 10 }}>
           站点重大新功能上线后在此登记一条（日常修 bug 不登记）；日期按事件当天填写，清单与前台均按日期倒序排列。
+          中文内容保存后自动生成英文存档；此后中文每有变化都会自动重译（与比赛英文版同机制）。
         </div>
         <SiteUpdateForm rows={rows} authorId={session?.uid ?? 0} />
       </AdminCard>
@@ -39,6 +40,7 @@ export default async function AdminSiteUpdatesPage() {
                 <th className="c">ID</th>
                 <th>日期</th>
                 <th>内容</th>
+                <th>英文存档</th>
                 <th className="ops">操作</th>
               </tr>
             </thead>
@@ -48,6 +50,15 @@ export default async function AdminSiteUpdatesPage() {
                   <td className="c sub">{r.id}</td>
                   <td className="mono" style={{ whiteSpace: "nowrap" }}>{r.date}</td>
                   <td>{r.content}</td>
+                  {/* 英文存档（2026-12-16）：登记/中文变化后 AI 自动翻译，无人工入口；
+                      空串=未生成（翻译失败或存量未回填），英文站暂回落中文 */}
+                  <td className="sub" style={{ maxWidth: 280 }}>
+                    {r.contentEn ? (
+                      <span title={r.contentEn}>{r.contentEn.length > 80 ? `${r.contentEn.slice(0, 80)}…` : r.contentEn}</span>
+                    ) : (
+                      <span style={{ color: "#a0522d" }}>—（未生成）</span>
+                    )}
+                  </td>
                   <td className="ops">
                     {/* 编辑：派发事件给上方表单回填进入编辑模式 */}
                     <RowEditButton
@@ -66,7 +77,7 @@ export default async function AdminSiteUpdatesPage() {
               ))}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={4}>
+                  <td colSpan={5}>
                     <div className="admin_empty">还没有更新历史记录</div>
                   </td>
                 </tr>
