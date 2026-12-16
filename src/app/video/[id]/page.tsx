@@ -162,10 +162,6 @@ export default async function VideoViewPage({
           filepath: video.filepath,
         })
       : null;
-  // 评级问号气泡文案（2026-10-31 张老师定稿句；同日「稀有程度」更名「竞技水准」）：评级规则总述。
-  const ratingHelpTip =
-    "所有级别、NF和FL录像分开评；竞技水准取Time/3BVs/STNB中最强评级；路线规划在3BV相近的录像中横向评比；最终评级以竞技水准为主，五轴评分加权得出。";
-
   // ---------- 「个人发挥」板块（2026-11-05 张老师需求） ----------
   // 右栏「录像评级」下方：三根绿色进度条＝本局 Time / 3BV/s / STNB 与录像作者
   // 个人最好成绩之比。Time 反比（最好/本局），3BV/s、STNB 正比（本局/最好）。
@@ -277,15 +273,23 @@ export default async function VideoViewPage({
           必须包进同一左组 span，否则问号会被推到行中） */}
       <h2 className="vr_h">
         <span className="vr_h_left">
-          {t("录像评级")}{/* 问号圆圈图标（2026-10-30，与首页每日一星同款 star_help）：hover 讲清
-              评级规则（NF/FL 分池 + 3BV 相关参数按相近 3BV 分桶比） */}
-          <span className="star_help" data-tip={t(ratingHelpTip)}>
+          {t("录像评级")}{/* 问号圆圈图标（2026-10-30，与首页每日一星同款 star_help）；
+              2026-12-16 张老师定：改为链接到评级标准页 /page/rating，hover 文案
+              「点击查看评级标准」（与用户主页「实力」问号同款交互） */}
+          <Link
+            className="star_help"
+            href="/page/rating"
+            target="_blank"
+            prefetch={false}
+            data-tip={t("点击查看评级标准")}
+            aria-label={t("点击查看评级标准")}
+          >
             <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
               <circle cx="10" cy="10" r="8.4" />
               <path d="M7.6 8a2.5 2.5 0 1 1 3.4 2.33c-.7.28-1 .77-1 1.47v.3" strokeLinecap="round" />
               <circle cx="10" cy="14.6" r="0.9" fill="currentColor" stroke="none" />
             </svg>
-          </span>
+          </Link>
         </span>
         <span className="vr_rate" style={{ color: gradeColor(analysis.overall) }}>
           {analysis.overall}
