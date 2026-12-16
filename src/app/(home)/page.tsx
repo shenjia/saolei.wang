@@ -33,7 +33,17 @@
 // （原黄/绿双线=全网/我的练习次数撤下；活跃值五源分日聚合，口径与活跃榜 active_points
 // 同源；末点=今日实时活跃值；未登录不渲染图表）。
 
+// 2026-12-16 张老师需求：分块流式渲染——原实现把全部板块数据塞进一个大 Promise.all，
+// 任一查询慢（缓存到期重建/登录盐换键重建/DB 抖动）整页就空框架等到齐再一同刷出。
+// 现按 Suspense 边界拆块：壳层（会话/个人块/盐/筛选档，全为亚毫秒级缓存读）立即上屏，
+// 各板块独立并发取数、谁先到谁先流式渲染；未到板块显示与 .box 同几何的灰底脉冲骨架。
+// 拆块明细：头条/新闻/录像/入伍新兵/热门/稀有/更新通告浮层 + 自取数的每日一星/论坛
+// 新帖/站点统计各占一个边界；今日练习/审核提醒/双钮仍吃壳层 personal（60s 缓存，快）。
+// 注意：kingTh（总司令阈值）原在 Promise.all 之后串行取，现并入各板块自己的
+// Promise.all 并行取（unstable_cache+预热，命中零成本）；三处调用同键不放大查询。
+
 import Link from "next/link";
+import { Suspense } from "react";
 import { cookies } from "next/headers";
 import {
   getHomeHeadlines,
@@ -95,12 +105,210 @@ function validateHomeStage(lv: string, logged: boolean): string {
   return (STAGE_KEYS as string[]).includes(lv) ? lv : "";
 }
 
+/** 分块骨架占位（2026-12-16 流式改造）：与 .box 同几何（继承列宽/外距）的灰底脉冲块，
+ *  h=按板块典型高度给的 min-height 估算值（真实内容替换后自然贴合，误差只表现为
+ *  占位期的一次轻微跳变）。纯视觉，aria-hidden；无文案故无需 i18n */
+function SkelBox({ h }: { h: number }) {
+  return <div className="box skel-box" style={{ minHeight: h }} aria-hidden="true" />;
+}
+
+// ---------- 分块子组件（2026-12-16 流式改造）：每块自带取数 + Suspense 内独立流式 ----------
+// 设计约定：子组件只接「壳层已定档」的 promise/标量 props（promise 作为 props 传给
+// server 子组件是 RSC 合法用法，React 渲染到该边界时才 await——先到的板块先上屏）。
+
+/** 头条板块（2026-12-12 四类口径）：kingTh 并入本块取数 */
+async function HeadlinesBlock({ salt }: { salt: string }) {
+  const [headlineData, kingTh] = await Promise.all([
+    getHomeHeadlines(salt),
+    getThunderKingThreshold(),
+  ]);
+  // 头条行称号双体系（2026-12-12 张老师定，与新闻流同适配）：news 行与新闻流同口径
+  // （recordNewsExpTime 按行内快照+本盘 real_time 取有效评定时间，classic 走 getNews 的
+  // authorTitles）；② bv 行（2026-12-13 独立 video 路的合成行）同 news 口径评定；
+  // tour 行（比赛第 1 名）带 getTourRanking 的 dualTitles 评定值。
+  // （原①video 行军衔评定随 2026-12-11「TOP 成绩先下掉」一并移除，加回时从 d4a7d6ab 取）
+  const metaOf = (r: (typeof headlineData.rows)[number]) => {
+    if (r.kind === "news" || r.kind === "bv") {
+      // ② bv 行的合成 NewsItem 在 r.bv.news（行主体是 BV 界限档），news 行在 r.news
+      const n = r.kind === "bv" ? r.bv.news : r.news;
+      return {
+        title: assessTitle(recordNewsExpTime(n.expTime, n.details, n.videoRealTime), kingTh),
+        classic: n.authorTitles?.c ?? null,
+      };
+    }
+    // ⑤启动报名行无玩家主体（空称号）；③刷新行/⑥结束行玩家=第 1 名，同 getTourRanking 评定源
+    if (r.kind === "tourStart") return { title: "", classic: null };
+    return { title: r.tour.player.title, classic: r.tour.player.classic };
+  };
+  return (
+    <HeadlinesBoard
+      items={headlineData.rows}
+      metas={headlineData.rows.map(metaOf)}
+      subItems={headlineData.subRows}
+      subMetas={headlineData.subRows.map(metaOf)}
+      compItems={headlineData.compRows}
+      compMetas={headlineData.compRows.map(metaOf)}
+    />
+  );
+}
+
+/** 新闻版块：行集+总数+kingTh 并行；审核联动 key 机制随块内移（口径不变） */
+async function NewsBlock({
+  rows,
+  total,
+  lv,
+  viewerId,
+  title,
+}: {
+  rows: Promise<NewsItem[]>;
+  total: Promise<number>;
+  lv: string;
+  viewerId: number;
+  title: string;
+}) {
+  const [news, newsTotal, kingTh] = await Promise.all([rows, total, getThunderKingThreshold()]);
+  const feed: NewsFeedItem[] = news.map((n) => ({
+    news: n,
+    // 2026-10-28 张老师定：破纪录动态若产生军衔变化（从无到有/从低到高）按新军衔显示
+    title: assessTitle(recordNewsExpTime(n.expTime, n.details, n.videoRealTime), kingTh),
+    classic: n.authorTitles?.c ?? null,
+  }));
+  // 审核联动重挂载签名（2026-11-09 张老师需求：一键过后首页录像流/新闻流自动更新）。
+  // 客户端 Feed 的 initial 态不随 router.refresh 重置（软导航铁律），服务端重渲再新鲜
+  // 也到不了已挂载的列表——以内容签名作 key：内容无变化时 key 稳定（翻页/筛选态保留），
+  // 审核改变行状态（✓ 下标）或流成员（新动态/屏蔽出流）时 key 变化强制重挂载吃新数据。
+  // 2026-11-09 登录态实时盐：盐已让 SSR 每次拿到最新行集，签名 key 机制保留兜底
+  // （访客路径审核联动依旧依赖它）。
+  const newsFeedKey = news.map((n) => String(n.id)).join("-");
+  return (
+    <div id="news" className="box">
+      {/* 2026-12-12 张老师定：新闻标题改亮灰次级样式（同「录像」h1.gray），
+          金色 26px 大标题让位给上方头条板块 */}
+      <NewsFeed
+        key={newsFeedKey}
+        title={title}
+        titleClassName="gray"
+        homeOnly
+        initial={feed}
+        initialLevel={lv}
+        pageSize={HOME_NEWS_NUMBER}
+        initialHasMore={news.length === HOME_NEWS_NUMBER}
+        initialTotal={newsTotal}
+        viewerId={viewerId}
+      />
+    </div>
+  );
+}
+
+/** 录像版块：行集+总数并行（无需 kingTh，行内称号由数据自带的快照渲染） */
+async function VideoBlock({
+  rows,
+  total,
+  lv,
+  nf,
+  viewerId,
+  title,
+}: {
+  rows: Promise<VideoListItem[]>;
+  total: Promise<number>;
+  lv: string;
+  nf: number;
+  viewerId: number;
+  title: string;
+}) {
+  const [videos, videoTotal] = await Promise.all([rows, total]);
+  // 审核联动重挂载签名（口径同 NewsBlock，见其注释）
+  const videoFeedKey = videos.map((v) => `${v.id}:${v.status}`).join("-");
+  return (
+    <div id="video" className="box">
+      <FitNamesScope selector="#video td.name">
+        <VideoFeed
+          key={videoFeedKey}
+          title={title}
+          titleClassName="gray"
+          initial={videos}
+          initialLevel={lv}
+          initialNf={nf}
+          pageSize={HOME_VIDEO_NUMBER}
+          initialHasMore={videos.length === HOME_VIDEO_NUMBER}
+          initialTotal={videoTotal}
+          viewerId={viewerId}
+        />
+      </FitNamesScope>
+    </div>
+  );
+}
+
+/** 入伍新兵版块：发布者实时高级时间评军衔（2026-10-13 SUB 制），kingTh 并入本块取数 */
+async function NewbiesBlock({ salt }: { salt: string }) {
+  const { t } = await getI18n();
+  const [newbies, kingTh] = await Promise.all([getNewbies(salt), getThunderKingThreshold()]);
+  const newbieRows = newbies.map((n) => ({
+    ...n,
+    title: assessTitle(n.expTime, kingTh),
+    classic: n.authorTitles?.c ?? null,
+  }));
+  return (
+    <div id="newbie" className="box">
+      {/* 板块名随观看者称号体系切换：军衔制「入伍新兵」/ 旧版「新人报到」（2026-10-18 张老师定） */}
+      <h2>
+        <SystemText m={t("入伍新兵")} c={t("新人报到")} />
+      </h2>
+      <table cellPadding={0} cellSpacing={0} className="table full">
+        <tbody>
+          {newbieRows.map((n) => (
+            <tr key={n.id}>
+              <td className="user">
+                {n.author && (
+                  <AvatarCell
+                    id={n.author.id}
+                    name={n.author.chineseName}
+                    englishName={n.author.englishName}
+                    sex={n.author.sex}
+                    gender="small"
+                    link
+                  />
+                )}
+                <TitleBadge title={n.title} classic={n.classic} link />
+              </td>
+              <td className={"time " + (isRecent(n.createTime) ? "time--recent" : "time--old")}>
+                <RelTime time={n.createTime} max={TIME_NEVER} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** 热门录像（2026-10-26 口径：近 30 天点击 + 他人有效评论综合热度） */
+async function HotBlock() {
+  const hot = await getHotVideos();
+  return <VideoHot videos={hot} />;
+}
+
+/** 稀有地图（2026-12-11 张老师定，dev 先行） */
+async function RareBlock() {
+  const rare = await getRareVideos();
+  return <VideoRare videos={rare} />;
+}
+
+/** 更新通告浮层（2026-11-06 张老师要求）：渲染在 #page 外，无占位（fallback=null），
+ *  到达即弹出；2026-12-11 张老师定：当日新登记条目不进弹窗，次日（+08:00）才放出 */
+async function UpdatesBlock({ uid }: { uid: number }) {
+  const updates = await getSiteUpdatesForNotice();
+  return updates.length > 0 ? <UpdateNotice updates={updates} uid={uid} /> : null;
+}
+
 export default async function HomePage() {
   const { t } = await getI18n();
   // 邮箱绑定提醒（2026-10-15）：登录且未绑定已验证邮箱 → 遮罩浮层（2026-10-16 改版）
   const session = await getSession();
   // 个人块（2026-12-14 B 层分块缓存）：与公共块缓存键彻底分离，按 uid 独立 60s 缓存，
   // 登录态首页回源不再逐项打 DB；公共块全站共享的 unstable_cache/物化表口径不变。
+  // 2026-12-16 流式改造：personal 仍留在壳层（今日练习/审核提醒/双钮都吃它，60s 缓存
+  // 命中零成本），公共内容板块全部下沉到 Suspense 子组件各自取数。
   const personal = await getHomePersonal(session?.uid ?? 0, session?.role ?? 0);
 
   // 登录态实时盐（2026-11-09 张老师需求）：已登录访问首页时，动态流/录像发现流不走
@@ -121,6 +329,8 @@ export default async function HomePage() {
   // 「关注」档不作为 stage 参数（关注流=全部类型聚合，与 /api/news/more follow 分支同口径）
   const newsStage: FeedStage = newsLv === "fol" ? "" : (newsLv as FeedStage);
   const videoStage: FeedStage = videoLv === "fol" ? "" : (videoLv as FeedStage);
+  // 2026-12-16 流式改造：以下 promise 只创建不 await——作为 props 传入 Suspense 子组件，
+  // 各板块边界内才消费（谁先到谁先流式渲染；promise 并发从此刻起算，与壳层渲染重叠）
   const newsRows: Promise<NewsItem[]> =
     newsLv === "fol" && session
       ? getNews({ followeeOf: session.uid, limit: HOME_NEWS_NUMBER })
@@ -152,101 +362,20 @@ export default async function HomePage() {
       ? getVideoFeedCount({ followeeOf: session.uid, nf: videoPref.nf })
       : getVideoFeedCount({ level: "all", nf: videoPref.nf, stage: videoStage, salt: salts.video });
 
-  const [news, newbies, hot, rare, newsTotal, videos, videoTotal, updates, headlineData] = await Promise.all([
-    newsRows,
-    getNewbies(salts.news),
-    // 热门录像（2026-10-20 张老师要求：替换原「排行前十」板块，数据源原 /video 右栏同款；
-    // 2026-10-22 张老师要求：10 → 9，少占一个位置；
-    // 同日再调：论坛新帖 6 → 5 腾位置，热门录像 9 → 10 收回；
-    // 2026-10-25 张老师要求：10 → 8，减 2 个席位对冲主栏新闻/录像各 +2；
-    // 2026-10-26 更名回「热门录像」，改按近 30 天点击 + 他人有效评论排序）
-    // 席位数收敛在 getHotVideos 签名默认值（config.HOME_HOT_VIDEO_NUMBER），与预热注册天然同参
-    getHotVideos(),
-    // 稀有地图（2026-12-11 张老师定，dev 先行）：所在级别 3BV 出现概率 < 0.01% 的录像，最多 5 条；
-    // 口径见 queries.ts getRareVideos
-    getRareVideos(),
-    // 首页新闻流总数（仅 NEWS_HOME_TYPES 口径；按记忆档 stage/fol 口径取数，见上方 newsTotalFetch）
-    newsTotalFetch,
-    // 首页「最新录像」发现流（2026-10-23 起走去重口径：首页 feed 与 /api/video/more
-    // feedPage 分支共用 getVideoFeedPage 的 (用户,级别) 配额 + 纪录盘保位；翻页 API 同源）
-    // 首页参数收敛在 getHomeVideoFeedPage/getHomeVideoFeedCount 零参包装（queries.ts 单点维护）
-    // 2026-11-09：登录态传盐实时化（访客空盐=原键）；2026-12-11 记忆档：nf/stage/fol
-    // 按档直出（见上方 videoRows/videoTotalFetch），默认档参数与 getHomeVideoFeedPage/Count 等价
-    videoRows,
-    videoTotalFetch,
-    // 更新历史（2026-11-06 更新通告浮层；同日五轮张老师要求：未登录也弹，恒取）。
-    // 2026-12-11 张老师定：当日新登记条目不进弹窗，次日（+08:00）才放出——
-    // 后台可做一条放一条无需暂存；弹窗专用口径见 getSiteUpdatesForNotice
-    getSiteUpdatesForNotice(),
-    // 头条板块（2026-12-12 dev 先行）：新闻流之上固定 9 席精选，盐同 news 联动实时化；
-    // compRows=比赛档独立列表（12-12 张老师二轮定：不与新闻抢席位，③⑤⑥按动态时刻倒序前 9）
-    getHomeHeadlines(salts.news),
-  ]);
-  // 2026-11-06 张老师定：总司令=动态阈值档（快照快于阈值即评定，不再按身份特判）
-  const kingTh = await getThunderKingThreshold();
-  const feed: NewsFeedItem[] = news.map((n) => ({
-    news: n,
-    // 2026-10-28 张老师定：破纪录动态若产生军衔变化（从无到有/从低到高）按新军衔显示
-    title: assessTitle(recordNewsExpTime(n.expTime, n.details, n.videoRealTime), kingTh),
-    classic: n.authorTitles?.c ?? null,
-  }));
-  // 入伍新兵按发布者实时高级时间评军衔（2026-10-13 SUB 制）
-  const newbieRows = newbies.map((n) => ({
-    ...n,
-    title: assessTitle(n.expTime, kingTh),
-    classic: n.authorTitles?.c ?? null,
-  }));
-
-  // 审核联动重挂载签名（2026-11-09 张老师需求：一键过后首页录像流/新闻流自动更新）。
-  // 客户端 Feed 的 initial 态不随 router.refresh 重置（软导航铁律），服务端重渲再新鲜
-  // 也到不了已挂载的列表——以内容签名作 key：内容无变化时 key 稳定（翻页/筛选态保留），
-  // 审核改变行状态（✓ 下标）或流成员（新动态/屏蔽出流）时 key 变化强制重挂载吃新数据。
-  // 2026-11-09 登录态实时盐：盐已让 SSR 每次拿到最新行集，签名 key 机制保留兜底
-  // （访客路径审核联动依旧依赖它）。
-  const newsFeedKey = news.map((n) => String(n.id)).join("-");
-  const videoFeedKey = videos.map((v) => `${v.id}:${v.status}`).join("-");
-  // 头条行称号双体系（2026-12-12 张老师定，与新闻流同适配）：news 行与新闻流同口径
-  // （recordNewsExpTime 按行内快照+本盘 real_time 取有效评定时间，classic 走 getNews 的
-  // authorTitles）；② bv 行（2026-12-13 独立 video 路的合成行）同 news 口径评定；
-  // tour 行（比赛第 1 名）带 getTourRanking 的 dualTitles 评定值。
-  // （原①video 行军衔评定随 2026-12-11「TOP 成绩先下掉」一并移除，加回时从 d4a7d6ab 取）
-  const headlineMetaOf = (r: (typeof headlineData.rows)[number]) => {
-    if (r.kind === "news" || r.kind === "bv") {
-      // ② bv 行的合成 NewsItem 在 r.bv.news（行主体是 BV 界限档），news 行在 r.news
-      const n = r.kind === "bv" ? r.bv.news : r.news;
-      return {
-        title: assessTitle(recordNewsExpTime(n.expTime, n.details, n.videoRealTime), kingTh),
-        classic: n.authorTitles?.c ?? null,
-      };
-    }
-    // ⑤启动报名行无玩家主体（空称号）；③刷新行/⑥结束行玩家=第 1 名，同 getTourRanking 评定源
-    if (r.kind === "tourStart") return { title: "", classic: null };
-    return { title: r.tour.player.title, classic: r.tour.player.classic };
-  };
-  const headlineMeta = headlineData.rows.map(headlineMetaOf);
-  const headlineSubMeta = headlineData.subRows.map(headlineMetaOf);
-  const headlineCompMeta = headlineData.compRows.map(headlineMetaOf);
-
-  // 个人块口径归档（2026-12-14 B 层：实现已收敛到 src/lib/home-personal.ts，下方 JSX 只消费 personal.*）
-  // 待审录像分池计数（2026-10-22 张老师要求：仅管理员登录态查一次；
-  // 2026-11-09 张老师要求拆免核定/需核定双池——免核定可首页一键过，见 ReviewEntry；
-  // 2026-11-10 张老师要求：管理员登录态恒挂载 ReviewEntry（初值 0 也挂），组件内
-  // 每 60s 轮询分池计数自动显隐——停在首页不必手动刷新，有新待审自动出现）
-
-  // 今日练习（2026-10-22 张老师要求）：「开始练习」上方板块，
-  // 口径与后台仪表盘「今日练习」KPI 一致；未登录 mine=0 只显示全站口径。
-  // 首行统计（2026-11-08 张老师改版）：登录恒下发（含活跃值），未登录 null 不渲染——
-  // 原口径仅今日玩过排行模式才下发（2026-10-28），活跃值入行后改登录恒显
+  // 版块标题（i18n 已在壳层取好，字符串传给子组件，子组件不再各自取 t）
+  const newsTitle = t("新闻");
+  const videoTitle = t("录像");
 
   return (
     <>
     {/* 邮箱绑定提醒浮层（2026-10-16 张老师改版：提醒条 → 遮罩浮层 + 以后再说 24h）。
         渲染在 #page 之外：≤605px #page 有整页 zoom，fixed 遮罩做在里面会缩放失真 */}
     {personal.showEmailNotice && <EmailBindNotice />}
-    {/* 更新通告浮层（2026-11-06 张老师要求；同日演进：标题「最近更新」、首屏 10 条
-        + 「···加载更多」递增 +10、五轮起未登录也弹——uid=0 组件内只给登录提示）：
-        有更新历史才挂载；渲染在 #page 外同邮箱提醒口径 */}
-    {updates.length > 0 && <UpdateNotice updates={updates} uid={session?.uid ?? 0} />}
+    {/* 更新通告浮层：流式边界（无占位），数据到后弹出；首屏 10 条 + 「···加载更多」
+        递增 +10、未登录也弹（uid=0 组件内只给登录提示） */}
+    <Suspense fallback={null}>
+      <UpdatesBlock uid={session?.uid ?? 0} />
+    </Suspense>
     {/* 跨天旧页自愈守卫（2026-12-01）：「今日练习」同为 SSR 快照，退出浏览器再进/
         标签恢复还原跨天前旧页面时回前台自动 reload 一次吃新数据（零 DOM） */}
     <StaleDayGuard day={todayDayIdx()} />
@@ -283,38 +412,18 @@ export default async function HomePage() {
             2026-11-10 起管理员登录态恒挂载（初值 0 组件自隐），轮询自动显隐 */}
         {personal.isMgr && <ReviewEntry mobile exempt={personal.poolCounts.exempt} need={personal.poolCounts.need} />}
         {/* 头条板块（2026-12-12 dev 先行）：新闻之上固定 9 席精选，不翻页；
-            标题尾问号 = 热门录像同款规则气泡 */}
-        <HeadlinesBoard items={headlineData.rows} metas={headlineMeta} subItems={headlineData.subRows} subMetas={headlineSubMeta} compItems={headlineData.compRows} compMetas={headlineCompMeta} />
-        <div id="news" className="box">
-          {/* 2026-12-12 张老师定：新闻标题改亮灰次级样式（同「录像」h1.gray），
-              金色 26px 大标题让位给上方头条板块 */}
-          <NewsFeed
-            key={newsFeedKey}
-            title={t("新闻")}
-            titleClassName="gray"
-            homeOnly
-            initial={feed}
-            initialLevel={newsLv}
-            pageSize={HOME_NEWS_NUMBER}
-            initialHasMore={news.length === HOME_NEWS_NUMBER}
-            initialTotal={newsTotal}
-            viewerId={session?.uid ?? 0}
-          />
-        </div>
-        <div id="video" className="box">
-          <FitNamesScope selector="#video td.name">          <VideoFeed
-            key={videoFeedKey}
-            title={t("录像")}
-            titleClassName="gray"
-            initial={videos}
-            initialLevel={videoLv}
-            initialNf={videoPref.nf}
-            pageSize={HOME_VIDEO_NUMBER}
-            initialHasMore={videos.length === HOME_VIDEO_NUMBER}
-            initialTotal={videoTotal}
-            viewerId={session?.uid ?? 0}
-          /></FitNamesScope>
-        </div>
+            标题尾问号 = 热门录像同款规则气泡。2026-12-16 起流式独立上屏 */}
+        <Suspense fallback={<SkelBox h={330} />}>
+          <HeadlinesBlock salt={salts.news} />
+        </Suspense>
+        {/* 新闻版块：流式独立上屏（骨架 min-height 按 15 行典型高度估算） */}
+        <Suspense fallback={<SkelBox h={450} />}>
+          <NewsBlock rows={newsRows} total={newsTotalFetch} lv={newsLv} viewerId={session?.uid ?? 0} title={newsTitle} />
+        </Suspense>
+        {/* 录像版块：流式独立上屏 */}
+        <Suspense fallback={<SkelBox h={450} />}>
+          <VideoBlock rows={videoRows} total={videoTotalFetch} lv={videoLv} nf={videoPref.nf} viewerId={session?.uid ?? 0} title={videoTitle} />
+        </Suspense>
       </li>
       <li className="sidebar">
         {/* 「开始练习」按钮（2026-10-14 张老师定）：扁平笑脸银灰样式、与侧栏板块同宽，
@@ -370,48 +479,34 @@ export default async function HomePage() {
             （计数金色 + 绿钮免核定池就地批量过审 + 玫瑰红钮直达后台需核定池）；
             2026-11-10 起管理员登录态恒挂载（初值 0 组件自隐），每 60s 轮询自动显隐 */}
         {personal.isMgr && <ReviewEntry exempt={personal.poolCounts.exempt} need={personal.poolCounts.need} />}
-        {/* 每日一星（2026-10-25 恢复）：评选在 getTodayStar 内完成（无今日行才选），
-            首页首访即触发的旧模式不复活——右栏展示于入伍新兵之上 */}
-        <DailyStar />
-        <div id="newbie" className="box">
-          {/* 板块名随观看者称号体系切换：军衔制「入伍新兵」/ 旧版「新人报到」（2026-10-18 张老师定） */}
-          <h2>
-            <SystemText m={t("入伍新兵")} c={t("新人报到")} />
-          </h2>
-          <table cellPadding={0} cellSpacing={0} className="table full">
-            <tbody>
-              {newbieRows.map((n) => (
-                <tr key={n.id}>
-                  <td className="user">
-                    {n.author && (
-                      <AvatarCell
-                        id={n.author.id}
-                        name={n.author.chineseName}
-                        englishName={n.author.englishName}
-                        sex={n.author.sex}
-                        gender="small"
-                        link
-                      />
-                    )}
-                    <TitleBadge title={n.title} classic={n.classic} link />
-                  </td>
-                  <td className={"time " + (isRecent(n.createTime) ? "time--recent" : "time--old")}>
-                    <RelTime time={n.createTime} max={TIME_NEVER} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <BbsLatestFeed />
+        {/* 每日一星（2026-10-25 恢复）：自取数组件（评选在组件内完成），2026-12-16 起流式独立上屏 */}
+        <Suspense fallback={<SkelBox h={190} />}>
+          <DailyStar />
+        </Suspense>
+        {/* 入伍新兵版块：流式独立上屏 */}
+        <Suspense fallback={<SkelBox h={280} />}>
+          <NewbiesBlock salt={salts.news} />
+        </Suspense>
+        {/* 论坛新帖：自取数组件，2026-12-16 起流式独立上屏 */}
+        <Suspense fallback={<SkelBox h={220} />}>
+          <BbsLatestFeed />
+        </Suspense>
         {/* 热门录像（2026-10-20 张老师要求：替换原「排行前十」板块；样式沿用 VideoHot
             原 /video 右栏同款紧凑行。原 #top 排行前十板块与 getTopUsers 查询一并撤下；
-            2026-10-26 更名回「热门录像」，口径改为近 30 天点击 + 他人有效评论综合热度） */}
-        <VideoHot videos={hot} />
+            2026-10-26 更名回「热门录像」，口径改为近 30 天点击 + 他人有效评论综合热度）：
+            流式独立上屏 */}
+        <Suspense fallback={<SkelBox h={300} />}>
+          <HotBlock />
+        </Suspense>
         {/* 稀有地图（2026-12-11 张老师定，dev 先行）：热门录像之下的同构板块，
-            第三列时间成绩换成 3BV 数（hover 出现概率气泡） */}
-        <VideoRare videos={rare} />
-        <SiteStats />
+            第三列时间成绩换成 3BV 数（hover 出现概率气泡）：流式独立上屏 */}
+        <Suspense fallback={<SkelBox h={190} />}>
+          <RareBlock />
+        </Suspense>
+        {/* 站点统计：自取数组件，流式独立上屏 */}
+        <Suspense fallback={<SkelBox h={250} />}>
+          <SiteStats />
+        </Suspense>
       </li>
     </ul>
     </div>

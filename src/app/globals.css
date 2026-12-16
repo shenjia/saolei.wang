@@ -23179,3 +23179,22 @@ body.en .user_card .ucd_badge_row .ucd_msg_name {
 #account_manage .acct_gender_cell .gender_txt {
   margin-right: 10px;
 }
+
+/* ---------- 首页分块流式骨架（2026-12-16 张老师需求：数据未齐不整页空等，
+   哪个板块先到先渲染——Suspense 占位块与 .box 同几何，灰底脉冲提示加载中） ----------
+   仅首页 (home)/page.tsx 的 SkelBox 使用；纯视觉占位无文案。min-height 由
+   page.tsx 按板块典型高度内联给定，替换为真实内容后即自然消失。 */
+.skel-box {
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+  background: #eceef0;
+  animation: skel_pulse 1.4s ease-in-out infinite;
+}
+@keyframes skel_pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .skel-box { animation: none; }
+}
