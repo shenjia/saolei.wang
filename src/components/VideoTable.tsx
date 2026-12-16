@@ -9,10 +9,14 @@
 // 2026-09-24 五轮：表头与行抽出到 VideoRows，与首页「最新录像」版块（客户端加载更多）共用渲染。
 // 与排行表共用 .ranking_table 的骨架样式（td 16px/24px、th 14px 定稿口径）。
 
+"use client";
+
 import type { VideoListItem } from "@/lib/queries";
+import { useT } from "./LocaleProvider";
 import { VideoHead, VideoRowLine } from "./VideoRows";
 
 export function VideoTable({ videos }: { videos: VideoListItem[] }) {
+  const t = useT();
   return (
     <table cellPadding={0} cellSpacing={0} className="ranking_table video_table">
       <VideoHead />
@@ -23,7 +27,7 @@ export function VideoTable({ videos }: { videos: VideoListItem[] }) {
         {videos.length === 0 && (
           <tr>
             <td colSpan={7} style={{ textAlign: "center" }}>
-              暂无数据
+              {t("暂无数据")}
             </td>
           </tr>
         )}

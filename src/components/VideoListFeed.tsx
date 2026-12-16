@@ -24,6 +24,7 @@ import { flushSync } from "react-dom";
 import type { VideoListItem } from "@/lib/queries";
 import { VIDEO_LIST_DEFAULT_DIR, type VideoListOrder, type VideoListDir } from "@/lib/config";
 import { VideoHead, VideoRowLine, type VideoHighlight } from "./VideoRows";
+import { useT } from "./LocaleProvider";
 import { PageSlider, nextBatchSize, PageCache } from "./PageSlider";
 import { captureViewportAnchor, restoreViewportAnchor } from "./useNoJump";
 
@@ -86,6 +87,7 @@ export function VideoListFeed({
   hideIoe?: boolean;
 }) {
   const [items, setItems] = useState(initial);
+  const t = useT();
   const [hasMore, setHasMore] = useState(initial.length < total);
   const [loading, setLoading] = useState(false);
   const [batchStep, setBatchStep] = useState(0); // 递增批量序号（驱动按钮文案，2026-10-14）
@@ -410,7 +412,7 @@ export function VideoListFeed({
             <tr>
               {/* 列数联动（2026-10-29）：+1 软件列——hideIoe 时 8+1=9、全列 10 */}
               <td colSpan={hideIoe ? 9 : 10} style={{ textAlign: "center" }}>
-                暂无数据
+                {t("暂无数据")}
               </td>
             </tr>
           )}

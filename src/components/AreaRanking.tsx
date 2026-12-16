@@ -165,7 +165,7 @@ export function AreaRanking({
                 {rows.length === 0 && (
                   <tr>
                     <td colSpan={5} style={{ textAlign: "center" }}>
-                      暂无数据
+                      {t("暂无数据")}
                     </td>
                   </tr>
                 )}
