@@ -212,7 +212,7 @@ async function VideoBlock({
   rows: Promise<VideoListItem[]>;
   total: Promise<number>;
   lv: string;
-  nf: number;
+  nf: boolean;
   viewerId: number;
   title: string;
 }) {
