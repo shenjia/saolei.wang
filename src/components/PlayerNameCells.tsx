@@ -90,7 +90,8 @@ export function AvatarCell({
   gender?: string;
 }) {
   const locale = useLocale();
-  const shown = playerDisplayName(locale, { chineseName: name, englishName });
+  // compact：四字名英文站省末字为「…」防窄列超框（2026-12-16 张老师定，全名看 hover 气泡）
+  const shown = playerDisplayName(locale, { chineseName: name, englishName }, { compact: true });
   return (
     <>
       {link ? (
@@ -169,7 +170,8 @@ export function RankingName({
   actTip?: string;
 }) {
   const locale = useLocale();
-  const shown = playerDisplayName(locale, { chineseName: name, englishName });
+  // compact：四字名英文站省末字为「…」防窄列超框（2026-12-16 张老师定，全名看 hover 气泡）
+  const shown = playerDisplayName(locale, { chineseName: name, englishName }, { compact: true });
   // 与主页/用户卡片同口径：新版上传、OAuth 外链、旧站 "1"（照片墙实体）；
   // 无头像时 fallback 为空，绝不把默认 no.jpg 混进排行榜。
   const avatarUrl = resolveAvatarUrl(avatar, avatar === "1" ? `/images/player/${id}.jpg` : "");

@@ -263,13 +263,32 @@ export interface PlayerNames {
 /** 玩家显示名（2026-12-09 张老师定「英文版下玩家名默认显示英文名」）：
  *  · 英文站：englishName 有值用英文名，为空回落 chineseName
  *  · 中文站：chineseName（现状不变）
+ *  · opts.compact（2026-12-16 张老师定，四字名省字防超框）：英文站下中文名 ≥4 字
+ *    且英文名是拼音形态（按空格分词数 ≥ 字数−1 且 ≥2——复合姓「欧阳/公孙」拼音合
+ *    成一词时词数=字数−1，如「欧阳香香」→ "Ouyang Xiang Xiang"）时，末词省略为「…」
+ *    ——首页热门录像/稀有地图等窄列长拼音超框的根治口径。
+ *    自定义英文名（词数过少对不上，如「测试勿删」→ "Test"）不省；全名仍看玩家 hover
+ *    气泡（PlayerTip 双名）。
  *  ⚠️ 只能在**渲染层**调用，不能在查询层调——queries.ts 有 19 处 unstable_cache，缓存结果
- *     中英两站共用，在查询层按语言挑字段会把某一语言的名字固化进缓存。 */
-export function playerDisplayName(locale: Locale, p: PlayerNames | null | undefined): string {
+ *     中英两站共用，在查询层按语言挑字段会把某一语言的名字固化进缓存。
+ *     compact 也只给紧凑单元格组件用（AvatarCell/RankingName），页面标题/消息/API 载荷不用。 */
+export function playerDisplayName(
+  locale: Locale,
+  p: PlayerNames | null | undefined,
+  opts?: { compact?: boolean }
+): string {
   const cn = p?.chineseName ?? "";
   if (locale === "en") {
     const en = p?.englishName ?? "";
-    return en || cn;
+    if (!en) return cn;
+    if (opts?.compact) {
+      const chars = [...cn].length;
+      const words = en.trim().split(/\s+/);
+      if (chars >= 4 && words.length >= 2 && words.length >= chars - 1) {
+        return words.slice(0, -1).join(" ") + "…";
+      }
+    }
+    return en;
   }
   return cn;
 }
