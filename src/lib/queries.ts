@@ -3295,6 +3295,10 @@ async function getRareVideosImpl(): Promise<VideoListItem[]> {
   // 屏蔽录像不进前台（原口径保留）：窗口子查询与 scanned 判定共用「非屏蔽」行集，同构
   const notBanned = Prisma.sql`v.status <> ${VIDEO_STATUS.BANNED}`;
   const scored: { id: number; score: number }[] = [];
+  // 渐进窗口每轮 LIMIT win 完整包含上一轮的行，重叠部分会重复计分——同 id 同分排序后
+  // 相邻，slice 后带着重复 id 出结果，getVideosByIds 按传入列表逐个出行不去重（首页
+  // 「稀有地图」同盘成对重复判例）。已计分的 id 一律跳过。
+  const seenIds = new Set<number>();
   for (let win = RARE_SCAN_STEP; ; win += RARE_SCAN_STEP) {
     const winSql = Prisma.raw(String(win));
     const rows = await prisma.$queryRaw<
@@ -3311,6 +3315,9 @@ async function getRareVideosImpl(): Promise<VideoListItem[]> {
       LEFT JOIN video_metrics m ON m.id = v.id
       WHERE (${rareCond})`;
     for (const r of rows) {
+      const id = N(r.id);
+      if (seenIds.has(id)) continue;
+      seenIds.add(id);
       const rarity = bbvRarity(r.level as VideoLevel, N(r.b3bv));
       if (rarity == null) continue;
       const quality = Math.min(
@@ -3318,7 +3325,7 @@ async function getRareVideosImpl(): Promise<VideoListItem[]> {
         HOT_VIDEO_QUALITY_MAX
       );
       const days = (nowSec - N(r.ct)) / 86400 + 1;
-      scored.push({ id: N(r.id), score: (rarity * quality) / Math.pow(days, HOT_VIDEO_GRAVITY) });
+      scored.push({ id, score: (rarity * quality) / Math.pow(days, HOT_VIDEO_GRAVITY) });
     }
     if (scored.length >= HOME_RARE_VIDEO_NUMBER) break; // 窗口内已凑够
     // 窗口内不足且全表已耗尽（scanned < win）→ 候选全集已扫，就这些；
