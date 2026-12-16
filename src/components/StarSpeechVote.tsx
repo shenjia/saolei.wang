@@ -75,7 +75,7 @@ export function StarSpeechVote({
         myVote?: "up" | "down";
       };
       if (!res.ok) {
-        toast(data.error ?? "投票失败", "error", 2500);
+        toast(data.error ?? t("投票失败"), "error", 2500);
         return;
       }
       if (typeof data.up === "number" && typeof data.down === "number") {

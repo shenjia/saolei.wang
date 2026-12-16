@@ -7,11 +7,13 @@
 // 黄=同意 / 灰=不同意，色板零新色）；浮现时锁页面滚动（同 EmailBindNotice）。
 import { useEffect, useState } from "react";
 import { toast } from "@/components/Toast";
+import { useT } from "./LocaleProvider";
 
 /** 表态截止：2026-11-14 00:00:00 +08:00（与 lib/openms.ts 同源，客户端需 ms） */
 const DEADLINE_MS = 1794585600 * 1000;
 
 export function OpenmsConsentModal() {
+  const t = useT();
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -38,13 +40,13 @@ export function OpenmsConsentModal() {
         body: JSON.stringify({ choice }),
       });
       if (r.ok) {
-        toast(choice === "agree" ? "已记录：同意同步" : "已记录：不同意同步，历史录像将不会同步", "success");
+        toast(choice === "agree" ? t("已记录：同意同步") : t("已记录：不同意同步，历史录像将不会同步"), "success");
         setVisible(false);
         return;
       }
-      toast("提交失败，请稍后重试", "error");
+      toast(t("提交失败，请稍后重试"), "error");
     } catch {
-      toast("网络异常，请稍后重试", "error");
+      toast(t("网络异常，请稍后重试"), "error");
     }
     setBusy(false);
   }

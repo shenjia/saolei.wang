@@ -9,9 +9,11 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { confirmDialog } from "./Confirm";
 import { toast } from "@/components/Toast";
+import { useT } from "./LocaleProvider";
 
 export function VideoSelfDeleteButton({ videoId, userId }: { videoId: number; userId: number }) {
   const router = useRouter();
+  const t = useT();
   const [busy, setBusy] = useState(false);
 
   async function onDelete() {
@@ -39,14 +41,14 @@ export function VideoSelfDeleteButton({ videoId, userId }: { videoId: number; us
       });
       const data = (await res.json()) as { ok: boolean; error?: string };
       if (!data.ok) {
-        toast(data.error ?? "删除失败，请稍后再试", "error", 5000);
+        toast(data.error ?? t("删除失败，请稍后再试"), "error", 5000);
         setBusy(false);
         return;
       }
       // 删除成功：跳回个人主页录像版块（待审/屏蔽盘已随之消失）
       router.push(`/user/${userId}#user_videos`);
     } catch {
-      toast("网络错误，请重试", "error", 5000);
+      toast(t("网络错误，请重试"), "error", 5000);
       setBusy(false);
     }
   }

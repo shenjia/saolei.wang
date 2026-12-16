@@ -23,7 +23,7 @@ import { useRouter } from "next/navigation";
 import type { RankingRow } from "@/lib/queries";
 import type { RankingBy } from "@/lib/config";
 import { RankingHead, RankingRowLine, RankingEmpty, RANKING_COL_WIDTHS, RANKING_COL_WIDTHS_EN, AREA_COL_WIDTHS, AREA_COL_WIDTHS_EN, type TitledRow } from "./RankingRows";
-import { useLocale } from "./LocaleProvider";
+import { useLocale, useT } from "./LocaleProvider";
 import { PageSlider, nextBatchSize, PageCache } from "./PageSlider";
 import { captureViewportAnchor, restoreViewportAnchor } from "./useNoJump";
 import { toast, toastLoadingDone } from "./Toast";
@@ -63,6 +63,7 @@ export function RankingFeed(props: RankingFeedProps) {
   // en 版列宽分流（2026-12-09 张老师定）：Titles 列只留徽章、Player 列加宽。
   // 调用方传 zh 宽度常量，en 在此整体换用 *_EN 版（列数一致，直接替换）。
   const { locale } = { locale: useLocale() };
+  const t = useT(); // 定位失败气泡文案（2026-12-16 英文化）
   const effWidths =
     locale === "en" && colWidths
       ? colWidths === RANKING_COL_WIDTHS
@@ -274,7 +275,7 @@ export function RankingFeed(props: RankingFeedProps) {
       const { page } = (await res.json()) as { page: number };
       if (page <= 0) {
         // 全局居中醒目气泡（2026-09-24 张老师要求：顶部 hint 太不明显）
-        toast("该玩家未加入排行榜（暂无成绩）");
+        toast(t("该玩家未加入排行榜（暂无成绩）"));
             setHlUid(undefined);
         return;
       }
@@ -291,7 +292,7 @@ export function RankingFeed(props: RankingFeedProps) {
           flushSync(() => setRows(cached));
           restoreViewportAnchor(tableRef.current, anchor);
           setCurPage(page);
-          if (!scrollToRow(uid)) toast("未找到该玩家的位置，请稍后重试");
+          if (!scrollToRow(uid)) toast(t("未找到该玩家的位置，请稍后重试"));
           return;
         }
         navigated = true;
@@ -337,7 +338,7 @@ export function RankingFeed(props: RankingFeedProps) {
       if (lastSeq) nextPage.current = Math.floor(lastSeq / pageSize) + 1;
       if (lastSeq >= total || page >= maxPage) setLoadedAll(true);
       // 新行已同步上屏，直接滚动
-      if (!scrollToRow(uid)) toast("未找到该玩家的位置，请稍后重试");
+      if (!scrollToRow(uid)) toast(t("未找到该玩家的位置，请稍后重试"));
       else void 0;
     } catch {
       navigated = true;

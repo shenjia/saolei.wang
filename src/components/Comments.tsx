@@ -192,7 +192,7 @@ export function CommentForm({
         return;
       }
       draft.clear(); // 发布成功清空草稿
-      toast("评论发表成功", "success");
+      toast(tr("评论发表成功"), "success");
       if (data.comment) {
         onPosted?.(data.comment as CommentItem);
         // 仍刷新一次服务端数据（录像卡上的「评论 N」计数随之更新；列表已就地插入，不受 state 不重置影响）
@@ -372,16 +372,16 @@ export function CommentSection({
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
-        toast(data.error ?? "删除失败，请稍后再试", "error");
+        toast(data.error ?? tr("删除失败，请稍后再试"), "error");
         return;
       }
       setItems((prev) => prev.filter((x) => x.id !== c.id));
       setTotal((t) => Math.max(0, t - 1));
-      toast("评论已删除", "success");
+      toast(tr("评论已删除"), "success");
       // 同步服务端数据：录像卡上的「评论 N」冗余计数随 refresh 更新
       router.refresh();
     } catch {
-      toast("网络错误，请重试", "error");
+      toast(tr("网络错误，请重试"), "error");
     } finally {
       setDeletingId(0);
     }

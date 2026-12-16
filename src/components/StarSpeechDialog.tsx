@@ -53,7 +53,7 @@ export function StarSpeechDialog({
         return;
       }
       onClose();
-      toast("感言已提交", "success", 2000);
+      toast(t("感言已提交"), "success", 2000);
       // 刷新让首页卡片带上感言（软导航 keep server data 新鲜）
       setTimeout(() => window.location.reload(), 800);
     } finally {

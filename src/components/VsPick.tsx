@@ -578,24 +578,24 @@ export function VsPickArena({
     const other = slot === "left" ? right : left;
     if (u.id === me.id && other?.id === me.id) {
       // 红色气泡（2026-11-11 张老师：拦截类提示用 error 态）
-      toast("不能和自己比拼", "error");
+      toast(t("不能和自己比拼"), "error");
       return;
     }
     if (other && other.id === u.id) {
-      toast(slot === "left" ? "该玩家已在右侧" : "该玩家已在左侧");
+      toast(slot === "left" ? t("该玩家已在右侧") : t("该玩家已在左侧"));
       return;
     }
     try {
       const res = await fetch(`/api/vs/player?id=${u.id}`);
       if (!res.ok) {
-        toast(res.status === 404 ? "没有找到该玩家" : "加载失败，请重试");
+        toast(res.status === 404 ? t("没有找到该玩家") : t("加载失败，请重试"));
         return;
       }
       const { player } = (await res.json()) as { player: VsPickPlayer };
       if (slot === "left") setLeft(player);
       else setRight(player);
     } catch {
-      toast("加载失败，请重试");
+      toast(t("加载失败，请重试"));
     }
   }
 
@@ -644,7 +644,7 @@ export function VsPickArena({
       saveMatchAvoid(id); // 记入本地防重复名单（1h 窗口）
       const res2 = await fetch(`/api/vs/player?id=${id}`);
       if (!res2.ok) {
-        toast("匹配失败，请重试");
+        toast(t("匹配失败，请重试"));
         return;
       }
       const { player } = (await res2.json()) as { player: VsPickPlayer };
@@ -654,7 +654,7 @@ export function VsPickArena({
       if (left === null) setLeft(player);
       else setRight(player);
     } catch {
-      toast("匹配失败，请重试");
+      toast(t("匹配失败，请重试"));
     } finally {
       setMatching(false);
     }

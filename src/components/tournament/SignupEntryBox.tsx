@@ -9,6 +9,7 @@
 
 import { useEffect, useState } from "react";
 import { toast } from "@/components/Toast";
+import { useT } from "@/components/LocaleProvider";
 
 export function SignupEntryBox({
   compId,
@@ -23,6 +24,7 @@ export function SignupEntryBox({
   start: number;
   end: number;
 }) {
+  const t = useT();
   const [isJoined, setIsJoined] = useState(joined);
   const [submitting, setSubmitting] = useState(false);
   // 倒计时 30s 刷新（分钟粒度足够）
@@ -43,13 +45,13 @@ export function SignupEntryBox({
       });
       const data = (await res.json()) as { ok: boolean; error?: string };
       if (!data.ok) {
-        toast(data.error ?? "报名失败", "error");
+        toast(data.error ?? t("报名失败"), "error");
         return;
       }
       setIsJoined(true);
-      toast("报名参赛成功", "success");
+      toast(t("报名参赛成功"), "success");
     } catch {
-      toast("网络异常，请重试", "error");
+      toast(t("网络异常，请重试"), "error");
     } finally {
       setSubmitting(false);
     }

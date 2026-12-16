@@ -8,8 +8,10 @@
 import { useState } from "react";
 import Link from "next/link";
 import { toast } from "@/components/Toast";
+import { useT } from "@/components/LocaleProvider";
 
 export default function OauthForm({ providerName, nickname }: { providerName: string; nickname: string }) {
+  const t = useT();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
@@ -32,7 +34,7 @@ export default function OauthForm({ providerName, nickname }: { providerName: st
         setError(data.error ?? "操作失败");
         return;
       }
-      toast("绑定成功", "success");
+      toast(t("绑定成功"), "success");
       // 老账号已有照片时：到账户页弹「要不要换成 QQ 头像」浮窗（2026-10-27）
       window.location.href = data.askQqAvatar ? "/account?bound=1&qqavatar=1" : "/";
     } finally {

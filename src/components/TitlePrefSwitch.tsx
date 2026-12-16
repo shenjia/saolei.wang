@@ -9,10 +9,12 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTitleSystem, setLocalTitleSystem } from "./TitleSystemProvider";
 import { toast } from "./Toast";
+import { useT } from "./LocaleProvider";
 import type { TitleSystem } from "@/lib/title-system";
 
 export function TitlePrefSwitch({ loggedIn }: { loggedIn: boolean }) {
   const router = useRouter();
+  const t = useT();
   const { system } = useTitleSystem(); // 含 localStorage 覆盖后的最终值
   const [saving, setSaving] = useState(false);
 
@@ -20,7 +22,7 @@ export function TitlePrefSwitch({ loggedIn }: { loggedIn: boolean }) {
     if (saving) return;
     setSaving(true);
     setLocalTitleSystem(key); // 本设备即时生效（context 立即重渲染）
-    toast("切换成功", "success"); // 全局绿气泡确认（2026-10-18 张老师要求）
+    toast(t("切换成功"), "success"); // 全局绿气泡确认（2026-10-18 张老师要求）
     if (loggedIn) {
       try {
         await fetch("/api/account/title-pref", {

@@ -103,13 +103,13 @@ export function SendMessageButton({
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         setError(data.error ?? "发送失败");
-        toast(data.error ?? "发送失败", "error"); // 频控等限制触发时红色气泡（2026-11-19）
+        toast(data.error ?? t("发送失败"), "error"); // 频控等限制触发时红色气泡（2026-11-19）
         return;
       }
       // 成功：关浮窗 + 屏中成功气泡（2 秒后渐隐）
       setOpen(false);
       draft.clear(); // 发送成功清空草稿
-      toast("发送成功", "success", 2000);
+      toast(t("发送成功"), "success", 2000);
       onSent?.();
     } finally {
       setBusy(false);

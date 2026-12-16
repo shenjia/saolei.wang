@@ -32,11 +32,11 @@ export function SendMessageForm({ to, toName, toEnName, authorId }: { to?: numbe
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       setError(data.error ?? "发送失败");
-      toast(data.error ?? "发送失败", "error"); // 频控等限制触发时红色气泡（2026-11-19）
+      toast(data.error ?? t("发送失败"), "error"); // 频控等限制触发时红色气泡（2026-11-19）
       return;
     }
     setOk("已发送");
-    toast("站内信已发送", "success");
+    toast(t("站内信已发送"), "success");
     draft.clear(); // 发送成功清空草稿
   }
 
@@ -76,11 +76,11 @@ export function ClearButton() {
     });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
-      toast(data.error ?? "清空失败", "error");
+      toast(data.error ?? t("清空失败"), "error");
       return;
     }
     setDone(true); // 按钮随 refresh 后隐藏
-    toast("消息已清空", "success");
+    toast(t("消息已清空"), "success");
     router.refresh(); // 整页 location.reload 会丢 toast，改用客户端 refresh
   }
   if (done) return null;
@@ -103,12 +103,12 @@ export function MarkAllReadButton({ unread }: { unread?: number }) {
     });
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
-      toast(data.error ?? "操作失败", "error");
+      toast(data.error ?? t("操作失败"), "error");
       return;
     }
     const data = await res.json().catch(() => ({}));
     setDone(true);
-    toast(`已将 ${data.count ?? 0} 条消息标记为已读`, "success");
+    toast(t("已将 {n} 条消息标记为已读", { n: data.count ?? 0 }), "success");
     window.dispatchEvent(new Event("message:changed")); // 导航角标立即消失
     router.refresh();
   }

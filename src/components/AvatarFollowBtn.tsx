@@ -37,7 +37,7 @@ export function AvatarFollowBtn({
   async function act() {
     if (busy) return;
     if (!loggedIn) {
-      toast("请先登录后再关注", "info");
+      toast(t("请先登录后再关注"), "info");
       return;
     }
     setBusy(true);
@@ -50,13 +50,13 @@ export function AvatarFollowBtn({
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok || !data.ok) {
-        toast(data.error ?? "操作失败，请重试", "error");
+        toast(data.error ?? t("操作失败，请重试"), "error");
         return;
       }
       setIsFol(next);
-      toast(next ? "关注成功" : "已取消关注", "success");
+      toast(next ? t("关注成功") : t("已取消关注"), "success");
     } catch {
-      toast("网络错误，请重试", "error");
+      toast(t("网络错误，请重试"), "error");
     } finally {
       setBusy(false);
     }

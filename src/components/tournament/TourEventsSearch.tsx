@@ -44,7 +44,9 @@ export function TourEventsSearch({
   const kw = q.trim();
   const numeric = /^\d+$/.test(kw);
   const hasFilter = !!uid;
-  const emptyMsg = numeric ? `没有找到ID为${kw}的玩家` : "没有找到符合条件的玩家";
+  const emptyMsg = numeric
+    ? t("没有找到ID为{kw}的玩家", { kw })
+    : t("没有找到符合条件的玩家");
 
   async function fetchUsers(k: string): Promise<SuggestUser[]> {
     try {

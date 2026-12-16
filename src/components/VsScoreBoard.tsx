@@ -489,7 +489,7 @@ export function VsScoreBoard({
               void shot.play().catch(() => {});
             }
           }
-          toast("已截图并复制到剪贴板", "success");
+          toast(tr("已截图并复制到剪贴板"), "success");
         };
         setTimeout(
           finish,
@@ -498,7 +498,7 @@ export function VsScoreBoard({
       } catch {
         if (!cancelled) {
           setShotReady(true); // 截图/剪贴板失败也放行 X，不能让人永远点不了换人
-          toast("截图失败或剪贴板被拒绝", "error");
+          toast(tr("截图失败或剪贴板被拒绝"), "error");
         }
       }
     };
@@ -546,7 +546,7 @@ export function VsScoreBoard({
       }
     } catch (e) {
       // 用户在分享面板点取消（AbortError）不算失败，静默返回
-      if ((e as DOMException)?.name !== "AbortError") toast("截图生成失败", "error");
+      if ((e as DOMException)?.name !== "AbortError") toast(tr("截图生成失败"), "error");
     } finally {
       setSaving(false);
     }

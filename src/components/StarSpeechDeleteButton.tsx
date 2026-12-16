@@ -29,10 +29,10 @@ export function StarSpeechDeleteButton() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        toast(data.error ?? "删除失败", "error", 2500);
+        toast(data.error ?? t("删除失败"), "error", 2500);
         return;
       }
-      toast("已删除", "success", 1500);
+      toast(t("已删除"), "success", 1500);
       setTimeout(() => window.location.reload(), 600);
     } finally {
       setBusy(false);

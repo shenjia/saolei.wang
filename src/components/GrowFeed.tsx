@@ -196,7 +196,7 @@ export function GrowFeed({
       const { page } = (await res.json()) as { page: number };
       if (page <= 0) {
         // 全局居中气泡（与雷界榜「暂无成绩」同款交互），不跳转
-        toast("该玩家近 30 天名次无提升，未加入进步排行");
+        toast(t("该玩家近 30 天名次无提升，未加入进步排行"));
         setHlUid(undefined);
         return;
       }
@@ -223,7 +223,7 @@ export function GrowFeed({
             setCurPage(page);
           });
           restoreViewportAnchor(tableRef.current, anchor);
-          if (!scrollToRow(uid)) toast("未找到该玩家的位置，请稍后重试");
+          if (!scrollToRow(uid)) toast(t("未找到该玩家的位置，请稍后重试"));
           return;
         }
         navigated = true;
@@ -249,7 +249,7 @@ export function GrowFeed({
         setBatchStep(0);
         setCurPage(page); // 滑条同步到目标页（否则滑条停在旧页与内容错位）
       });
-      if (!scrollToRow(uid)) toast("未找到该玩家的位置，请稍后重试");
+      if (!scrollToRow(uid)) toast(t("未找到该玩家的位置，请稍后重试"));
     } catch {
       navigated = true;
       jumpToWhereami(uid); // 探测失败走导航兜底
