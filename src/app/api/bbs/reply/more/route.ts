@@ -8,6 +8,7 @@
 
 import { NextResponse } from "next/server";
 import { BBS_REPLY_PAGESIZE, getReplyFeed } from "@/lib/bbs";
+import { getLocale } from "@/lib/i18n/server";
 import { getSession } from "@/lib/auth";
 
 export async function GET(req: Request) {
@@ -26,7 +27,8 @@ export async function GET(req: Request) {
     cursor,
     size,
     session?.uid ?? null,
-    page !== undefined ? Math.max(1, page) : undefined
+    page !== undefined ? Math.max(1, page) : undefined,
+    await getLocale()
   );
   return NextResponse.json({
     items,

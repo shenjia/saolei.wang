@@ -74,6 +74,8 @@ export default async function BbsTitlePage({
 
   const post = await getPost(postId, true, true);
   if (!post) notFound();
+  // 语言提前取（2026-12-16 i18n）：楼层流 html 表情 hover title 按语言渲染，需在 getReplyFeed 前就绪
+  const { locale } = await getI18n();
   // 2026-10-27 张老师定：过敏感词即公开、AI/人审一律后置——待审主题（5）不再对非作者 404；
   // 「审核中」徽章仅作者本人/管理员视角渲染
   // 楼层流同口径：本人待审楼层（status=5）一并带出（渲染「审核中」徽章）
@@ -82,7 +84,8 @@ export default async function BbsTitlePage({
     0,
     BBS_REPLY_PAGESIZE,
     session?.uid ?? null,
-    startPage > 1 ? startPage : undefined
+    startPage > 1 ? startPage : undefined,
+    locale
   );
 
   // 英文站 i18n（2026-12-10 张老师报「帖子页也没翻译」）：服务端固定文案 + 分类名走短译名
@@ -163,7 +166,7 @@ export default async function BbsTitlePage({
               )}
             </p>
             <hr />
-            <div className="bbs_content" dangerouslySetInnerHTML={{ __html: ubb(post.content) }} />
+            <div className="bbs_content" dangerouslySetInnerHTML={{ __html: ubb(post.content, locale) }} />
           </div>
 
           {/* 楼层流 + 「加载更多/页码滑条」+ 回复表单（同一客户端组件：回帖后就地接上新楼层）

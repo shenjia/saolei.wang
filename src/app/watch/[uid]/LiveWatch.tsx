@@ -2013,7 +2013,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
             {/* 军衔名 hover 条件气泡（2026-12-01 张老师要求，首页 TitleBadge 同款文案；
                 2026-12-09 气泡加称号全名并按对应色渲染，实元素 .tb_tip 同 TitleBadge）：
                 data-tip 属性保留供宿主定位/灭泡规则使用；预备役等无条件文案的军衔不挂 */}
-            <span className="live_gate_rank" data-tip={titleConditionText(host.title) || undefined}>
+            <span className="live_gate_rank" data-tip={t(titleConditionText(host.title)) || undefined}>
               <RankBadge title={host.title} />
               <span className="live_gate_rank_name" style={{ color: host.titleColor }}>{hostDispTitle}</span>
               {titleConditionText(host.title) ? (
@@ -2049,7 +2049,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           {/* 军衔名 hover 条件气泡（2026-12-01 张老师要求，首页 TitleBadge 同款文案；
               2026-12-09 气泡加称号全名并按对应色渲染，实元素 .tb_tip 同 TitleBadge）：
               data-tip 属性保留供宿主定位/灭泡规则使用；预备役等无条件文案的军衔不挂 */}
-          <span className="live_host_title" data-tip={titleConditionText(host.title) || undefined}>
+          <span className="live_host_title" data-tip={t(titleConditionText(host.title)) || undefined}>
             <RankBadge title={host.title} />
             <span style={{ color: host.titleColor }}>{hostDispTitle}</span>
             {titleConditionText(host.title) ? (

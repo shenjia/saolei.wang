@@ -43,7 +43,7 @@ function ScoreCell({ row, col }: { row: TitleMemberRow; col: (typeof COLS)[numbe
   // 无效成绩 hover 弹自定义气泡（2026-10-13 张老师要求，同录像详情页文案）；
   // neg 时不再挂 <a> 的「点击查看录像」原生 title，免得两种提示叠在一起
   const inner = neg ? (
-    <del data-tip={INVALID_3BVS_TIP} aria-label={INVALID_3BVS_TIP}>
+    <del data-tip={t(INVALID_3BVS_TIP)} aria-label={t(INVALID_3BVS_TIP)}>
       {text}
     </del>
   ) : (

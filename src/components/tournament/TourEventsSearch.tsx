@@ -159,7 +159,7 @@ export function TourEventsSearch({
           value={q}
           maxLength={12}
           placeholder={t("姓名或ID")}
-          title="输入玩家姓名或用户 ID，只看该玩家在本比赛中的动态"
+          title={t("输入玩家姓名或用户 ID，只看该玩家在本比赛中的动态")}
           onChange={(e) => {
             dirtyRef.current = true;
             setQ(e.target.value);

@@ -69,7 +69,9 @@ const MINE_MAP: Record<string, string> = {
   X: "NoMine",
 };
 
-export function ubb(raw: string): string {
+/** UBB → HTML。locale（2026-12-16 i18n）：微信表情 hover title 按语言取名
+ *  （FaceSlot.en）；缺省 zh——中文站渲染逐字零回归，admin 后台等未传场景不受影响 */
+export function ubb(raw: string, locale: "zh" | "en" = "zh"): string {
   // 2008 版 UBB 不做 HTML 转义直接输出，MSSQL 老数据里混有字面 <br> 与 &nbsp;（[&nbsp;] 是扫雷空格符号）
   // 转义前先把这些老遗留标记归一化，否则转义后会在页面上原样显示
   // 2026-10-15：老 ASP 入库转义的 &gt;/&lt;/&quot;/&amp;#N;（emoji）等实体同样在此统一解码
@@ -137,13 +139,13 @@ export function ubb(raw: string): string {
     const lower = code.toLowerCase();
     // 语义 key（新版）
     const byKey = FACE_BY_KEY.get(lower);
-    if (byKey) return `<img src="/images/face-wx/${byKey.slot}.png" alt="${byKey.zh}" title="${byKey.zh}">`;
+    if (byKey) return `<img src="/images/face-wx/${byKey.slot}.png" alt="${byKey.zh}" title="${locale === "en" ? byKey.en : byKey.zh}">`;
     // 过渡码 Nn → 按槽位归一化渲染（N=1-30）
     const legacy = lower.match(/^(\d{1,2})n$/);
     if (legacy) {
       const slot = Math.min(30, Math.max(1, parseInt(legacy[1], 10)));
       const f = WX_FACES[slot - 1];
-      return `<img src="/images/face-wx/${slot}.png" alt="${f.zh}" title="${f.zh}">`;
+      return `<img src="/images/face-wx/${slot}.png" alt="${f.zh}" title="${locale === "en" ? f.en : f.zh}">`;
     }
     // 旧版纯数字（含 [face]30[/face] 修复语义，c1fd3ce）
     if (/^\d{1,2}$/.test(lower)) {
@@ -408,7 +410,9 @@ export async function getReplyFeed(
   cursor = 0,
   size = BBS_REPLY_PAGESIZE,
   viewerUid: number | null = null,
-  page?: number
+  page?: number,
+  /** 语言（2026-12-16 i18n）：楼层 html 表情 hover title 按语言渲染；缺省 zh */
+  locale: "zh" | "en" = "zh"
 ): Promise<{ items: BbsReplyItem[]; total: number }> {
   // 2026-10-27 张老师定：过敏感词即公开、AI/人审后置——待审楼层（5）与正常（0）同列可见；
   // viewerUid 保留参数位（调用方兼容），不再参与过滤
@@ -434,7 +438,7 @@ export async function getReplyFeed(
       id: N(r.id),
       createTime: N(r.createTime),
       author: authorList[i] ?? null,
-      html: ubb(r.content),
+      html: ubb(r.content, locale),
       excerpt: ubbExcerpt(r.content, REPLY_QUOTE_LIMIT),
       status: r.status,
     })),

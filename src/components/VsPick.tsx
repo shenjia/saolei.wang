@@ -294,7 +294,7 @@ function VsCard({ p, accent, onSwap, hint = false, meId }: { p: VsPickPlayer; ac
                 href={`/user/${p.id}`}
                 target="_blank"
                 prefetch={false}
-                title={`进入 ${p.name} 的地盘`}
+                title={t("进入{name}的地盘", { name: p.name })}
               >
                 {/* 无头像：军衔制下按性别给军装默认头像（72px 位走 mid 档，与玩家卡片同款） */}
                 {p.avatarIsDefault ? (

@@ -30,6 +30,7 @@ import { PlayerTip, TitleBadge } from "./Cells";
 import { buildUrl } from "./Pager";
 import { AREA_ORDERS, areaDisplay, type AreaOrder } from "@/lib/config";
 import { areaActivity, areaPower } from "@/lib/format";
+import { useT } from "./LocaleProvider";
 import type { AreaRow } from "@/lib/queries";
 
 export function AreaRanking({
@@ -52,6 +53,8 @@ export function AreaRanking({
   rules?: ReactNode;
 }) {
   const [hover, setHover] = useState<string | null>(null);
+  // 地区名 hover 气泡 i18n（2026-12-16 扫尾）：与 ActiveFeed 同口径（area 名走词典）
+  const t = useT();
   // 领军人物口径（2026-11-16 张老师定）：随排序切换——领军人物排行与战力指数排行时
   // =该地区全国名次最高者（powerLead*，不管活跃不活跃）；活跃指数排行=活跃领军（best*）
   // 领军人物缺位（活跃排行且地区内无人 7 日活跃）：纯文本「无」；
@@ -125,7 +128,7 @@ export function AreaRanking({
                       第&nbsp;<em>{i + 1}</em>&nbsp;位
                     </td>
                     <td className="name">
-                      <Link href={buildUrl("/ranking", { view: "area", name: r.area })} prefetch={false} title={`查看${areaDisplay(r.area)}雷友排行`}>
+                      <Link href={buildUrl("/ranking", { view: "area", name: r.area })} prefetch={false} title={t("查看{area}雷友排行", { area: t(areaDisplay(r.area)) })}>
                         {areaDisplay(r.area)}
                       </Link>
                     </td>

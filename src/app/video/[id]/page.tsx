@@ -394,7 +394,7 @@ export default async function VideoViewPage({
                   {/* 2026-11-07 张老师：与称号徽标隔开（CSS margin 实现——JSX 文本空格会被
                       inline 渲染折叠，实测 0 宽）；site logo 紧跟「上传于」后面、时间之前 */}
                   {t("上传于")}{video.fromSite && video.fromSite.logo && (
-                    <span className="site_icon" data-tip={`来自${video.fromSite.name}`}>
+                    <span className="site_icon" data-tip={t("来自{name}", { name: video.fromSite.name })}>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img src={video.fromSite.logo} alt={video.fromSite.name} width={16} height={16} />
                     </span>

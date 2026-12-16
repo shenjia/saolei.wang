@@ -330,7 +330,7 @@ export function VideoRowLine({
       <td className={`score ${lvCls}${highlight === "time" ? " current" : ""}`}>
         <Link href={`/video/${v.id}`} target="_blank" prefetch={false} title={t("点击查看录像")}>
           {v.noRecord ? (
-            <del data-tip={INVALID_TIME_TIP} aria-label={INVALID_TIME_TIP}>{scoreTime(scores.time)}</del>
+            <del data-tip={t(INVALID_TIME_TIP)} aria-label={t(INVALID_TIME_TIP)}>{scoreTime(scores.time)}</del>
           ) : (
             scoreTime(scores.time)
           )}
@@ -405,7 +405,7 @@ export function VideoRowLine({
             ) : (
               // 无效成绩 hover 弹自定义气泡（2026-10-13 张老师要求，同录像详情页）；
               // 运气盘即使 3BV/s 值达标也整个划线（2026-11-02）
-              <del data-tip={INVALID_3BVS_TIP} aria-label={INVALID_3BVS_TIP}>
+              <del data-tip={t(INVALID_3BVS_TIP)} aria-label={t(INVALID_3BVS_TIP)}>
                 {score3bvs(Math.abs(scores["3bvs"]))}
               </del>
             )}
@@ -435,7 +435,7 @@ export function VideoRowLine({
                   {v.stnb.toFixed(1)}
                 </span>
               ) : (
-                <del data-tip={INVALID_STNB_TIP} aria-label={INVALID_STNB_TIP}>
+                <del data-tip={t(INVALID_STNB_TIP)} aria-label={t(INVALID_STNB_TIP)}>
                   {v.stnb.toFixed(1)}
                 </del>
               )

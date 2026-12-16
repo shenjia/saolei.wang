@@ -253,7 +253,7 @@ async function VsPanel({ p, accent, swapHref, side, viewerId, viewerFollowing }:
                 href={`/user/${p.id}`}
                 target="_blank"
                 prefetch={false}
-                title={`进入 ${p.name} 的地盘`}
+                title={t("进入{name}的地盘", { name: p.name })}
               >
                 {/* 无头像：军衔制下按性别给军装默认头像（72px 位走 mid 档，与玩家卡片同款），
                     旧版称号仍 no.jpg（2026-11-11）；有头像走 mid 档 WebP，缺档 onError 回退原图

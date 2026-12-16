@@ -255,7 +255,7 @@ export default async function AccountManagePage({
                           <div className="openms_bound_cell">
                             <span
                               className="openms_bound_tag"
-                              data-tip={`开源扫雷网用户 #${openmsLink.profile}`}
+                              data-tip={t("开源扫雷网用户 #{id}", { id: openmsLink.profile })}
                             >
                               {t("已绑定")}</span>
                             <OpenmsBindPrefs

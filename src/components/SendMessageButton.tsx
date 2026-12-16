@@ -122,7 +122,7 @@ export function SendMessageButton({
         <button
           type="button"
           className="msg_reply_link"
-          title={`回复 ${shownName}`}
+          title={t("回复 {name}", { name: shownName })}
           onClick={() => setOpen(true)}
         >
           {t("回复")}</button>

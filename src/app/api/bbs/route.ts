@@ -35,6 +35,7 @@ import {
 } from "@/lib/sensitive";
 import { isMaintenanceOn, maintenanceReject } from "@/lib/maintenance";
 import { checkUgcPostQuota, checkReplyOwnPost } from "@/lib/ugc-limit";
+import { getLocale } from "@/lib/i18n/server";
 
 export async function POST(req: NextRequest) {
   // 维护模式：挡产生新内容/新楼层的入口（post/reply/edit/edit_reply）；delete/admin 是收敛操作，放行
@@ -250,7 +251,7 @@ export async function POST(req: NextRequest) {
     // 编辑同样送 AI 复审（口径同主题编辑：防「先发正常内容、AI 放行后再改回敏感」）
     after(() => runContentReview("bbs_reply", id, content));
     // 返回服务端重渲染结果（与楼层流首屏同一 ubb/ubbExcerpt 管线），客户端就地替换
-    return NextResponse.json({ ok: true, html: ubb(content), excerpt: ubbExcerpt(content, REPLY_QUOTE_LIMIT) });
+    return NextResponse.json({ ok: true, html: ubb(content, await getLocale()), excerpt: ubbExcerpt(content, REPLY_QUOTE_LIMIT) });
   }
 
   if (action === "admin") {
