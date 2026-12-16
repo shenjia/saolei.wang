@@ -191,7 +191,7 @@ export function ReviewEntry({
     setBusy(false);
     if (totalDone > 0) {
       // SUB 大关祝贺评论条数（2026-12-09）：服务端按批回传，这里汇总实际新发条数
-      toast(`已通过${totalDone}个录像${totalCong > 0 ? `，祝贺评论${totalCong}条` : ""}`, "success", totalCong > 0 ? 3600 : 2400);
+      toast(`${t("已通过{n}个录像", { n: totalDone })}${totalCong > 0 ? t("，祝贺评论{m}条", { m: totalCong }) : ""}`, "success", totalCong > 0 ? 3600 : 2400);
       // 本地先收敛（免核定=剩余数），router.refresh 用服务端权威数校正
       setCounts((c) => ({ ...c, exempt: remain }));
       router.refresh();

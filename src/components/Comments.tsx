@@ -356,9 +356,9 @@ export function CommentSection({
   async function onDelete(c: CommentItem) {
     if (
       !(await confirmDialog({
-        title: "删除评论",
-        message: "确认删除这条评论？删除后其他人将不再可见（可在后台恢复）。",
-        confirmText: "删除",
+        title: tr("删除评论"),
+        message: tr("确认删除这条评论？删除后其他人将不再可见（可在后台恢复）。"),
+        confirmText: tr("删除"),
         danger: true,
       }))
     )

@@ -1804,5 +1804,22 @@
   "验证成功": "Verification passed",
   "首页流只呈现最近7天上传的录像": "The home feed only shows videos uploaded in the last 7 days",
   "首页只显示最近30天内的新动态": "The home feed only shows recent activity from the last 30 days",
-  "查看全部录像": "View all videos"
+  "查看全部录像": "View all videos",
+  "清空": "Clear",
+  "确定清空所有消息吗？此操作不可恢复。": "Clear all messages? This cannot be undone.",
+  "删除录像": "Delete video",
+  "确认彻底删除录像": "Permanently delete video",
+  "删除后该录像及其全部评论、相关动态将一并消失，": "The video, all its comments and related feed items will be removed — ",
+  "不可恢复": "this cannot be undone",
+  "删除评论": "Delete comment",
+  "确认删除这条评论？删除后其他人将不再可见（可在后台恢复）。": "Delete this comment? It will no longer be visible to others (it can be restored in the admin panel).",
+  "删除感言": "Delete speech",
+  "确定删除这条感言吗？删除后本人可重新发表一次；第二次删除后将不能再发表。": "Delete this speech? The player can post a new one afterwards; after a second deletion, posting will be permanently disabled.",
+  "删 除": "Delete",
+  "确定退出「{name}」的报名吗？": "Withdraw from \"{name}\"?",
+  "发表失败": "Failed to post",
+  "说点什么…（{n} 字以内）": "Say something… ({n} characters max)",
+  "处理超时，服务端可能仍在过审——请稍后刷新页面核实": "Timed out — the server may still be processing. Refresh the page later to verify.",
+  "已通过{n}个录像": "{n} videos approved",
+  "，祝贺评论{m}条": ", {m} congratulation comments sent"
 }

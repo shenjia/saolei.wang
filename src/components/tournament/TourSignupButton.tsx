@@ -85,7 +85,7 @@ export function TourSignupButton({
           if (
             await confirmDialog({
               title: t("退赛"),
-              message: `确定退出「${name}」的报名吗？`,
+              message: t("确定退出「{name}」的报名吗？", { name }),
             })
           ) {
             leave();

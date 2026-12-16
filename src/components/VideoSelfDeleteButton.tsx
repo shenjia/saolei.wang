@@ -9,25 +9,30 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { confirmDialog } from "./Confirm";
 import { toast } from "@/components/Toast";
-import { useT } from "./LocaleProvider";
+import { useLocale, useT } from "./LocaleProvider";
 
 export function VideoSelfDeleteButton({ videoId, userId }: { videoId: number; userId: number }) {
   const router = useRouter();
   const t = useT();
+  const locale = useLocale();
   const [busy, setBusy] = useState(false);
 
   async function onDelete() {
     if (
       !(await confirmDialog({
-        title: "删除录像",
+        title: t("删除录像"),
+        // 标点按语言：en 用半角（段内文案已走 t，段尾问号/句号 JSX 硬编码须跟语言走）
         message: (
           <>
-            确认彻底删除录像 <em>#{videoId}</em>？
+            {t("确认彻底删除录像")} <em>#{videoId}</em>
+            {locale === "en" ? "?" : "？"}
             {"\n"}
-            删除后该录像及其全部评论、相关动态将一并消失，<em>不可恢复</em>。
+            {t("删除后该录像及其全部评论、相关动态将一并消失，")}
+            <em>{t("不可恢复")}</em>
+            {locale === "en" ? "." : "。"}
           </>
         ),
-        confirmText: "删除",
+        confirmText: t("删除"),
         danger: true,
       }))
     )
@@ -55,7 +60,7 @@ export function VideoSelfDeleteButton({ videoId, userId }: { videoId: number; us
 
   return (
     <button type="button" className="button danger" disabled={busy} onClick={onDelete}>
-      {busy ? "删除中…" : "删除"}
+      {busy ? t("删除中…") : t("删除")}
     </button>
   );
 }

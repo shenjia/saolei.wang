@@ -49,7 +49,7 @@ export function StarSpeechDialog({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        setError(data.error ?? "发表失败");
+        setError(data.error ?? t("发表失败"));
         return;
       }
       onClose();
@@ -80,7 +80,7 @@ export function StarSpeechDialog({
           autoFocus
           rows={2}
           maxLength={STAR_SPEECH_LIMIT * 2}
-          placeholder={`说点什么…（${STAR_SPEECH_LIMIT} 字以内）`}
+          placeholder={t("说点什么…（{n} 字以内）", { n: STAR_SPEECH_LIMIT })}
           value={text}
           onChange={(e) => setText([...e.target.value].slice(0, STAR_SPEECH_LIMIT).join(""))}
         />

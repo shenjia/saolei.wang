@@ -14,9 +14,9 @@ export function StarSpeechDeleteButton() {
 
   async function del() {
     const yes = await confirmDialog({
-      title: "删除感言",
-      message: "确定删除这条感言吗？删除后本人可重新发表一次；第二次删除后将不能再发表。",
-      confirmText: "删 除",
+      title: t("删除感言"),
+      message: t("确定删除这条感言吗？删除后本人可重新发表一次；第二次删除后将不能再发表。"),
+      confirmText: t("删 除"),
       danger: true,
     });
     if (!yes) return;
