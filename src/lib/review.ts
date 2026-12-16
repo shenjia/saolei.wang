@@ -682,8 +682,9 @@ export async function reviewVideo(
       // BV 收集动态（2026-11-19 张老师需求 type=57）：过审时按 video.first_bv/pb_bv
       // 发布「刷新了初级40BV时间纪录 x.xxx」——首收（kind=first）带绿✓、
       // 破本BV最好成绩（kind=pb）带金色提升值（同破纪录动态形态）。
-      // 时间取录像上传时间（同 PERSON_RECORD 口径）；不进个人主页级别/阶段筛选
-      // （不在 NEWS_LEVEL_TYPES / stage SQL 未含 57，天然排除）。
+      // 时间取录像上传时间（同 PERSON_RECORD 口径）；进个人主页级别筛选
+      // （2026-12-16 张老师定：新BV/破PB纳入 NEWS_LEVEL_TYPES，details.lv 正常匹配）；
+      // 阶段筛选（首页 stage SQL）仍不含 57，天然排除。
       // 本BV标记与 type=20 纪录动态完全独立（时间链 vs 收集链），互不影响。
       // 快照（2026-11-21 张老师报障 /user/25669）：createTime 回写为上传时刻后，
       // 快照也必须按「上传时刻」取——publishNews 缺省取当下值，批量补审时（上传时刻
