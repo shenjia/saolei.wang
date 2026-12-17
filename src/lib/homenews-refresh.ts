@@ -30,8 +30,9 @@
 // 覆盖板块（访客键，与 preheat 注册同参零漂移）：
 // · tag "home-news"：新闻总数（news-count-v16，物化表）、新兵（home-newbies-live-v1）、
 //   稀有地图（rare-videos-v3，1h 缓存）。
-//   头条/新闻流（全部档+阶段档）2026-12-17 起改读 home_board 快照表（tag 标脏由
-//   markHomeBoardsStale + refreshStaleBoards 接管，本链步骤 await 换新保证水位语义）。
+//   头条/新闻流默认档（live 行）2026-12-17 起改读 home_board 快照表（tag 标脏由
+//   markHomeBoardsStale + refreshStaleBoards 接管，本链步骤 await 换新保证水位语义；
+//   stage 六档行标脏后留给读端惰性重算——张老师定「只重算首页默认栏目」）。
 // · tag "home-video-feed"：发现流 id 集（feed-dedup-v7）、发现流总数、录像总数
 //   （video-count-v5）——屏蔽改变流成员/总数，必须随审核即时换新。
 // · tag "home-boards"（2026-12-17 新增）：热门录像（hot-videos-v12）、站点统计
@@ -96,14 +97,15 @@ async function recomputeHomeBoards(): Promise<void> {
   }
   // 3) 逐板块换新（无请求上下文 → __incrementalCache 兜底分支：stale → 重算 + 原子落盘）
   //    顺序＝文件头板块清单；news-count / rare-videos 前缀先刷物化表再重算（防旧表值烘进缓存）
-  //    home-news / home-headlines 两族为快照表板块：refreshStaleBoards 按前缀换新
-  //    （新闻全部档 + stage 六档行 / 头条复合行），await 完成＝客户端水位轮询语义不变
+  //    home-news 默认档（live 行）+ home-headlines 为快照表板块：refreshStaleBoards 按前缀换新
+  //    （2026-12-17 张老师定：stage 六档行**不在收口链重算**——占链 ~2/3 耗时且少有人看，
+  //    标脏后留给读端惰性重算：访问该档 → 旧值即返 + 后台泵重算，语义同「先算后换」）
   const steps: [string, () => Promise<unknown>][] = [
     ["news-count", async () => {
       await refreshStaleMetrics("news-count:");
       return getHomeNewsCount();
     }],
-    ["home-news", () => refreshStaleBoards("home-news")],
+    ["home-news-live", () => refreshStaleBoards("home-news-live")],
     ["home-newbies", () => getNewbies()],
     ["home-headlines", () => refreshStaleBoards("home-headlines")],
     ["video-feed-page1", () => getHomeVideoFeedPage()],
