@@ -63,7 +63,7 @@ import { registerPreheat, kickPreheat } from "./preheat";
 import { dualTitles, classicTitle, getThunderKingId, getThunderKingThreshold, type TitlePair } from "./title-system";
 import { DIST_BUCKET_ALL, MIN_DIST_SIZE, gradeOf } from "./videoscore";
 import { activityInfo } from "./activity";
-import { STAGE_EXP, type FeedStage } from "./stage";
+import { STAGE_EXP, STAGE_KEYS, type FeedStage } from "./stage";
 
 const N = (v: bigint | number | null | undefined): number => Number(v ?? 0);
 
@@ -431,6 +431,145 @@ export async function markHomeMetricsStale(): Promise<void> {
 registerPreheat("home-metrics", 600, () => refreshStaleMetrics());
 
 
+// ---------- 首页重板块快照表 home_board（2026-12-17 张老师「根治首页卡几秒」） ----------
+//
+// 背景：登录态实时盐（feedsalt）换键后新键 miss，撞上的首个登录访客要在请求内阻塞
+// 重建重 SQL（新闻全部档合并口径 ~2s、头条多路聚合 2~4s）——2026-12-17「先算后换」
+// 上线后仅存的阻塞路径（部署冷启动由 preheat.sh 预热兜底，TTL 到期由串行泵兜底）。
+// 本层把板块行集结果落 DB 表（value+watermark）：读端恒表值毫秒级；盐（内容水位）
+// 变化 → 旧值立即返回 + 后台串行重算换行，任何访客零阻塞。语义＝张老师拍板
+// 「始终留一份旧缓存不废弃，新值没算好就返回旧值」。与 home_metric 同模式
+// （读端绝不跑重 SQL、重算由全局串行泵独占承担），差异：
+// · value 为行集 JSON（MEDIUMTEXT），序列化复用 serializeMetric（BigInt 保真）
+// · watermark 列存「本值算出时的登录盐」：盐只随真实内容变化（feedsalt 探测），
+//   盐=""（访客/探测失败）＝通配不做水位比对（访客键新鲜度由 keep-alive TTL 与
+//   审核收口标脏兜底），键空间有界（stage 六档 × 版本，无法被请求参数伪造）
+// · 行龄超 TTL 后台重算（窗口滑动/排名衰减类非水位变化），由 preheat 周期触发
+//   （converted 板块的 registerPreheat run=读表 → 超龄即入泵）
+// · 改口径必须升 board_key 版本号（旧行成孤儿残留，无副作用）
+// · ⚠️ 状态挂 globalThis：同模块被打进多个 server chunk，模块级 Map 各持一份
+//   （2026-11-08 生产实证同槽 44~47 份注册表判例）
+type BoardJob = { compute: () => Promise<unknown>; ttlSec: number };
+type BoardState = {
+  jobs: Map<string, BoardJob>;
+  /** 已排队/在跑的重算键 → 完成 promise（同键并发去重 + 收口链可 await） */
+  pending: Map<string, Promise<void>>;
+  /** 全局串行泵队尾：任何时刻 DB 上最多一条板块重算 SQL（与 preheat 单飞同约定） */
+  chain: Promise<void>;
+};
+const boardG = globalThis as typeof globalThis & { __saoleiHomeBoardV1?: BoardState };
+const boardState = (boardG.__saoleiHomeBoardV1 ??= {
+  jobs: new Map<string, BoardJob>(),
+  pending: new Map<string, Promise<void>>(),
+  chain: Promise.resolve(),
+});
+
+/** 写行：value + watermark + update_time=now（幂等 upsert） */
+async function writeBoard(key: string, watermark: string, v: unknown): Promise<void> {
+  await prisma.$executeRaw`
+    INSERT INTO home_board (board_key, value, watermark, update_time)
+    VALUES (${key}, ${serializeMetric(v)}, ${watermark}, UNIX_TIMESTAMP())
+    ON DUPLICATE KEY UPDATE
+      value = VALUES(value), watermark = VALUES(watermark), update_time = VALUES(update_time)
+  `;
+}
+
+/** 重算一个板块键（入全局串行泵）：compute → 写行。
+ *  salt 语义：传值＝登录访客水位比对触发的重算（写回该盐，= 当前内容水位）；
+ *  省略＝keep-alive/收口标脏路径（保留行上现有水位，防访客上下文把水位抹成 ""）。
+ *  返回 promise 在本键写行完成后 resolve（收口链可 await，读端 fire-and-forget）。 */
+function scheduleBoardRefresh(key: string, salt?: string): Promise<void> {
+  const existing = boardState.pending.get(key);
+  if (existing) return existing;
+  const p = (async () => {
+    await boardState.chain.catch(() => {}); // 排队：前序任务异常不阻断本键
+    const job = boardState.jobs.get(key);
+    if (!job) return;
+    try {
+      let wm = salt ?? "";
+      if (salt === undefined) {
+        const rows = await prisma.$queryRaw<{ watermark: string }[]>`
+          SELECT watermark FROM home_board WHERE board_key = ${key}`;
+        wm = rows[0]?.watermark ?? "";
+      }
+      const v = await job.compute();
+      await writeBoard(key, wm, v);
+    } catch (e) {
+      console.error(
+        `[home-board] 板块重算失败（${key}）:`,
+        e instanceof Error ? e.message : e
+      );
+    }
+  })().finally(() => {
+    boardState.pending.delete(key);
+  });
+  boardState.pending.set(key, p);
+  boardState.chain = p;
+  return p;
+}
+
+/** 板块读端：恒返回表值（毫秒级）。无行＝首跑自愈同步算一次写行（之后恒毫秒）。
+ *  水位变化/标脏/超龄 → 旧值立即返回 + 后台串行重算（张老师拍板语义，零阻塞）。
+ *  表不存在等 DB 异常 → 降级直算（部署序差安全：SQL 迁移先于/后于代码都可用）。 */
+async function readBoard<T>(
+  key: string,
+  compute: () => Promise<T>,
+  salt: string,
+  ttlSec: number
+): Promise<T> {
+  if (!boardState.jobs.has(key)) {
+    boardState.jobs.set(key, { compute: compute as () => Promise<unknown>, ttlSec });
+  }
+  let row: { value: string; watermark: string; update_time: bigint } | undefined;
+  try {
+    const rows = await prisma.$queryRaw<{
+      value: string; watermark: string; update_time: bigint;
+    }[]>`SELECT value, watermark, update_time FROM home_board WHERE board_key = ${key}`;
+    row = rows[0];
+  } catch {
+    return compute();
+  }
+  if (!row) {
+    const v = await compute();
+    await writeBoard(key, salt, v).catch(() => {});
+    return v;
+  }
+  const t = Number(row.update_time);
+  const nowSec = Math.floor(Date.now() / 1000);
+  const staleWm = salt !== "" && row.watermark !== salt;
+  const dirty = t === 0; // 审核收口 markHomeBoardsStale 标脏（保留旧值语义）
+  const aged = t !== 0 && nowSec - t > ttlSec;
+  if (staleWm || dirty || aged) {
+    void scheduleBoardRefresh(key, staleWm ? salt : undefined);
+  }
+  return deserializeMetric<T>(row.value);
+}
+
+/** 审核收口标脏：保留旧 value/watermark 只置 update_time=0，读端下次访问触发重算。
+ *  收口链在标脏后 refreshStaleBoards 主动换新（保证客户端水位轮询完成即全板块新值）。 */
+export async function markHomeBoardsStale(): Promise<void> {
+  await prisma.$executeRaw`UPDATE home_board SET update_time = 0 WHERE update_time <> 0`;
+}
+
+/** 刷新标脏/超龄的板块键（prefix 过滤），逐键 await 天然串行（再叠串行泵双保险）。
+ *  读端：审核收口链 await 调用（水位轮询语义）；keep-alive：preheat 周期触发。
+ *  返回刷新键数便于观察。 */
+export async function refreshStaleBoards(prefix = ""): Promise<number> {
+  const nowSec = Math.floor(Date.now() / 1000);
+  let n = 0;
+  for (const [key, job] of boardState.jobs) {
+    if (prefix && !key.startsWith(prefix)) continue;
+    const rows = await prisma.$queryRaw<{ update_time: bigint }[]>`
+      SELECT update_time FROM home_board WHERE board_key = ${key}`;
+    const t = Number(rows[0]?.update_time ?? 0);
+    if (t !== 0 && nowSec - t < job.ttlSec) continue;
+    await scheduleBoardRefresh(key);
+    n += 1;
+  }
+  return n;
+}
+
+
 // 2026-11-03 首页缓存永续化（张老师报告「点首页经常卡几秒」）：这两条此前裸查，
 // 每次首页请求都直打 DB；挂 5 分钟缓存后配合生产 cron 常态预热
 // （scripts/preheat-cron.sh，每分钟对活跃槽跑 slim 清单），缓存条目永不过期，
@@ -438,58 +577,49 @@ registerPreheat("home-metrics", 600, () => refreshStaleMetrics());
 // 2026-11-06 张老师需求：管理员批量审核完录像后首页动态要立刻可见——挂 "home-news"
 // tag，审核管线经 refreshHomeNewsCache() 主动失效+即时重建，不等 5 分钟 TTL。
 // 2026-11-09 张老师需求：登录态首页动态流实时化。访客路径零变化（salt=""，键与原
-// 条目等价，预热体系照常保温）；登录态带水位盐（feedsalt 探测，page.tsx 传入）——
-// 内容无变化命中同键热缓存，有新动态换键阻塞重建一次，登录即所见即所得。
+// 条目等价，预热体系照常保温）；登录态带水位盐（feedsalt 探测，page.tsx 传入）。
 // 盐作普通字符串参数（非函数内自取）：queries.ts 会被客户端 bundle 引到（BbsFeed 链），
 // 静态 import feedsalt→auth→next/headers 会炸 Client 编译（E394 同源陷阱）。
+// 2026-12-17 根治首页卡顿（张老师拍板「始终留一份旧缓存不废弃」）：改读 home_board
+// 快照表——读端恒表值毫秒级；盐变化/标脏/超龄 → 旧值立即返回 + 后台串行重算换行，
+// 任何访客零阻塞（换键 miss 阻塞重建 ~2s 的路径就此消失）。
+// 演进史（口径变更升键）：v3=11-22 home 口径排除完赛纯保底动态（floorOnly）；
+// v4=12-11 首页同人合并；v5=12-12 白名单撤 STAR(54)/NEWBIE(10)；
+// v7=12-15 窗口改「过滤口径产出+渐进翻倍」；v8=12-15 四修窗口 7 天放宽到 30 天。
 export async function getHomeNews(salt = "", limit = HOME_NEWS_NUMBER): Promise<NewsItem[]> {
-  return fetchHomeNewsCached(salt, limit);
+  if (limit !== HOME_NEWS_NUMBER) return getNews({ limit, home: true }); // 非默认 limit 无既有调用方，防御性直查
+  return readBoard(
+    "home-news-live-v9",
+    () => getNews({ limit, home: true }),
+    salt,
+    REVALIDATE_HOME_CACHE
+  );
 }
-
-// 盐进键（keyArgs）：键空间有界——盐只随真实内容变化，无法被请求参数伪造
-// singleFlight：首页新闻流（含合并相关子查询 ~2s）miss 窗内并发挤兑防护
-const fetchHomeNewsCached = singleFlight(
-  unstable_cache(
-    async (salt: string, limit: number) => getNews({ limit, home: true }),
-    // v3：2026-11-22 home 口径排除完赛纯保底动态（floorOnly 标记，张老师定）——
-    // 改 home 口径必须升版本换键，否则旧缓存条目（含纯保底行）最长 5 分钟不更新
-    // v4：2026-12-11 首页同人合并（被合并行出流 + recordTimes24h 新字段）
-    // v5：2026-12-12 白名单撤 STAR(54)/NEWBIE(10)——「全部」档不再显示这两类（张老师定）
-    // v7：2026-12-15 晚二修——窗口改「过滤口径产出 + 渐进翻倍」（type 条件下推），升键防旧缓存
-    // v8：2026-12-15 四修——新闻流窗口 7 天放宽到 30 天（张老师定），升键防旧缓存
-    ["home-news-live-v8"],
-    { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
-  )
-);
 
 export async function getNewbies(salt = "", limit = HOME_NEWBIE_NUMBER): Promise<NewsItem[]> {
   return fetchNewbiesCached(salt, limit);
 }
 
-// 首页新闻流**阶段档**行查询缓存（2026-12-11 张老师需求「筛选记忆」二轮：筛选档落 cookie
-// 后 SSR 直出记忆档数据，行查询必须走缓存——stage 档原只被 /api/news/more 直查消费，
-// 搬进首页 SSR 后每请求直查不可接受）。键空间 = 盐 × stage 六档，有界；
-// tag "home-news" 随审核收口一并失效；「全部」档仍走 fetchHomeNewsCached（v5 合并口径）。
-const fetchHomeNewsStageCached = singleFlight(
-  unstable_cache(
-    async (salt: string, stage: FeedStage, limit: number) => getNews({ limit, home: true, stage }),
-    // v2：2026-12-15 新闻流窗口化（getNews stage raw FROM 改最近 1000 行，见 newsFeedFrom）
-    // v4：2026-12-15 四修——新闻流窗口 7 天放宽到 30 天，升键防旧缓存
-    ["home-news-stage-v4"],
-    { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
-  )
-);
-
-/** 首页新闻流行查询（阶段档入口）：stage="" 走原「全部」缓存（同人合并 v5 口径），
- *  其余档走 fetchHomeNewsStageCached；fol 关注档不在此（每观看者键空间无界，SSR 直查，
- *  与 /api/news/more 关注分支同成本）。page.tsx 首页 SSR 专用 */
+// 首页新闻流**阶段档**行查询（2026-12-11 张老师需求「筛选记忆」二轮：筛选档落 cookie
+// 后 SSR 直出记忆档数据）。键空间 = stage 六档，有界（盐不入键——快照表水位列承载
+// 登录态实时语义，见 home_board 段注释）；「全部」档走 getHomeNews（同人合并口径）。
+// 演进史：v2=12-15 新闻流窗口化；v4=12-15 四修窗口 7 天放宽到 30 天。
 export async function getHomeNewsFeed(
   salt: string,
   stage: FeedStage,
   limit = HOME_NEWS_NUMBER
 ): Promise<NewsItem[]> {
   if (!stage) return getHomeNews(salt, limit);
-  return fetchHomeNewsStageCached(salt, stage, limit);
+  if (limit !== HOME_NEWS_NUMBER || !(STAGE_KEYS as string[]).includes(stage)) {
+    // 非默认 limit / 键空间外档位（防御）：直查，不落快照表
+    return getNews({ limit, home: true, stage });
+  }
+  return readBoard(
+    `home-news-stage-v5:${stage}`,
+    () => getNews({ limit, home: true, stage }),
+    salt,
+    REVALIDATE_HOME_CACHE
+  );
 }
 
 // 入伍新兵随动态流水位同步刷新（2026-10-13 定：不单独走实时，复用 news 盐零探测成本）
@@ -1427,19 +1557,15 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
  *    v18：2026-12-15 张老师口径——⑤行改「将于x天后开始（x人已报名）/开始了！（x人已完赛）」，
  *        HeadlineTourStartRow 结构变（+startTime/days/registrations/finishers，行时刻改
  *        比赛日 00:00/开赛时刻），必须升键 */
-// singleFlight：头条多类查询（多路聚合，miss 窗内单条 2~4s）并发挤兑防护
-const fetchHomeHeadlines = singleFlight(
-  unstable_cache(async (_salt: string) => getHomeHeadlinesImpl(), ["home-headlines-v18"], {
-    revalidate: REVALIDATE_HOME_CACHE,
-    tags: ["home-news"],
-  })
-);
-
+// 2026-12-17 根治首页卡顿：改读 home_board 快照表（home-headlines-v19）——多路聚合
+// （miss 窗内单条 2~4s）只在快照表重算（后台串行泵）执行，读端恒毫秒级，换键/标脏/
+// 超龄一律旧值即返零阻塞。内部 gate（bvs/headline）自带 unstable_cache 预热体系不动。
+// 演进史（口径变更升键）：v13/v16/v17/v18 见上（12-12~12-15 各轮张老师定稿）。
 /** 首页头条板块（2026-12-12 四类口径）：rows=全部档统一动态排序前 9；
  *  subRows=晋升档独立列表（SUB 候选同算法重排前 9，12-12 五轮定）；
  *  compRows=比赛档独立列表（③⑤⑥按动态时刻倒序前 9，不与新闻抢席位） */
 export async function getHomeHeadlines(salt = ""): Promise<{ rows: HeadlineRow[]; subRows: HeadlineRow[]; compRows: HeadlineRow[] }> {
-  return fetchHomeHeadlines(salt);
+  return readBoard("home-headlines-v19", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
 }
 registerPreheat("home-headlines", REVALIDATE_HOME_CACHE, () => getHomeHeadlines());
 

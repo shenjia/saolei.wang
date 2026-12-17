@@ -28,9 +28,10 @@
 //      key 不变不重挂载、屏幕旧动态的 2026-11-09 判例即源于「刷早了」）。
 //
 // 覆盖板块（访客键，与 preheat 注册同参零漂移）：
-// · tag "home-news"：头条（home-headlines-v18）、新闻流（home-news-live-v8）、
-//   新兵（home-newbies-live-v1）、新闻总数（news-count-v16）、稀有地图（rare-videos-v3，
-//   1h 缓存）——阶段档/登录盐键同 tag 被标脏，由首个访客 SWR 后台重建（不阻塞）。
+// · tag "home-news"：新闻总数（news-count-v16，物化表）、新兵（home-newbies-live-v1）、
+//   稀有地图（rare-videos-v3，1h 缓存）。
+//   头条/新闻流（全部档+阶段档）2026-12-17 起改读 home_board 快照表（tag 标脏由
+//   markHomeBoardsStale + refreshStaleBoards 接管，本链步骤 await 换新保证水位语义）。
 // · tag "home-video-feed"：发现流 id 集（feed-dedup-v7）、发现流总数、录像总数
 //   （video-count-v5）——屏蔽改变流成员/总数，必须随审核即时换新。
 // · tag "home-boards"（2026-12-17 新增）：热门录像（hot-videos-v12）、站点统计
@@ -48,10 +49,10 @@
 import { revalidateTag } from "next/cache";
 import {
   markHomeMetricsStale,
+  markHomeBoardsStale,
   refreshStaleMetrics,
-  getHomeNews,
+  refreshStaleBoards,
   getNewbies,
-  getHomeHeadlines,
   getHomeNewsCount,
   getHomeVideoFeedPage,
   getHomeVideoFeedCount,
@@ -86,16 +87,25 @@ async function recomputeHomeBoards(): Promise<void> {
   } catch {
     /* 表空/无库上下文：no-op */
   }
+  // 2.5) 板块快照表标脏（2026-12-17 home_board 改造）：home-news / home-headlines
+  //      两族板块已改读快照表（读端旧值零阻塞），标脏后由下方步骤主动换新
+  try {
+    await markHomeBoardsStale();
+  } catch {
+    /* 表空/无库上下文：no-op */
+  }
   // 3) 逐板块换新（无请求上下文 → __incrementalCache 兜底分支：stale → 重算 + 原子落盘）
   //    顺序＝文件头板块清单；news-count / rare-videos 前缀先刷物化表再重算（防旧表值烘进缓存）
+  //    home-news / home-headlines 两族为快照表板块：refreshStaleBoards 按前缀换新
+  //    （新闻全部档 + stage 六档行 / 头条复合行），await 完成＝客户端水位轮询语义不变
   const steps: [string, () => Promise<unknown>][] = [
     ["news-count", async () => {
       await refreshStaleMetrics("news-count:");
       return getHomeNewsCount();
     }],
-    ["home-news", () => getHomeNews()],
+    ["home-news", () => refreshStaleBoards("home-news")],
     ["home-newbies", () => getNewbies()],
-    ["home-headlines", () => getHomeHeadlines()],
+    ["home-headlines", () => refreshStaleBoards("home-headlines")],
     ["video-feed-page1", () => getHomeVideoFeedPage()],
     ["video-feed-count", () => getHomeVideoFeedCount()],
     ["hot-videos", () => getHotVideos()],
