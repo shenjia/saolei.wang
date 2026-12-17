@@ -473,7 +473,7 @@ export async function reviewVideo(
      *  不传保持原行为（逐条 refreshHomeNewsCache，kickPreheat 合并窗口兜底） */
     skipHomeRefresh?: boolean;
   } = {}
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: boolean; error?: string; /** 首页全板块重算收口序号（水位轮询用，skipHomeRefresh 时无） */ homeRefreshSeq?: number }> {
   if (!isManager(reviewerRole)) return { ok: false, error: "没有审核权限" };
   if (![VIDEO_STATUS.BANNED, VIDEO_STATUS.NORMAL, VIDEO_STATUS.REVIEWED].includes(status as 0 | 10 | 20)) {
     return { ok: false, error: "非法的审核状态" };
@@ -796,7 +796,10 @@ export async function reviewVideo(
   // 完成水位供首页一键过客户端轮询后再刷新（见 homenews-refresh.ts 文件头三代语义）。
   // 批量审核（video.batchReview）逐条走本函数，重算由水位链天然合并（多次调用只串行跑
   // 一轮；分批路径批内 skipHomeRefresh，收口由 ops 的 batchReview 统一调用一次）。
-  if (!opts.skipHomeRefresh) refreshHomeNewsCache();
+  // 单操作（屏蔽/通过/翻案/删除）也回传收口序号（2026-12-17 张老师报：屏蔽后头条
+  // 慢 ~13s 才换新，客户端不轮询水位就 router.refresh 会看到旧头条——与 11-09
+  // 「刷早了吃 SWR 旧值」同根因，单操作路径此前漏接）。
+  const homeRefreshSeq = opts.skipHomeRefresh ? undefined : refreshHomeNewsCache();
 
   // 比赛名次快照打脏（2026-11-28）：过审(→20)/屏蔽(→0)/重审翻案都改变该录像
   // 是否计入所挂比赛（status<>0 口径）→ 排行变。只在录像挂了比赛时打；放事务外、
@@ -805,5 +808,5 @@ export async function reviewVideo(
     await bumpTourRankRev(rv0.tournamentId);
   }
 
-  return { ok: true };
+  return { ok: true, homeRefreshSeq };
 }

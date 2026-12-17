@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useState, useTransition } from "react";
 import { toast } from "@/components/Toast";
 import { confirmDialog } from "@/components/Confirm";
+import { waitHomeRecompute } from "@/lib/admin/wait-home-recompute";
 
 export interface OpResponse {
   ok: boolean;
@@ -59,7 +60,17 @@ export function useOp() {
       const res = await postOp(op, params);
       setBusy(false);
       toast(res.ok ? res.message ?? "操作成功" : res.error ?? "操作失败", res.ok ? "success" : "error");
-      if (res.ok) startTransition(() => router.refresh());
+      if (res.ok) {
+        // 审核类操作回传 homeRefreshSeq（2026-12-17）：后台静默等全板块「先算后换」
+        // 重算完成（头条等多路聚合最重 ~13s）再刷新，杜绝刷新后看到旧板块；
+        // 等待不占 busy（成功提示即时可见，2026-12-17 张老师反馈同 ReviewEntry）。
+        // 30s 兜底超时不挂死。
+        if (res.homeRefreshSeq) {
+          void waitHomeRecompute(Number(res.homeRefreshSeq)).then(() => startTransition(() => router.refresh()));
+        } else {
+          startTransition(() => router.refresh());
+        }
+      }
       return res.ok;
     },
     [router]

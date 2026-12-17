@@ -1239,16 +1239,19 @@ async function dispatch(
         let done = 0;
         const errors: string[] = [];
         for (const vid of targets) {
-          const r = await reviewVideo(actor.uid, actor.role, vid, status, { skipWatchCheck: true });
+          const r = await reviewVideo(actor.uid, actor.role, vid, status, { skipWatchCheck: true, skipHomeRefresh: true });
           if (r.ok) done++;
           else errors.push(`#${vid}: ${r.error}`);
         }
         if (!done) return { ok: false, error: errors[0] ?? "全部失败" };
+        // 批内不打首页缓存（逐条触发会让重算链空转 N 轮），整批收口一次并回传序号
+        const homeRefreshSeq = refreshHomeNewsCache();
         const { note } =
           lowTrustParam !== null ? await postBanTrust(pre, lowTrustParam) : { note: "" };
         return {
           ok: true,
           message: `已批量屏蔽 ${done}/${targets.length} 条未审录像${errors.length ? `（${errors.length} 条失败：${errors[0]}）` : ""}${note}`,
+          homeRefreshSeq,
         };
       }
       const pre = lowTrustParam !== null ? await preBanTrust(id) : null;
@@ -1266,7 +1269,8 @@ async function dispatch(
       if (!r.ok) return { ok: false, error: r.error ?? "审核失败" };
       const { note } =
         lowTrustParam !== null ? await postBanTrust(pre, lowTrustParam) : { note: "" };
-      return { ok: true, message: `录像 #${id} → ${statusName(status)}${note}` };
+      // homeRefreshSeq（2026-12-17）：客户端等全板块重算完成再刷新，杜绝屏蔽后头条/新闻短暂旧值
+      return { ok: true, message: `录像 #${id} → ${statusName(status)}${note}`, homeRefreshSeq: r.homeRefreshSeq };
     }
 
     case "video.batchReview": {
@@ -1460,9 +1464,11 @@ async function dispatch(
       const video = await prisma.video.findUnique({ where: { id: BigInt(id) } });
       if (!video) return { ok: false, error: "录像不存在" };
       // 先按屏蔽回退成绩（复用审核管线，保证 user_scores 一致），再清理实体
+      let homeRefreshSeq: number | undefined;
       if (video.status !== VIDEO_STATUS.BANNED) {
         const r = await reviewVideo(actor.uid, actor.role, id, VIDEO_STATUS.BANNED);
         if (!r.ok) return { ok: false, error: `成绩回退失败：${r.error}` };
+        homeRefreshSeq = r.homeRefreshSeq;
       }
       const vid = BigInt(id);
       // 2026-10-29：物理删录像前先取评论行——录像删除后评论通知链接变死链，
@@ -1483,7 +1489,7 @@ async function dispatch(
       for (const c of videoComments) {
         await retractVideoCommentNotice(N(c.user), N(c.id));
       }
-      return { ok: true, message: `彻底删除录像 #${id}（含解析信息 / 评论 / 引用动态）` };
+      return { ok: true, message: `彻底删除录像 #${id}（含解析信息 / 评论 / 引用动态）`, homeRefreshSeq };
     }
 
     // 录像挂接比赛（2026-11-13 二期张老师需求）：录像管理行内手动将录像加入某场比赛；

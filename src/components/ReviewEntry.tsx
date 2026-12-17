@@ -30,6 +30,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { postOp } from "@/components/admin/AdminAction";
+import { waitHomeRecompute } from "@/lib/admin/wait-home-recompute";
 import { toast } from "@/components/Toast";
 import { VIDEO_STATUS } from "@/lib/config";
 import { useT } from "./LocaleProvider";
@@ -48,28 +49,9 @@ let pollTimer = 0;
 let visHandler: (() => void) | null = null;
 let mounted = 0;
 
-/** 等待服务端首页全板块「先算后换」重算完成（2026-12-17 张老师需求）：
- *  整池清空的收口批回传 homeRefreshSeq（收口序号），这里轮询水位接口直到
- *  done ≥ seq（后台串行重算头条/新闻/录像/热门/稀有/站点统计等全部板块并
- *  原子换新缓存）才返回，随后 router.refresh 拿到的全部板块都是新值。
- *  刷新早了会吃到 SWR 旧值（2026-11-09 判例：一键过后新闻流不更新的同根因）。
- *  30s 兜底超时直接返回——重算期间访客零阻塞（stale 即返），最坏也只是
- *  刷新时个别板块短暂旧值，由 5 分钟 TTL / preheat 自驱预热兜底。 */
-async function waitHomeRecompute(seq: number, timeoutMs = 30_000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    try {
-      const r = await fetch("/api/admin/home-recompute-status", { cache: "no-store" });
-      if (r.ok) {
-        const d = await r.json();
-        if (Number(d.done ?? 0) >= seq) return;
-      }
-    } catch {
-      /* 网络抖动 / 网关断连：继续等到超时 */
-    }
-    await new Promise((res) => setTimeout(res, 1200));
-  }
-}
+/** 等待服务端首页全板块重算完成：实现已抽到 lib/admin/wait-home-recompute.ts
+ *  （2026-12-17 单操作屏蔽/删除路径复用，AdminAction.run 同款接线） */
+//（waitHomeRecompute 由上方 import 提供）
 
 function ensurePolling() {
   if (polling) return;
@@ -226,13 +208,12 @@ export function ReviewEntry({
       toast(`${t("已通过{n}个录像", { n: totalDone })}${totalCong > 0 ? t("，祝贺评论{m}条", { m: totalCong }) : ""}`, "success", totalCong > 0 ? 3600 : 2400);
       // 本地先收敛（免核定=剩余数），router.refresh 用服务端权威数校正
       setCounts((c) => ({ ...c, exempt: remain }));
-      // 全板块重算收口（2026-12-17 张老师需求）：先提示更新中，等服务端后台把首页
-      // 全部板块重算换新（水位 done ≥ 收口序号）后再刷新——一次刷新全板块即所见即所得；
+      // 全板块重算收口（2026-12-17 张老师需求）：静默等服务端后台把首页全部板块
+      // 重算换新（水位 done ≥ 收口序号）后再刷新——一次刷新全板块即所见即所得；
       // 无收口序号（部分失败/中途停手未清空整池）保持原行为立即刷新。
-      if (homeSeq > 0) {
-        toast(t("首页板块更新中…"), "info");
-        await waitHomeRecompute(homeSeq);
-      }
+      // （2026-12-17 张老师反馈：「首页板块更新中」提示无意义还盖掉成功气泡——
+      //  改为静默等待，成功气泡保持原样）
+      if (homeSeq > 0) await waitHomeRecompute(homeSeq);
       router.refresh();
     }
   };
