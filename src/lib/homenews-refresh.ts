@@ -115,14 +115,18 @@ async function recomputeHomeBoards(): Promise<void> {
     }],
     ["site-stats", () => getSiteStats()],
   ];
+  const t0 = Date.now();
   for (const [name, run] of steps) {
+    const s = Date.now();
     try {
       await run();
+      console.log(`[homenews-refresh] ${name} ${(Date.now() - s) / 1000}s`);
     } catch (e) {
       // 单板块失败不拖垮其余板块（该板块由 5 分钟 TTL / preheat 自驱兜底）
       console.error(`[homenews-refresh] 板块重算失败（${name}）:`, e instanceof Error ? e.message : e);
     }
   }
+  console.log(`[homenews-refresh] 全链完成 ${(Date.now() - t0) / 1000}s`);
 }
 
 /**
