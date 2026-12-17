@@ -8,6 +8,7 @@
 // · 大数据表（video 30 万行、news 15 万行）只做 GROUP BY 聚合，不逐行拉取。
 
 import { prisma } from "@/lib/db";
+import { unstable_cache } from "next/cache";
 import { getTitleCounts, rankedOnly } from "@/lib/queries";
 import { TITLES, TITLE_THRESHOLDS, VIDEO_STATUS, VIDEO_LEVELS, MIN_3BV_FOR_3BVS, CONTENT_STATUS } from "@/lib/config";
 import { assertIdent } from "@/lib/sqlguard";
@@ -507,16 +508,28 @@ export async function getWeekdayCounts(): Promise<{ label: string; value: number
   return names.map((label, i) => ({ label, value: map.get(i) ?? 0 }));
 }
 
-/** 审核员工作量（有留痕的审核记录）；days 传窗口天数（按 review_time 落在最近 days 天，本地 +08:00 切天） */
+/** 审核员工作量（有留痕的审核记录）；days 传窗口天数（按 review_time 落在最近 days 天，本地 +08:00 切天）。
+ *  2026-12-17 张老师报「首页框架后 8s 内容才出现」排查：本查询全表 GROUP BY（慢日志实证 45.4 万行 / 1.03s）
+ *  且无缓存直挂 /admin/review（两次）与 /admin/stats 渲染——admin 页每次加载 2 条 1s 全扫，双槽各一次
+ *  （慢日志 15:55:55/15:55:59 成对实证），与盐变化触发的板块重算泵叠加时挤兑连接池。挂 60s 缓存：
+ *  管理后台统计允许 1 分钟陈旧，扫描频率从「每次页面加载」降到「每分钟至多一次」。 */
+const fetchAuditorWorkload = (limit: number, since: number) =>
+  unstable_cache(
+    async () => {
+      const rows = await prisma.$queryRawUnsafe<{ review_user: bigint; c: bigint }[]>(
+        `SELECT review_user, COUNT(*) c FROM video WHERE review_user IS NOT NULL AND review_user > 0
+         ${since ? "AND review_time >= ? " : ""}
+         GROUP BY review_user ORDER BY c DESC LIMIT ${limit}`,
+        ...(since ? [BigInt(since)] : [])
+      );
+      return rows.map((r) => ({ user: N(r.review_user), count: N(r.c) }));
+    },
+    ["auditor-workload", String(limit), String(since)],
+    { revalidate: 60 }
+  )();
+
 export async function getAuditorWorkload(limit = 10, days?: number): Promise<{ user: number; count: number }[]> {
-  const since = days ? dayStart(days - 1) : 0;
-  const rows = await prisma.$queryRawUnsafe<{ review_user: bigint; c: bigint }[]>(
-    `SELECT review_user, COUNT(*) c FROM video WHERE review_user IS NOT NULL AND review_user > 0
-     ${since ? "AND review_time >= ? " : ""}
-     GROUP BY review_user ORDER BY c DESC LIMIT ${limit}`,
-    ...(since ? [BigInt(since)] : [])
-  );
-  return rows.map((r) => ({ user: N(r.review_user), count: N(r.c) }));
+  return fetchAuditorWorkload(limit, days ? dayStart(days - 1) : 0);
 }
 
 /** 增长曲线：每日新增 + 累计（累计基数取窗口前总量，前缀和推） */
