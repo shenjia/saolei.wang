@@ -1962,3 +1962,19 @@ model HomeMetric {
 
   @@map("home_metric")
 }
+
+// 首页重板块快照表（2026-12-17 张老师「根治首页卡几秒」）：新闻流/头条等重板块
+// 行集按 key 落盘，读端恒表值毫秒级，盐（内容水位）变化→旧值即返+后台串行重算换行，
+// 任何访客零阻塞（见 lib/queries.ts readBoard / refreshStaleBoards）。
+// ⚠️ 必须声明在 schema 内：CI 的 prisma db push 会清掉 schema 外的表（home_board
+// 首次上线即被清空判例，2026-12-17——降级直算兜底未致故障，但快照层空转）。
+// · value：行集 JSON（MEDIUMTEXT，板块行集可能超 TEXT 64KB）
+// · watermark：算出该行时的内容水位盐（""=通配）；update_time 为写入时刻 ms
+model HomeBoard {
+  boardKey  String @id @map("board_key") @db.VarChar(80)
+  value     String @db.MediumText
+  watermark String @default("") @map("watermark") @db.VarChar(255)
+  updateTime BigInt @default(0) @map("update_time") @db.BigInt
+
+  @@map("home_board")
+}
