@@ -112,7 +112,7 @@ export async function GET(req: Request) {
      再排除指定玩家（2026-11-29 21:41 张老师定旁观页底部「还有 n 人正在练习」——正在被旁观
      的那位不算「还有」，N 与名单在服务端一并剔除，两者天然一致） */
   const excludeUid = Number(new URL(req.url).searchParams.get("exclude"));
-  const candidates = livePracticers().filter((p) => p.uid !== myUid && !(excludeUid > 0 && p.uid === excludeUid));
+  const candidates = (await livePracticers()).filter((p) => p.uid !== myUid && !(excludeUid > 0 && p.uid === excludeUid));
   if (!candidates.length) {
     const body = { ok: true, count: 0, streamers: [] };
     watchOnlineCache.set(cacheKey, { at: Date.now(), body });

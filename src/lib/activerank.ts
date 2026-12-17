@@ -16,6 +16,7 @@
 // 其余内容状态变化最迟下一轮刷新纠正，刷新失败继续读旧快照，不回退实时聚合。
 
 import { prisma } from "./db";
+import { boardSnapshot } from "./queries";
 
 /** 排序键白名单 */
 export type ActiveBy = "act" | "beg" | "int" | "exp" | "cmt" | "watch" | "login";
@@ -93,10 +94,24 @@ interface AggRow {
  * 活跃排行分页查询。by：排序键（act 默认 / beg / int / exp / cmt / watch / login）。
  * 返回 rows（带显示字段与各分项）、total（快照内有效活跃总人数）、pageSize。
  */
+
+/** 活跃榜（2026-12-17 张老师扩展）：SSR 第一页（take 缺省）走 home_board 快照，
+ *  键含 by（排序维度枚举）；「加载更多」API 显式传 take → 原路径。 */
 export async function getActiveRanking(
   page: number,
   take = ACTIVE_PAGE_SIZE,
-  by: ActiveBy = "act",
+  by: ActiveBy = "act"
+): Promise<{ rows: ActiveRow[]; total: number; pageSize: number }> {
+  if (page === 1 && take === ACTIVE_PAGE_SIZE) {
+    return boardSnapshot(`rk-act:${by}`, () => getActiveRankingImpl(1, ACTIVE_PAGE_SIZE, by));
+  }
+  return getActiveRankingImpl(page, take, by);
+}
+
+async function getActiveRankingImpl(
+  page: number,
+  take = ACTIVE_PAGE_SIZE,
+  by: ActiveBy = "act"
 ): Promise<{ rows: ActiveRow[]; total: number; pageSize: number }> {
   const offset = (page - 1) * take;
   // 仅从服务端白名单选择排序片段；运行时异常值回退默认活跃指数序。

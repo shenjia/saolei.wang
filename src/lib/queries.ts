@@ -5,6 +5,7 @@
 import { Prisma } from "@prisma/client";
 import { unstable_cache } from "next/cache";
 import { prisma } from "./db";
+import { hotGet, hotSet, hotDelPrefix } from "./hotcache";
 import { assertIdent, escapeLike } from "./sqlguard";
 import { getTitleDistribution, promotedExpTime, recordNewsExpTime, title } from "./assess";
 import {
@@ -376,11 +377,13 @@ async function refreshMetric<T>(key: string, compute: () => Promise<T>): Promise
   if (running) return running;
   const p = (async () => {
     const v = await compute();
+    const now = Math.floor(Date.now() / 1000);
     await prisma.$executeRaw`
       INSERT INTO home_metric (metric_key, value, update_time)
       VALUES (${key}, ${serializeMetric(v)}, UNIX_TIMESTAMP())
       ON DUPLICATE KEY UPDATE value = VALUES(value), update_time = VALUES(update_time)
     `;
+    await hotSet(`hm:${key}`, { v: serializeMetric(v), wm: "", t: now });
     return v;
   })().finally(() => {
     metricInFlight.delete(key);
@@ -390,16 +393,24 @@ async function refreshMetric<T>(key: string, compute: () => Promise<T>): Promise
 }
 
 /** 读端：恒返回表值（毫秒）。未命中＝首跑自愈同步算一次，后台刷新器会提前填好。
- *  标脏/超龄都交给后台刷新器，读端绝不跑重 SQL（2026-12-14 张老师第①③项口径）。 */
+ *  标脏/超龄都交给后台刷新器，读端绝不跑重 SQL（2026-12-14 张老师第①③项口径）。
+ *  L1=Redis（2026-12-17 张老师拍板：热路径与 MySQL 连接池彻底隔离，池被重任务
+ *  打满时快照读也不再排队）→ miss 落 L2 表并回填 L1。 */
 async function readMetric<T>(key: string, compute: () => Promise<T>, ttlSec: number): Promise<T> {
   if (!metricJobs.has(key)) {
     metricJobs.set(key, { compute: compute as () => Promise<unknown>, ttlSec });
   }
+  const hot = await hotGet(`hm:${key}`);
+  if (hot) return deserializeMetric<T>(hot.v);
   const rows = await prisma.$queryRaw<{ value: string; update_time: bigint }[]>`
     SELECT value, update_time FROM home_metric WHERE metric_key = ${key}
   `;
   const row = rows[0];
-  if (row) return deserializeMetric<T>(row.value);
+  if (row) {
+    // L2 命中回填 L1（t 取 L2 真值；回填失败静默）
+    void hotSet(`hm:${key}`, { v: row.value, wm: "", t: Number(row.update_time) });
+    return deserializeMetric<T>(row.value);
+  }
   return refreshMetric(key, compute);
 }
 
@@ -422,9 +433,11 @@ export async function refreshStaleMetrics(prefix = ""): Promise<number> {
 }
 
 /** 审核收口标脏：保留旧 value 只置 update_time=0，由 kick 对应 job 的后台 run 重算
- *  （fire-and-forget，不拖审核主流程）；表空时 no-op（首跑自愈填充）。 */
+ *  （fire-and-forget，不拖审核主流程）；表空时 no-op（首跑自愈填充）。
+ *  同步清 L1 对应前缀：L2 的 t=0 是权威标记，删键强制读端回落 L2 看到标脏态。 */
 export async function markHomeMetricsStale(): Promise<void> {
   await prisma.$executeRaw`UPDATE home_metric SET update_time = 0 WHERE update_time <> 0`;
+  await hotDelPrefix("hm:");
 }
 
 // 周期兜底：10min 一轮刷全部超龄/标脏键，与上面各 kick 的即时刷新互补
@@ -464,14 +477,17 @@ const boardState = (boardG.__saoleiHomeBoardV1 ??= {
   chain: Promise.resolve(),
 });
 
-/** 写行：value + watermark + update_time=now（幂等 upsert） */
+/** 写行：value + watermark + update_time=now（幂等 upsert），同步写 L1（泵换新
+ *  与首跑自愈的唯一定期写入口，保证 Redis 永不比 L2 旧）。 */
 async function writeBoard(key: string, watermark: string, v: unknown): Promise<void> {
+  const now = Math.floor(Date.now() / 1000);
   await prisma.$executeRaw`
     INSERT INTO home_board (board_key, value, watermark, update_time)
     VALUES (${key}, ${serializeMetric(v)}, ${watermark}, UNIX_TIMESTAMP())
     ON DUPLICATE KEY UPDATE
       value = VALUES(value), watermark = VALUES(watermark), update_time = VALUES(update_time)
   `;
+  await hotSet(`hb:${key}`, { v: serializeMetric(v), wm: watermark, t: now });
 }
 
 /** 重算一个板块键（入全局串行泵）：compute → 写行。
@@ -510,7 +526,9 @@ function scheduleBoardRefresh(key: string, salt?: string): Promise<void> {
 
 /** 板块读端：恒返回表值（毫秒级）。无行＝首跑自愈同步算一次写行（之后恒毫秒）。
  *  水位变化/标脏/超龄 → 旧值立即返回 + 后台串行重算（张老师拍板语义，零阻塞）。
- *  表不存在等 DB 异常 → 降级直算（部署序差安全：SQL 迁移先于/后于代码都可用）。 */
+ *  表不存在等 DB 异常 → 降级直算（部署序差安全：SQL 迁移先于/后于代码都可用）。
+ *  L1=Redis 信封（2026-12-17）：读端热路径不碰 MySQL 连接池；信封镜像 L2 行，
+ *  水位比对/标脏/超龄判定在两层语义一致。 */
 async function readBoard<T>(
   key: string,
   compute: () => Promise<T>,
@@ -520,14 +538,22 @@ async function readBoard<T>(
   if (!boardState.jobs.has(key)) {
     boardState.jobs.set(key, { compute: compute as () => Promise<unknown>, ttlSec });
   }
-  let row: { value: string; watermark: string; update_time: bigint } | undefined;
-  try {
-    const rows = await prisma.$queryRaw<{
-      value: string; watermark: string; update_time: bigint;
-    }[]>`SELECT value, watermark, update_time FROM home_board WHERE board_key = ${key}`;
-    row = rows[0];
-  } catch {
-    return compute();
+  type Row = { value: string; watermark: string; update_time: bigint };
+  const hot = await hotGet(`hb:${key}`);
+  let row: Row | undefined;
+  if (hot) {
+    // L1 命中：bigint 列运行时形态对齐（update_time 一律走 Number 判定）
+    row = { value: hot.v, watermark: hot.wm, update_time: BigInt(hot.t) };
+  } else {
+    try {
+      const rows = await prisma.$queryRaw<Row[]>`SELECT value, watermark, update_time FROM home_board WHERE board_key = ${key}`;
+      row = rows[0];
+    } catch {
+      return compute();
+    }
+    if (row) {
+      void hotSet(`hb:${key}`, { v: row.value, wm: row.watermark, t: Number(row.update_time) });
+    }
   }
   if (!row) {
     const v = await compute();
@@ -546,9 +572,11 @@ async function readBoard<T>(
 }
 
 /** 审核收口标脏：保留旧 value/watermark 只置 update_time=0，读端下次访问触发重算。
- *  收口链在标脏后 refreshStaleBoards 主动换新（保证客户端水位轮询完成即全板块新值）。 */
+ *  收口链在标脏后 refreshStaleBoards 主动换新（保证客户端水位轮询完成即全板块新值）。
+ *  同步清 L1：L2 的 t=0 是权威标记，删键强制读端回落 L2 看到标脏态。 */
 export async function markHomeBoardsStale(): Promise<void> {
   await prisma.$executeRaw`UPDATE home_board SET update_time = 0 WHERE update_time <> 0`;
+  await hotDelPrefix("hb:");
 }
 
 /** 刷新标脏/超龄的板块键（prefix 过滤），逐键 await 天然串行（再叠串行泵双保险）。
@@ -568,6 +596,21 @@ export async function refreshStaleBoards(prefix = ""): Promise<number> {
   }
   return n;
 }
+
+/** 一级页第一页快照入口（2026-12-17 张老师扩展）：排行（全国/BV/STNB/IOE/进步/活跃/
+ *  地区/世界）、比赛、录像列表第一页统一走 home_board 快照（复用读端+串行泵+Redis L1）。
+ *  salt=""＝通配（无水位语义），行龄超 TTL 后台串行重算（首访触发 + preheat-cron
+ *  keep-alive，零阻塞）；键须有界（枚举维度组合，禁请求参数直拼）。 */
+export function boardSnapshot<T>(
+  key: string,
+  compute: () => Promise<T>,
+  ttlSec = RANKING_SNAPSHOT_TTL
+): Promise<T> {
+  return readBoard(key, compute, "", ttlSec);
+}
+
+/** 一级页快照重算窗口：排行榜/列表可容忍的旧值时长（10 分钟，张老师「保证加载速度」） */
+const RANKING_SNAPSHOT_TTL = 600;
 
 
 // 2026-11-03 首页缓存永续化（张老师报告「点首页经常卡几秒」）：这两条此前裸查，
@@ -2795,6 +2838,9 @@ const getVideoListJoinCount = unstable_cache(
  * STNB 成绩与 3BV/s 同口径，限界内才有效）、
  * comments/clicks 降序（多在前，保留原 >0 过滤口径）。
  */
+/** 录像列表（2026-12-17 张老师扩展）：第一页「无搜索、非批量」组合走 home_board 快照
+ *  ——键=level×order×dir×nf（枚举有界）；author/time/bv 搜索、pageSize/pageAnchor
+ *  批量（用户主页/加载更多）、includeBanned 保持原路径（键空间无界不进快照）。 */
 export async function getVideoList(opts: {
   level: VideoLevel | "all";
   order: VideoListOrder;
@@ -2820,6 +2866,38 @@ export async function getVideoList(opts: {
    *  「加载更多」都跳过一段行且间隙越滚越大（81-130 行区间整段漏掉，玩家钱旭程评论=5
    *  的 342344 落在间隙里「翻不到」的根因）。对齐 BBS/Ranking/Grow/News 的
    *  skip-锚定-base 模式；锚点恒为 20（/video 列表与用户主页页基相同）。 */
+  pageAnchor?: number;
+}): Promise<{ videos: VideoListItem[]; total: number; pageSize: number }> {
+  // 快照分流（2026-12-17）：默认第一页（无搜索/批量/屏蔽放行）进快照，键枚举有界
+  if (
+    opts.page === 1 &&
+    !opts.author &&
+    !opts.time &&
+    !opts.bv &&
+    !opts.includeBanned &&
+    opts.pageSize === undefined &&
+    opts.pageAnchor === undefined
+  ) {
+    const dirKey = opts.dir ?? VIDEO_LIST_DEFAULT_DIR[opts.order];
+    return boardSnapshot(
+      `rk-vlist:${opts.level}:${opts.order}:${dirKey}:${!!opts.nf}`,
+      () => getVideoListImpl(opts)
+    );
+  }
+  return getVideoListImpl(opts);
+}
+
+async function getVideoListImpl(opts: {
+  level: VideoLevel | "all";
+  order: VideoListOrder;
+  dir?: VideoListDir;
+  author?: number;
+  time?: string;
+  bv?: string;
+  nf?: boolean;
+  includeBanned?: boolean;
+  page: number;
+  pageSize?: number;
   pageAnchor?: number;
 }): Promise<{ videos: VideoListItem[]; total: number; pageSize: number }> {
   const { level, order, author, page } = opts;
@@ -4614,12 +4692,28 @@ export interface RankingRow extends UserBrief {
  * @param nf   true 走 NF（无标雷）成绩表
  * @param area 限定地区（地区榜内页用）
  */
+/** 全国/雷界排行表（2026-12-17 张老师扩展）：第一页（无地区过滤、非「加载更多」批量）
+ *  走 home_board 快照——请求路径零重 SQL + Redis L1 零连接池；行龄 10min 后台串行重算。
+ *  area（地区内页）/take（「加载更多」批量）/page>1 保持原路径。 */
 export async function getRankingTable(
   by: RankingBy,
   nf: boolean,
   page: number,
   area?: string,
   /** 本批行数（2026-10-14「加载更多」递增批量）：skip 恒按 RANKING_PAGESIZE 页锚点，take 才是行数 */
+  take?: number
+): Promise<{ rows: RankingRow[]; total: number; pageSize: number }> {
+  if (page === 1 && !area && take === undefined) {
+    return boardSnapshot(`rk-all:${by}:${nf}`, () => getRankingTableImpl(by, nf, 1));
+  }
+  return getRankingTableImpl(by, nf, page, area, take);
+}
+
+async function getRankingTableImpl(
+  by: RankingBy,
+  nf: boolean,
+  page: number,
+  area?: string,
   take?: number
 ): Promise<{ rows: RankingRow[]; total: number; pageSize: number }> {
   const { level, order } = byLevelOrder(by);
@@ -5004,8 +5098,10 @@ const fetchAreaRanking = unstable_cache(getAreaRankingImpl, ["area-ranking-v9"],
   revalidate: 300,
 });
 
+/** 地区榜（2026-12-17 张老师扩展）：整表快照（原 unstable_cache 1h 保留在 impl，
+ *  快照行龄 10min 后台串行重算——泵内 compute 命中 impl 热缓存，重算近零成本）。 */
 export async function getAreaRanking(order: AreaOrder = "activity"): Promise<AreaRow[]> {
-  return fetchAreaRanking(order);
+  return boardSnapshot(`rk-area:${order}`, () => fetchAreaRanking(order));
 }
 
 /** 用户全国排名 + 省份排名（用户主页军衔徽章上方展示，09-23 晚张老师要求） */
@@ -5424,7 +5520,17 @@ function bvDenoms(ranges: Partial<Record<VideoLevel, { min: number; max: number 
 }
 
 /** BV 收集榜一页。 */
+/** BV 榜（2026-12-17 张老师扩展）：第一页（非「加载更多」批量）走 home_board 快照，
+ *  行龄 10min 后台串行重算（重活 getBvCollection 本身另有 1h 全量缓存，页组装层
+ *  rankingUserExtras/activityInfo 随快照冻结——活跃度徽标最多旧 10 分钟）。 */
 export async function getBvRanking(by: BvRankingBy, page: number, take?: number, nf = false): Promise<BvRankingResult> {
+  if (page === 1 && take === undefined) {
+    return boardSnapshot(`rk-bv:${by}:${nf}`, () => getBvRankingImpl(by, 1, undefined, nf));
+  }
+  return getBvRankingImpl(by, page, take, nf);
+}
+
+async function getBvRankingImpl(by: BvRankingBy, page: number, take?: number, nf = false): Promise<BvRankingResult> {
   const [all, ranges] = await Promise.all([getBvCollection(nf), getLevel3bvRanges()]);
   const { den, totalDen } = bvDenoms(ranges);
   const sorted = sortBv(all, by);
@@ -5798,7 +5904,15 @@ function boardDenoms(
 }
 
 /** STNB 榜一页（by 复用 BvRankingBy：total/beg/int/exp 同构）。 */
+/** STNB 榜（2026-12-17 张老师扩展）：第一页快照同 BV 榜口径。 */
 export async function getStnbRanking(by: BvRankingBy, page: number, take?: number, nf = false): Promise<StnbRankingResult> {
+  if (page === 1 && take === undefined) {
+    return boardSnapshot(`rk-stnb:${by}:${nf}`, () => getStnbRankingImpl(by, 1, undefined, nf));
+  }
+  return getStnbRankingImpl(by, page, take, nf);
+}
+
+async function getStnbRankingImpl(by: BvRankingBy, page: number, take?: number, nf = false): Promise<StnbRankingResult> {
   const all = await fetchStnbCollection(nf);
   const sorted = boardSort(boardPopulation(all, by), by);
   const { den, totalDen } = boardDenoms(all);
@@ -5932,7 +6046,15 @@ async function fetchIoeCollection(nf = false): Promise<StnbRankingEntry[]> {
 }
 
 /** IOE 榜一页（by 复用 BvRankingBy：total/beg/int/exp 同构，与 STNB 榜完全同构）。 */
+/** IOE 榜（2026-12-17 张老师扩展）：第一页快照同 BV/STNB 榜口径。 */
 export async function getIoeRanking(by: BvRankingBy, page: number, take?: number, nf = false): Promise<StnbRankingResult> {
+  if (page === 1 && take === undefined) {
+    return boardSnapshot(`rk-ioe:${by}:${nf}`, () => getIoeRankingImpl(by, 1, undefined, nf));
+  }
+  return getIoeRankingImpl(by, page, take, nf);
+}
+
+async function getIoeRankingImpl(by: BvRankingBy, page: number, take?: number, nf = false): Promise<StnbRankingResult> {
   const all = await fetchIoeCollection(nf);
   const sorted = boardSort(boardPopulation(all, by), by);
   const { den, totalDen } = boardDenoms(all, 3);

@@ -35,6 +35,7 @@ import path from "node:path";
 import { buildRankedEvf } from "./evfwrite";
 import { parseEvf } from "./evf";
 import { prisma } from "./db";
+import { hotGet, hotSet } from "./hotcache";
 import { dualTitles } from "./title-system";
 import { authorityAuthHeaders, authorityBaseFor } from "@/core/src/lib/authority-endpoint";
 import { BOARD_SIZE, type VideoLevel } from "./config";
@@ -880,15 +881,24 @@ function lastSessionStats(idx: LiveRepIndex): { sid: string; count: number; last
   return { sid, count: group.length, lastAt: group[group.length - 1]!.at };
 }
 
-export function livePracticers(): LivePracticer[] {
-  /* 短 TTL 缓存（2026-11-27 15:30 性能收口）：notify 路由是全站登录用户
-   *  60s 轮询的热路径，原实现每次 readdirSync+逐 uid readJson（同步 IO）——
-   *  在线用户一多就是每分钟上百次全量扫盘。3s 缓存对「刚开始练习延迟通知」
-   *  无感知（气泡本身 60s 轮询）。缓存同样挂 globalThis（跨 bundle 单例） */
+export async function livePracticers(): Promise<LivePracticer[]> {
+  /* Redis L1（2026-12-17 张老师「在练练习列表也进 redis 缓存」）：3s TTL 跨进程/跨槽
+   *  共享，miss 落本地扫盘并回填；Redis 挂/未配置自动降级本地缓存（语义不变）。
+   *  本地 3s 微缓存保留——省 notify 轮询窗口内的 Redis RTT */
   type LSCache = { __livePracticersCache?: { at: number; data: LivePracticer[] } };
   const g = globalThis as typeof globalThis & LSCache;
   const c = g.__livePracticersCache;
   if (c && Date.now() - c.at < 3_000) return c.data;
+  const hot = await hotGet("live:practicers");
+  if (hot) {
+    try {
+      const data = JSON.parse(hot.v) as LivePracticer[];
+      g.__livePracticersCache = { at: Date.now(), data };
+      return data;
+    } catch {
+      /* 信封损坏：落扫盘 */
+    }
+  }
   try {
     const now = Date.now();
     const out: LivePracticer[] = [];
@@ -934,14 +944,16 @@ export function livePracticers(): LivePracticer[] {
       out.push({ uid, reps: cur.count, allow, stale: true });
     }
     g.__livePracticersCache = { at: now, data: out };
+    // TTL 3s 与本地微缓存同口径（名单时效性强，跨槽共享也只允许 3s 陈旧）
+    void hotSet("live:practicers", { v: JSON.stringify(out), wm: "", t: Math.floor(now / 1000) }, 3);
     return out;
   } catch {
     return [];
   }
 }
 
-export function liveStreamers(): LiveStreamer[] {
+export async function liveStreamers(): Promise<LiveStreamer[]> {
   /* 宽限行不进通知（2026-12-02 方案A）：「XXX正在练习」推的是正在练的人，
      刚打完停在宽限里的人推出来语义不对 */
-  return livePracticers().filter((p) => p.allow && !p.stale).map(({ uid, reps }) => ({ uid, reps }));
+  return (await livePracticers()).filter((p) => p.allow && !p.stale).map(({ uid, reps }) => ({ uid, reps }));
 }

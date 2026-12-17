@@ -60,7 +60,7 @@ export async function GET(req: Request) {
   if (!liveEnabled()) return NextResponse.json({ error: "Not Found" }, { status: 404 });
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "请先登录" }, { status: 401 });
-  const streamers = liveStreamers();
+  const streamers = await liveStreamers();
   if (!streamers.length) return NextResponse.json({ ok: true, streamers: [] });
   /* 粉丝视角过滤：只看「我关注且非我」的玩家 */
   const mySet = await followingSet(session.uid, streamers.map((s) => s.uid));

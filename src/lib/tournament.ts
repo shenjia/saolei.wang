@@ -10,7 +10,7 @@
 
 import { prisma } from "@/lib/db";
 import { unstable_cache } from "next/cache";
-import { getVideosByIds, type VideoListItem } from "@/lib/queries";
+import { boardSnapshot, getVideosByIds, type VideoListItem } from "@/lib/queries";
 import { publishNews } from "@/lib/news";
 import { NEWS_TYPE } from "@/lib/config";
 import { dualTitles } from "@/lib/title-system";
@@ -208,7 +208,59 @@ export interface TourPage {
 
 /** 比赛列表：状态排序 → 内存切页。uid 传入时带「是否已报名」标记。
  *  pageSize 供「加载更多」大批量取数（82ff927 口径：size 只是本批行数 take） */
+/** 比赛列表（2026-12-17 张老师扩展）：第一页走 home_board 快照（底表 uid 无关——
+ *  joined/mySession 两个登录态字段在快照里恒 false/null，登录请求在快照副本上
+ *  增量覆盖；readBoard 每次反序列化产出全新对象，原地改写安全）。
+ *  ⚠️ 行内 status（tourStatus(now)）随快照冻结 ≤10min——开/结赛边界最多晚 10 分钟翻转。
+ *  page>1 / 自定义 pageSize（后台等）保持原路径。 */
 export async function getTournamentPage(page: number, uid?: number, pageSize?: number): Promise<TourPage> {
+  if (page === 1 && pageSize === undefined) {
+    const base = await boardSnapshot("rk-tour", () => getTournamentPageImpl(1, undefined, undefined));
+    if (!uid) return base;
+    return await overlayTournamentUser(base, uid);
+  }
+  return getTournamentPageImpl(page, uid, pageSize);
+}
+
+/** 登录态覆盖：我的报名标记 + 我的窗口会话（与 impl 内同口径，行集为快照新副本） */
+async function overlayTournamentUser(base: TourPage, uid: number): Promise<TourPage> {
+  const rows = base.rows;
+  const ids = rows.map((r) => BigInt(r.id));
+  if (!ids.length) return base;
+  const [mine, sessions] = await Promise.all([
+    prisma.tournamentEntry.findMany({
+      where: { userId: BigInt(uid), tournamentId: { in: ids } },
+      select: { tournamentId: true },
+    }),
+    prisma.tournamentWindowSession.findMany({
+      where: { tournamentId: { in: ids }, userId: BigInt(uid) },
+      select: { tournamentId: true, race: true, startTime: true, endTime: true },
+      orderBy: { startTime: "asc" },
+    }),
+  ]);
+  const mineSet = new Set(mine.map((m) => m.tournamentId.toString()));
+  const sessMap = new Map<string, (typeof sessions)[number]>();
+  for (const s of sessions) {
+    const key = s.tournamentId.toString();
+    if (!sessMap.has(key)) sessMap.set(key, s); // startTime asc → 首个=最早窗口
+  }
+  const now = Math.floor(Date.now() / 1000);
+  for (const r of rows) {
+    r.joined = mineSet.has(r.id);
+    const s = sessMap.get(r.id);
+    if (s) {
+      r.mySession = {
+        race: s.race,
+        start: Number(s.startTime),
+        end: Number(s.endTime),
+        finished: Number(s.endTime) <= now,
+      };
+    }
+  }
+  return base;
+}
+
+async function getTournamentPageImpl(page: number, uid?: number, pageSize?: number): Promise<TourPage> {
   const now = Math.floor(Date.now() / 1000);
   const size = Math.min(Math.max(pageSize ?? TOUR_PAGE_SIZE, 1), 100);
   const all = await prisma.tournament.findMany({

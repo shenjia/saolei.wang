@@ -18,7 +18,7 @@ export async function GET() {
     return NextResponse.json({ error: "Not Found" }, { status: 404 });
   }
   return NextResponse.json(
-    { ok: true, count: livePracticers().length },
+    { ok: true, count: (await livePracticers()).length },
     { headers: { "Cache-Control": "no-store" } },
   );
 }

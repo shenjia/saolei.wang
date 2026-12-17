@@ -12,7 +12,7 @@
 //          ② 路共用同一字段）。无需回填历史：delta 每日全量重算，上线次日 cron 自愈。
 
 import { prisma } from "./db";
-import { usersByIds, SCORE_FIELD, VIDEO_FIELD, type RankingRow, type UserBrief } from "./queries";
+import { boardSnapshot, usersByIds, SCORE_FIELD, VIDEO_FIELD, type RankingRow, type UserBrief } from "./queries";
 import { RANKING_BYS, byLevelOrder } from "./config";
 
 const N = (v: bigint | number | null | undefined): number => Number(v ?? 0);
@@ -223,9 +223,22 @@ export type GrowRow = RankingRow & GrowUser;
  *  表内排序按 delta 降序（进步幅度大在前）。
  *  上榜条件（2026-10-16 张老师定）：delta > 0——持平/下降/新上榜一律不出现。
  *  查询（2026-10-22 起）：预计算 delta 单表直查，替代旧「今日快照 JOIN 昨日快照」双表算差。 */
+/** 进步榜（2026-12-17 张老师扩展）：SSR 第一页（take 缺省）走 home_board 快照；
+ *  「加载更多」API 显式传 take → 原路径（键空间不混批量行数）。
+ *  惰性兜底 refreshRankSnapshots 不进快照 compute——快照重算在泵内执行时同样触发。 */
 export async function getGrowRanking(
   page: number,
   /** 返回条数（「加载更多」递增批量用；skip 恒按 base=20 的页锚点，take 才是行数） */
+  take = 20
+): Promise<{ rows: GrowRow[]; total: number; pageSize: number }> {
+  if (page === 1 && take === 20) {
+    return boardSnapshot("rk-grow", () => getGrowRankingImpl(1, 20));
+  }
+  return getGrowRankingImpl(page, take);
+}
+
+async function getGrowRankingImpl(
+  page: number,
   take = 20
 ): Promise<{ rows: GrowRow[]; total: number; pageSize: number }> {
   // 惰性兜底：cron（00:05）失败或未跑时，当天首个进步榜访问触发刷新（幂等闸门在刷新内）
