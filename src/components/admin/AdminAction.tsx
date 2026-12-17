@@ -25,6 +25,9 @@ export interface OpResponse {
   /** 剩余免核定数（2026-12-14 首页一键过分批滚动用：批批更新待审数字；
    *  仅请求带 limit 的分批路径回传，undefined＝非分批调用） */
   remaining?: number;
+  /** 首页全板块重算收口序号（2026-12-17：仅整池清空的收口批回传，undefined＝未触发
+   *  收口；前端轮询 /api/admin/home-recompute-status 直到 done ≥ 此值才 router.refresh） */
+  homeRefreshSeq?: number;
   error?: string;
 }
 

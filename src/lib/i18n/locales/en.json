@@ -1821,5 +1821,6 @@
   "说点什么…（{n} 字以内）": "Say something… ({n} characters max)",
   "处理超时，服务端可能仍在过审——请稍后刷新页面核实": "Timed out — the server may still be processing. Refresh the page later to verify.",
   "已通过{n}个录像": "{n} videos approved",
-  "，祝贺评论{m}条": ", {m} congratulation comments sent"
+  "，祝贺评论{m}条": ", {m} congratulation comments sent",
+  "首页板块更新中…": "Refreshing home boards…"
 }

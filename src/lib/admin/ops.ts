@@ -243,7 +243,7 @@ import type { AdminLevel } from "./guard";
 // logDetail：落 admin_log 的说明与回显 message 不同时给（如签发 key / 重置密码——
 // 日志页管理员（role≥10）可见，明文凭据只能出现在签发/操作人的响应里，不进日志）
 export type OpResult =
-  | { ok: true; message: string; logDetail?: string; done?: number; congrats?: number; remaining?: number }
+  | { ok: true; message: string; logDetail?: string; done?: number; congrats?: number; remaining?: number; homeRefreshSeq?: number }
   | { ok: false; error: string };
 
 /** 每个 op 的最低权限要求 */
@@ -1402,7 +1402,9 @@ async function dispatch(
       // 首页分批路径缓存收口（2026-12-14 张老师需求）：「所有录像全部审完之后再刷缓存」
       // ——remaining=0（整池清空）才打脏+重建；批内零重建开销，中途停手由 5 分钟 TTL
       // 与下一批收口兜底。remaining=undefined（非分批路径）不在此收口。
-      if (deferHome && remaining === 0) refreshHomeNewsCache();
+      // 2026-12-17 张老师需求：收口改全板块「先算后换」（SWR 标脏+后台串行重算，
+      // 访客零阻塞），返回收口序号回传客户端——前端轮询重算水位，完成后才自动刷新页面。
+      const homeRefreshSeq = deferHome && remaining === 0 ? refreshHomeNewsCache() : undefined;
       // SUB 大关祝贺评论（2026-12-09 张老师需求）：批量**通过**全部审完后，对跨过 SUB 整数大关的
       // 录像以执行审核的管理员身份评论「恭喜SUBXX」。缺省开启（需求原话「默认」）——前端不传
       // congrats 即生效，传 congrats=false 关闭；屏蔽路径不触发。失败不影响审核结果。
@@ -1444,6 +1446,10 @@ async function dispatch(
         // 剩余免核定数（2026-12-14 张老师需求：首页一键过分批滚动，批批更新待审数字；
         // 仅 limit 分批路径回传，undefined＝非分批调用）
         remaining,
+        // 首页全板块重算收口序号（2026-12-17 张老师需求：仅分批收口那批回传，
+        // undefined＝本批未触发收口；前端轮询 /api/admin/home-recompute-status
+        // 直到 done ≥ homeRefreshSeq 才 router.refresh，保证刷新拿到全部板块新值）
+        homeRefreshSeq,
         message: `批量${statusName(status)} ${done}/${targetIds.length} 条${errors.length ? `（${errors.length} 条失败）` : ""}${congrats > 0 ? `，祝贺评论 ${congrats} 条` : ""}${trustNote}`,
       };
     }

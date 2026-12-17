@@ -3257,7 +3257,10 @@ async function getHotVideosImpl(limit = 10): Promise<VideoListItem[]> {
 // 2026-10-28 v10：衰减分母改按发布天数+1（张老师指令），升键作废旧缓存
 // 2026-11-03 首页缓存永续化：60→REVALIDATE_HOME_CACHE
 // v11：2026-12-15 渐进扫描（张老师拍板）——候选集从 30 天全量改最新 1000 行起步
-const fetchHotVideos = singleFlight(unstable_cache(getHotVideosImpl, ["hot-videos-v11"], { revalidate: REVALIDATE_HOME_CACHE }));
+// v12：2026-12-17 审核收口「先算后换」挂 tag "home-boards"（新过审录像进候选池须随收口
+//  换新；原无 tag revalidateTag 摸不到）——挂 tag 不改行集，但升键让部署后首审即可命中
+//  带 tag 的新条目（旧条目元数据无此 tag，标脏摸不到，最长 5 分钟不换新）
+const fetchHotVideos = singleFlight(unstable_cache(getHotVideosImpl, ["hot-videos-v12"], { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-boards"] }));
 
 /** 席位数默认值即 config.HOME_HOT_VIDEO_NUMBER（page 与预热零参调用天然同参） */
 export async function getHotVideos(limit = HOME_HOT_VIDEO_NUMBER): Promise<VideoListItem[]> {
@@ -4073,7 +4076,9 @@ async function getSiteStatsImpl(): Promise<SiteStats> {
 // 在 20 万级表上全表扫描（EXPLAIN 证实 ALL），是全站最重的单点。缓存 60s
 // 2026-11-03 首页缓存永续化：60→REVALIDATE_HOME_CACHE
 // 2026-11-13 练习盘数改完成口径（SUM(wins)），缓存键升 v3 令旧缓存（plays 口径）立即失效
-const fetchSiteStats = singleFlight(unstable_cache(getSiteStatsImpl, ["site-stats-v3"], { revalidate: REVALIDATE_HOME_CACHE }));
+// v4：2026-12-17 审核收口「先算后换」挂 tag "home-boards"（录像总数等统计随审核 status
+//  变化须随收口换新；原无 tag revalidateTag 摸不到）——升键理由同 hot-videos v12
+const fetchSiteStats = singleFlight(unstable_cache(getSiteStatsImpl, ["site-stats-v4"], { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-boards"] }));
 
 export async function getSiteStats(): Promise<SiteStats> {
   return fetchSiteStats();

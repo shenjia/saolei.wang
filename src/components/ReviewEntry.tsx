@@ -17,6 +17,12 @@
 // 逐批过审，批批带 limit+deferHomeRefresh：每批完成即更新待审数字（本地 setCounts
 // + SYNC_EVENT 同步两副本），全部审完（服务端整池清空的最后一批）才收口刷首页缓存。
 // 原整池一单在 100+ 条时单请求可达数分钟，经常超时/中断审不完。
+//
+// 2026-12-17 张老师需求：收口升级「先算后换」——服务端收口后 SWR 标脏（条目不废弃，
+// 其他用户请求零阻塞）+ 后台串行重算首页**全部板块**（头条/新闻/新兵/录像流/热门/
+// 稀有/站点统计）并原子换新缓存；本组件收口批拿到 homeRefreshSeq 后轮询
+// /api/admin/home-recompute-status，done ≥ seq（全板块换新完成）才 router.refresh
+// ——一次刷新全板块即所见即所得，且期间不拖慢任何访客请求。
 
 "use client";
 
@@ -41,6 +47,29 @@ let polling = false;
 let pollTimer = 0;
 let visHandler: (() => void) | null = null;
 let mounted = 0;
+
+/** 等待服务端首页全板块「先算后换」重算完成（2026-12-17 张老师需求）：
+ *  整池清空的收口批回传 homeRefreshSeq（收口序号），这里轮询水位接口直到
+ *  done ≥ seq（后台串行重算头条/新闻/录像/热门/稀有/站点统计等全部板块并
+ *  原子换新缓存）才返回，随后 router.refresh 拿到的全部板块都是新值。
+ *  刷新早了会吃到 SWR 旧值（2026-11-09 判例：一键过后新闻流不更新的同根因）。
+ *  30s 兜底超时直接返回——重算期间访客零阻塞（stale 即返），最坏也只是
+ *  刷新时个别板块短暂旧值，由 5 分钟 TTL / preheat 自驱预热兜底。 */
+async function waitHomeRecompute(seq: number, timeoutMs = 30_000): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const r = await fetch("/api/admin/home-recompute-status", { cache: "no-store" });
+      if (r.ok) {
+        const d = await r.json();
+        if (Number(d.done ?? 0) >= seq) return;
+      }
+    } catch {
+      /* 网络抖动 / 网关断连：继续等到超时 */
+    }
+    await new Promise((res) => setTimeout(res, 1200));
+  }
+}
 
 function ensurePolling() {
   if (polling) return;
@@ -160,9 +189,11 @@ export function ReviewEntry({
     let totalDone = 0;
     let totalCong = 0;
     let remain = counts.exempt;
+    // 全板块重算收口序号（2026-12-17 张老师需求）：整池清空的最后一批服务端收口时回传，
+    // 非收口批为 undefined——取最后出现的值（理论上只有最后一批带）
+    let homeSeq = 0;
     // 逐批滚动（2026-12-14 张老师需求）：每批完成立即更新待审数字并同步桌面/移动
-    // 两副本（SYNC_EVENT）；全部审完（remain=0）后 router.refresh 重查分池计数，
-    // 整池清空的最后一批已由服务端收口刷首页缓存。
+    // 两副本（SYNC_EVENT）；全部审完（remain=0）后收口刷首页缓存。
     while (remain > 0) {
       const res = await postOp("video.batchReview", {
         ids: ["all"],
@@ -177,6 +208,7 @@ export function ReviewEntry({
       }
       totalDone += res.done ?? 0;
       totalCong += res.congrats ?? 0;
+      if (res.homeRefreshSeq) homeSeq = Number(res.homeRefreshSeq);
       // 服务端权威剩余数（分批请求每批回传）；无 remaining（异常回包）按本地扣减兜底
       remain = res.remaining ?? Math.max(0, remain - (res.done ?? BATCH_SIZE));
       const next = { exempt: remain, need: countsRef.current.need };
@@ -194,6 +226,13 @@ export function ReviewEntry({
       toast(`${t("已通过{n}个录像", { n: totalDone })}${totalCong > 0 ? t("，祝贺评论{m}条", { m: totalCong }) : ""}`, "success", totalCong > 0 ? 3600 : 2400);
       // 本地先收敛（免核定=剩余数），router.refresh 用服务端权威数校正
       setCounts((c) => ({ ...c, exempt: remain }));
+      // 全板块重算收口（2026-12-17 张老师需求）：先提示更新中，等服务端后台把首页
+      // 全部板块重算换新（水位 done ≥ 收口序号）后再刷新——一次刷新全板块即所见即所得；
+      // 无收口序号（部分失败/中途停手未清空整池）保持原行为立即刷新。
+      if (homeSeq > 0) {
+        toast(t("首页板块更新中…"), "info");
+        await waitHomeRecompute(homeSeq);
+      }
       router.refresh();
     }
   };
