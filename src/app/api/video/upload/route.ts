@@ -381,14 +381,20 @@ export async function uploadVideo(
         data: { id: video.id, clicks: 0, downloads: 0, comments: 0, createTime: nowSec, updateTime: nowSec },
       });
       // 头条 gate 全站 3BV 极值落盘（2026-12-12 张老师定）：新录像在 status<>BANNED
-      // 口径下突破该级别上下限时扩边，只扩不缩；与 getHeadlineBvExtremes 空表自愈播种
-      // 共用同一份 3 行小表，替换原先每 5 分钟一次的 video JOIN video_info 全表聚合。
-      // 口径注意：不按 LEVEL_MIN_3BV 钳、不跳运气盘（gate 原 SQL 同样不跳），故取
-      // parsed.bbbv 原值；待审上传即计入，保证头条 BV 极值行与新闻流可见性一致。
+      // 口径下突破该级别上下限时扩边，只扩不缩；与极值表共用同一份 3 行小表。
+      // 保持者列（2026-12-18 张老师定「②BV 界限头条只允许严格更优」）：仅当本盘**严格**
+      // 突破现行极值（min 更小 / max 更大）时才更新 holder 列为本盘 id——平极值
+      // （如全网已有 1BV 再打 1BV）只刷新 update_time、不动 holder，头条不再生成。
+      // MySQL 的 ON DUPLICATE KEY UPDATE 赋值自左向右求值、右侧列名取已更新值，
+      // 故 holder 的 IF 判断必须写在 min_3bv/max_3bv 赋值**之前**（比较的是旧值）。
+      // 口径注意：不按 LEVEL_MIN_3BV 钳、不跳运气盘，故取 parsed.bbbv 原值；
+      // 待审上传即计入，保证头条 BV 极值行与新闻流可见性一致。
       await tx.$executeRaw`
-        INSERT INTO headline_bv_extreme (level, min_3bv, max_3bv, update_time)
-        VALUES (${level}, ${parsed.bbbv ?? 0}, ${parsed.bbbv ?? 0}, ${nowSec})
+        INSERT INTO headline_bv_extreme (level, min_3bv, max_3bv, min_holder_id, max_holder_id, update_time)
+        VALUES (${level}, ${parsed.bbbv ?? 0}, ${parsed.bbbv ?? 0}, ${video.id}, ${video.id}, ${nowSec})
         ON DUPLICATE KEY UPDATE
+          min_holder_id = IF(VALUES(min_3bv) < min_3bv, VALUES(min_holder_id), min_holder_id),
+          max_holder_id = IF(VALUES(max_3bv) > max_3bv, VALUES(max_holder_id), max_holder_id),
           min_3bv = LEAST(min_3bv, VALUES(min_3bv)),
           max_3bv = GREATEST(max_3bv, VALUES(max_3bv)),
           update_time = VALUES(update_time)

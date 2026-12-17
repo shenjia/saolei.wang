@@ -645,12 +645,16 @@ model Level3bvRange {
 // 与落库前 headlineGateImpl 的 MAX/MIN(vi.board_3bv) 严格一致；3 行小表，读取亚毫秒。
 // 只扩不缩：上传事务内 UPSERT 扩边（review.ts 的 level_3bv_range 扩边是「已通过+钳制」
 // 的收集墙口径，不能复用）；屏蔽极值录像不回缩，最多少一条头条 BV 极值行，属可接受语义。
-// 首次部署空表由 getHeadlineBvExtremes 自愈现算一次并播种（同 getLevel3bvRanges 模式）。
+// 保持者列（2026-12-18 张老师定「②BV 界限头条只允许严格更优」）：min/max 被严格突破
+// 时在扩边 UPSERT 里记下突破录像 id，平极值不记——头条 ② 行由保持者 id 直出，
+// 打平（如全网已有 1BV 再打 1BV）不再生成「刷新了」头条。
 model HeadlineBvExtreme {
-  level      String @id @db.Char(3)
-  min3bv     Int    @map("min_3bv") @db.Int
-  max3bv     Int    @map("max_3bv") @db.Int
-  updateTime BigInt @default(0) @map("update_time") @db.BigInt
+  level       String @id @db.Char(3)
+  min3bv      Int    @map("min_3bv") @db.Int
+  max3bv      Int    @map("max_3bv") @db.Int
+  minHolderId BigInt @default(0) @map("min_holder_id") @db.BigInt
+  maxHolderId BigInt @default(0) @map("max_holder_id") @db.BigInt
+  updateTime  BigInt @default(0) @map("update_time") @db.BigInt
 
   @@map("headline_bv_extreme")
 }
