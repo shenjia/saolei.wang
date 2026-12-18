@@ -3,8 +3,10 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { useT } from "./LocaleProvider";
 
 export function ForgotForm() {
+  const t = useT();
   const [email, setEmail] = useState("");
   const [msg, setMsg] = useState("");
   const [error, setError] = useState("");
@@ -22,10 +24,10 @@ export function ForgotForm() {
     setBusy(false);
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
-      setError(data.error ?? "提交失败");
+      setError(data.error ?? t("提交失败"));
       return;
     }
-    setMsg("如果该邮箱已注册，重置链接已发送，请在 30 分钟内查收（含垃圾邮件箱）。");
+    setMsg(t("如果该邮箱已注册，重置链接已发送，请在 30 分钟内查收（含垃圾邮件箱）。"));
   }
 
   return (
@@ -33,7 +35,7 @@ export function ForgotForm() {
       <p>
         <input
           type="email"
-          placeholder="注册时使用的邮箱"
+          placeholder={t("注册时使用的邮箱")}
           style={{ width: "60%" }}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
@@ -41,10 +43,10 @@ export function ForgotForm() {
       </p>
       <p>
         <button className="button active" disabled={busy || !email.trim()} onClick={onSubmit}>
-          发送重置邮件
+          {t("发送重置邮件")}
         </button>
         <Link href="/account/login" className="button">
-          返回
+          {t("返回")}
         </Link>
       </p>
       {error && <p className="error">{error}</p>}
@@ -54,6 +56,7 @@ export function ForgotForm() {
 }
 
 export function ResetForm({ token }: { token: string }) {
+  const t = useT();
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [msg, setMsg] = useState("");
@@ -62,7 +65,7 @@ export function ResetForm({ token }: { token: string }) {
 
   async function onSubmit() {
     if (password !== confirm) {
-      setError("两次输入的密码不一致");
+      setError(t("两次输入的密码不一致"));
       return;
     }
     setBusy(true);
@@ -75,10 +78,10 @@ export function ResetForm({ token }: { token: string }) {
     setBusy(false);
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
-      setError(data.error ?? "重置失败");
+      setError(data.error ?? t("重置失败"));
       return;
     }
-    setMsg("密码已重置，请使用新密码登录。");
+    setMsg(t("密码已重置，请使用新密码登录。"));
   }
 
   if (msg) {
@@ -86,7 +89,7 @@ export function ResetForm({ token }: { token: string }) {
       <p>
         {msg}{" "}
         <a className="button active" href="/account/login">
-          去登录
+          {t("去登录")}
         </a>
       </p>
     );
@@ -96,7 +99,7 @@ export function ResetForm({ token }: { token: string }) {
       <p>
         <input
           type="password"
-          placeholder="新密码（至少 6 位）"
+          placeholder={t("新密码（至少 6 位）")}
           style={{ width: "60%" }}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
@@ -105,7 +108,7 @@ export function ResetForm({ token }: { token: string }) {
       <p>
         <input
           type="password"
-          placeholder="再输一遍"
+          placeholder={t("再输一遍")}
           style={{ width: "60%" }}
           value={confirm}
           onChange={(e) => setConfirm(e.target.value)}
@@ -113,7 +116,7 @@ export function ResetForm({ token }: { token: string }) {
       </p>
       <p>
         <button className="button active" disabled={busy || !password} onClick={onSubmit}>
-          重置密码
+          {t("重置密码")}
         </button>
       </p>
       {error && <p className="error">{error}</p>}

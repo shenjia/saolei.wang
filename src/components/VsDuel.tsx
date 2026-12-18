@@ -115,8 +115,8 @@ function cellVideo(c: VsCell): number {
 async function VsCellSpan({ c, name1, name2 }: { c: VsCell; name1: string; name2: string }) {
                                                                                        const { t } = await getI18n();
   // 22:44 张老师：气泡里没有成绩的一侧显示「无录像」（原「—」弃用）
-  const a = c.t1 !== null ? scoreTime(c.t1) : "无录像";
-  const b = c.t2 !== null ? scoreTime(c.t2) : "无录像";
+  const a = c.t1 !== null ? scoreTime(c.t1) : t("无录像");
+  const b = c.t2 !== null ? scoreTime(c.t2) : t("无录像");
   const aWin = c.out === "p1" || c.out === "u1";
   const bWin = c.out === "p2" || c.out === "u2";
   const vid = cellVideo(c);
@@ -178,13 +178,24 @@ async function VsLevelStat({
   // en 胜场单位用复数 wins（结算大字才是 Win/Lose，词典「胜」= Win）
   const winUnit = locale === "en" ? "wins" : t("胜");
   const plain = `${name}: ${total.toFixed(2)} ${t("分")} ${win} ${winUnit}${solo === undefined ? "" : ` ${solo} ${t("独有")}`}`;
+  // 2026-12-18 张老师（英文版移动端）：一行统计「22.00 pts 1 wins 84 unique」太长，
+  // 与居中标题重叠——en 下给统计加 .vs_lv_rows，移动端媒体查询里按 .vs_lv_row
+  // 拆「分/胜/独有」三行纵排（zh 一行放得下，维持原样）。PC 端两语言均不变
+  // （.vs_lv_row 是行内 span，桌面单行渲染零差异）。
+  const rows = locale === "en";
   return (
-    <span className={`vs_lv_stat vs_lv_stat_${side}`} title={plain}>
+    <span className={`vs_lv_stat vs_lv_stat_${side}${rows ? " vs_lv_rows" : ""}`} title={plain}>
       <b className="vs_lv_name">{name}：</b>
-      <b className="vs_lv_score">{total.toFixed(2)}</b>{" "}<i className="vs_lv_unit">{t("分")}</i>{" "}
-      <b className={`vs_lv_win${win === 0 ? " vs_lv_win_zero" : ""}`}>{win}</b>{" "}<i className="vs_lv_unit">{winUnit}</i>
+      <span className="vs_lv_row">
+        <b className="vs_lv_score">{total.toFixed(2)}</b>{" "}<i className="vs_lv_unit">{t("分")}</i>
+      </span>
+      {" "}<span className="vs_lv_row">
+        <b className={`vs_lv_win${win === 0 ? " vs_lv_win_zero" : ""}`}>{win}</b>{" "}<i className="vs_lv_unit">{winUnit}</i>
+      </span>
       {solo !== undefined && (
-        <>{" "}<b className="vs_lv_solo">{solo}</b>{" "}<i className="vs_lv_unit">{t("独有")}</i></>
+        <>{" "}<span className="vs_lv_row">
+          <b className="vs_lv_solo">{solo}</b>{" "}<i className="vs_lv_unit">{t("独有")}</i>
+        </span></>
       )}
     </span>
   );

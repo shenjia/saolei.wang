@@ -19,7 +19,7 @@ export function VsSwapX({ side, href }: { side: "l" | "r"; href: string }) {
       className="vs_swap"
       href={href}
       prefetch={false}
-      aria-label="换人"
+      aria-label={t("换人")}
       title={t("换人")}
       onClick={(e) => {
         e.preventDefault();

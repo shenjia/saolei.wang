@@ -9,16 +9,17 @@ export async function generateMetadata() {
   return { title: t("忘记密码") };
 }
 
-export default function ForgotPage() {
+export default async function ForgotPage() {
+  const { t } = await getI18n();
   return (
     <div id="page" className="main">
       <div className="box text">
-        <h1>忘记密码</h1>
-        <p>输入注册时使用的邮箱，系统会发送一封含重置链接的邮件。</p>
+        <h1>{t("忘记密码")}</h1>
+        <p>{t("输入注册时使用的邮箱，系统会发送一封含重置链接的邮件。")}</p>
         <p className="gray">
-          如果您尚未绑定邮箱，请通过
-          <Link href="/bbs/1187">QQ群</Link>
-          向管理员求助。
+          {t("如果您尚未绑定邮箱，请通过")}
+          <Link href="/bbs/1187">{t("QQ群")}</Link>
+          {t("向管理员求助。")}
         </p>
         <ForgotForm />
       </div>

@@ -18686,6 +18686,22 @@ a.vs_c:hover {
      ⚠️ 气泡是绝对定位宽块，在 zoom 子树里居中会撑出横向滚动条：最左/最右格子
      的气泡改贴板块左右边缘（left:0 / right:0），三角对齐格子中心（≈半格 43px）。 */
   .vs_lv_name { display: none; }
+  /* 2026-12-18 张老师（英文版移动端三件套）：
+     ① 头部统计「22.00 pts 1 wins 84 unique」一行过长、与居中标题重叠——
+        en 版按 .vs_lv_row 拆「分/胜/独有」三行纵排（zh 一行放得下，维持原样；
+        .vs_lv_rows 由 VsLevelStat 按 locale 加在 .vs_lv_stat 上）；
+     ② en 版 .user_card .ranks 全局是 flex 行容器（桌面侧栏双排名并列口径），
+        窄卡片里「No.75 in Jiangsu / No.1224 in China」挤成一行且溢出压到雷达——
+        对决页 / 竞技场卡片恢复上下两行；
+     ③ en 雷达轴标签比中文宽（Total Time / Beg 3BV/s…），222px 整图 + 出血 +
+        left:-10px 会侵占左侧头像/名次列——en 版整图缩到 176px 居中放，
+        不再吃 -10px 位移（SVG viewBox 等比缩放，标签/气泡定位全跟随）。 */
+  body.en .vs_lv_stat.vs_lv_rows { display: flex; flex-direction: column; }
+  body.en .vs_lv_stat_a.vs_lv_rows { align-items: flex-start; }
+  body.en .vs_lv_stat_b.vs_lv_rows { align-items: flex-end; }
+  body.en :is(#vs_hero, #vs_pick_hero) .user_card .ranks { display: block; }
+  body.en #vs_hero .vs_panel .vs_radar { left: 0; }
+  body.en #vs_hero .vs_panel .vs_radar .radar_tip_wrap { width: 176px; margin: -12px auto; }
   /* 22:25→22:33 张老师：移动端 BV 格内字号先降 13px、再「大上 2 个字号」（项目
      2px 口径）到 15px——390 视口高级 16 列格子 ≈21px，15px 三位数 ≈23px 仍以
      grid minmax(0,1fr) 等分不撑破（实测 cellOverflow=0）。 */
@@ -18893,6 +18909,10 @@ a.vs_c:hover {
 .vs_swap:focus-visible::after {
   opacity: 1;
 }
+/* en 版气泡文案（2026-12-18 张老师报英文版漏译）：CSS content 不走 i18n 词典，
+   按 body.en 给英文文案（hint 引导态选择器多一个类、特异性更高，天然压过上行） */
+body.en .vs_swap::after { content: "Swap"; }
+body.en .vs_swap.vs_swap_hint::after { content: "Tap here to swap in any player — or watch the pros duel"; }
 /* 默认隐藏、hover 卡片浮现——只在有 hover 能力的设备生效（触屏无 hover 会永远看不到） */
 @media (hover: hover) {
   .vs_swap {

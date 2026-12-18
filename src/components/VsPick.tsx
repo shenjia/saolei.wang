@@ -152,7 +152,7 @@ function VsSearch({
   // 空内容聚焦出的「推荐自己」下拉（与搜索下拉共用 users 状态；kw 非空时走搜索）
   const selfShown = users !== null && kw === "";
   // 无匹配空态提示（与排行搜索同文案口径）
-  const emptyMsg = numeric ? `没有找到ID为${kw}的玩家` : "没有找到符合条件的玩家";
+  const emptyMsg = numeric ? t("没有找到ID为{kw}的玩家", { kw }) : t("没有找到符合条件的玩家");
 
   // 防抖 250ms 模糊推荐（setState 只发生在异步回调里，规避 set-state-in-effect）
   useEffect(() => {
