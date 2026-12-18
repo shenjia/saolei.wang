@@ -4,7 +4,8 @@
 //   1. 点击缩略图 → 系统文件选择
 //   2. 选中后交给 AvatarCropper：方形裁剪预览 → 用户确认 → canvas 导出
 //      400px JPEG（同时完成格式归一化与 EXIF 剥离）→ 上传
-//   3. 上传结果反馈：AI 放行则头像立即更新，转人工则提示等待审核
+//   3. 上传结果反馈：统一提示已提交等待审核（2026-12-18 张老师定：AI 只预审不生效，
+//      所有头像必须过人工审核）
 //
 // 归一化/裁剪逻辑为什么必须在前端做（不是优化）：
 //   · 智谱视觉接口只吃 JPEG/PNG，GIF 与 HEIC 直接 400（iPhone 默认拍 HEIC）
@@ -44,8 +45,8 @@ export function AvatarUploader({ currentUrl, pendingUrl, pendingReason, rejected
 
   function onDone(r: CropResult) {
     setPickedUrl(null);
-    setMessage({ ok: true, text: r.auto ? t("头像已更新") : r.message });
-    toast(r.auto ? t("头像已更新") : t("已提交，等待管理员审核"), "success");
+    setMessage({ ok: true, text: r.message });
+    toast(t("已提交，等待管理员审核"), "success");
     router.refresh();
   }
 

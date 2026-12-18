@@ -750,6 +750,7 @@
   "点击左侧图片选择照片，仅接受": "Click the image on the left to choose a photo. Only ",
   "本人真实照片": "a real photo of yourself",
   "（不收卡通、动漫、风景、表情包）。": " (no cartoons, anime, landscapes or memes).",
+  "（不收卡通、动漫、风景、表情包）；系统会先自动预审一遍，再由站长人工复核。": " (no cartoons, anime, landscapes or memes). The system runs an automatic pre-check first, followed by manual review by the site owner.",
   "选好后可先裁剪成正方形再提交；提交后": "You can crop it to a square before submitting; after submission ",
   "需经审核才会生效": "it takes effect after review",
   "，审核期间原头像继续对外展示。": " and the previous avatar stays public during review.",

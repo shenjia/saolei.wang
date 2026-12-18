@@ -1,10 +1,13 @@
-// 头像上传 + AI 初审（2026-09-24 张老师需求）
+// 头像上传 + AI 预审（2026-09-24 张老师需求；2026-12-18 改口径）
 //
-// 流程：登录校验 → 图片类型/大小校验 → 落盘 public/uploads/avatar/ → AI 初审
-//      → 判定 pass：直接写入 user.avatar 生效；否则落 avatar_review 待审（status=10）进人工队列
+// 流程：登录校验 → 图片类型/大小校验 → 落盘 public/uploads/avatar/ → AI 预审
+//      → **一律落 avatar_review 待审（status=10）进人工队列**，人工通过才写 user.avatar 生效
+//      （2026-12-18 张老师定：AI 放行不再直接生效——AI 结论仅作管理员参考意见，
+//       所有头像都必须过人审。AI 误放行判例：手机照片等被当真人照直放）
 //
 // 关键约定：
-// 1. **user.avatar 只在校验通过时才改写**。待审期间旧头像照常展示，驳回无需回滚。
+// 1. **user.avatar 只在管理员后台 avatar.review approve 时才改写**（admin/ops.ts）。
+//    待审期间旧头像照常展示，驳回无需回滚。
 // 2. 前端负责用 canvas 归一化成 JPEG（400px），这里再按 magic bytes 兜底校验。
 //    智谱视觉接口不吃 GIF / HEIC（实测 400），归一化就是为了绕开这一点。
 // 3. 同一用户重复上传时，旧的「待审」记录作废（被新上传取代），避免队列堆积。
@@ -17,8 +20,6 @@ import { getSession } from "@/lib/auth";
 import { AVATAR_REVIEW_STATUS } from "@/lib/avatar";
 import { moderateAvatar } from "@/lib/avatar-moderate";
 import { generateAvatarSizes } from "@/lib/small-avatar-gen";
-import { NEWS_TYPE } from "@/lib/config";
-import { publishNews } from "@/lib/news";
 
 /** 归一化后的头像约 40KB，2MB 留足余量；超过基本是绕过了前端处理 */
 const MAX_SIZE = 2 * 1024 * 1024;
@@ -105,7 +106,7 @@ export async function POST(req: Request) {
   };
   await genSmall();
 
-  // AI 初审（未配置 Key / 超时 / 报错都会降级成 review 转人工，不会阻塞用户）
+  // AI 预审（未配置 Key / 超时 / 报错都会降级成 review，结论只作管理员参考，不决定生效）
   const ai = await moderateAvatar(buf, kind.mime);
 
   let prevAvatar = "";
@@ -126,39 +127,8 @@ export async function POST(req: Request) {
     return fail("头像保存失败，请稍后重试", 500);
   }
 
-  if (ai.verdict === "pass") {
-    try {
-      await prisma.$transaction(async (tx) => {
-        await tx.user.update({
-          where: { id: BigInt(uid) },
-          data: { avatar: relPath, updateTime: nowSec },
-        });
-        await tx.avatarReview.create({
-          data: {
-            user: BigInt(uid),
-            filepath: relPath,
-            status: AVATAR_REVIEW_STATUS.APPROVED,
-            verdict: ai.verdict,
-            source: ai.source,
-            category: ai.category,
-            reason: ai.reason,
-            prevAvatar,
-            reviewer: BigInt(0), // 0 = 无人工参与，AI 自动放行
-            reviewTime: nowSec,
-            createTime: nowSec,
-          },
-        });
-        // 「更换头像」动态（2026-09-24 张老师要求；仅个人主页可见，不进首页新闻流）
-        await publishNews({ tx, type: NEWS_TYPE.AVATAR, userId: uid });
-      });
-    } catch (e) {
-      console.error("[avatar] 写入失败", e);
-      discardFile();
-      return fail("头像保存失败，请稍后重试", 500);
-    }
-    return NextResponse.json({ ok: true, auto: true, avatar: relPath, message: "头像已更新" });
-  }
-
+  // 2026-12-18 张老师定：AI 放行也一律转人工——所有头像必须过人审才生效。
+  // AI 的 verdict/source/category/reason 落库供后台展示「AI 放行/存疑/超时/异常」参考。
   try {
     await prisma.avatarReview.create({
       data: {

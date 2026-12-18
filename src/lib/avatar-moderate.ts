@@ -3,8 +3,11 @@
 // 设计原则（沿用 01xue.com/src/lib/ai-moderator.ts 已验证的思路）：
 // 1. 永不自动拒绝：AI 只判 pass / review。判 review 一律转人工，由管理员定夺，
 //    避免误杀（法规风险内容人工兜底，正常用户不会被机器拒之门外）。
-// 2. 不阻塞用户：超时 6 秒，失败/超时一律降级 review 转人工，用户始终拿到「已提交」反馈。
-// 3. 可开关：未配置 GLM_API_KEY 或 AVATAR_AI_ENABLED=false → 全部转人工（降级为纯人工队列）。
+// 2. **AI pass 也不直接生效**（2026-12-18 张老师定）：所有头像必须过人审，
+//    AI 结论仅落库作管理员参考意见（后台展示「AI 放行/存疑/超时/异常」）。
+// 3. 不阻塞用户：超时 6 秒，失败/超时一律降级 review 转人工，用户始终拿到「已提交」反馈。
+// 4. 可开关：未配置 GLM_API_KEY 或 AVATAR_AI_ENABLED=false → 落库时 source=disabled
+//    （后台如实展示「未启用」，同样走人工）。
 //
 // 模型：glm-4v-flash（视觉，实测 ~0.9s、有免费额度；智谱无 glm-5v，glm-4v-flash 是最快的一档）。
 //   审核模型独立于网关配置，用 GLM_VISION_MODEL 覆盖。
@@ -19,7 +22,7 @@ export type AvatarCategory = "ok" | "porn" | "politics" | "nonreal";
 export type AvatarModerationSource = "ai" | "disabled" | "timeout" | "error";
 
 export interface AvatarModerationResult {
-  /** pass = 判定为合格真人照片，可直接生效；review = 拿不准，转人工 */
+  /** pass = AI 认为是合格真人照片（仍需人工复核，不直接生效）；review = 拿不准，转人工 */
   verdict: AvatarVerdict;
   category: AvatarCategory;
   /** 中文简短说明，写入 avatar_review.reason，管理后台展示 */

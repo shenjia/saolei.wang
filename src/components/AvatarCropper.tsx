@@ -23,7 +23,7 @@ const MIN_ZOOM = 1;
 const MAX_ZOOM = 4;
 
 export interface CropResult {
-  /** true = AI 放行已直接生效；false = 已提交等待人工审核 */
+  /** 兼容字段，恒为 false（2026-12-18 起 AI 只预审，一律转人工审核，无自动生效） */
   auto: boolean;
   message: string;
 }
@@ -275,7 +275,7 @@ export function AvatarCropper({ previewUrl, onCancel, onDone }: Props) {
               头像会裁剪成<b>正方形</b>；提交后<b>需经审核才会生效</b>，审核期间旧头像继续对外展示。
             </p>
             <p className="avatar_crop_note sub">
-              仅接受<b>本人真实照片</b>（不收卡通、动漫、风景、表情包）；系统会先自动审核，拿不准的转人工复核。
+              仅接受<b>本人真实照片</b>（不收卡通、动漫、风景、表情包）；系统会先自动预审一遍，再由站长人工复核。
             </p>
           </>
         )}
