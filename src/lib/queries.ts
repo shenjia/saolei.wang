@@ -6,6 +6,7 @@ import { Prisma } from "@prisma/client";
 import { unstable_cache } from "next/cache";
 import { prisma } from "./db";
 import { hotGet, hotSet, hotDelPrefix } from "./hotcache";
+import { videoDetailCacheGet, videoDetailCacheSet, invalidateVideoDetailCache } from "./videocache";
 import { assertIdent, escapeLike } from "./sqlguard";
 import { getTitleDistribution, promotedExpTime, recordNewsExpTime, title } from "./assess";
 import {
@@ -3803,11 +3804,14 @@ export interface VideoDetail extends VideoListItem {
   /** DOMS 精确最少点击数（2026-12-02 替换 ZiNi 估计）：回放数据面板 DOMS 行；
    *  NULL＝未求解/求解失败（面板显示 "*"） */
   minClicks: number | null;
-  /** 所属比赛（2026-11-19 张老师需求）：video.tournament_id——上传自动分拣
-   *  （matchTourByRace，race 精确或签名末尾命中）或后台手动挂接落库的权威关系；
-   *  详情页「比赛」栏按它优先取比赛（历史盘 race 为 NULL 但签名命中挂接的
-   *  也要显示比赛链接），race 为空的挂接盘由此兜出 */
+  /** 所属比赛（2026-12-18 张老师定：单一事实源）：video.tournament_id——上传自动分拣
+   *  （matchTourByRace，race 精确或签名末尾命中）+ 分拣时 race 标识反查命中（窗口 +
+   *  clients 闸）+ 后台手动挂接，均在落库时一次性判定写本字段；展示层只读不再现算。
+   *  比赛改起止日期/标识码/clients 由 ops 编辑钩子重扫刷回（rescanTourRaceLinks） */
   tournamentId: number | null;
+  /** 比赛归属简称（展示用）：按 tournamentId PK join tournament 取，展示层零反查。
+   *  null=无归属（race 非空且未挂接时前端按「未识别」划线展示） */
+  raceTour: { id: number; shortName: string; shortNameEn: string } | null;
   reviewUser: number | null;
   reviewTime: number | null;
   reviewer: UserBrief | null;
@@ -3819,7 +3823,7 @@ export interface VideoDetail extends VideoListItem {
 export async function getVideoDetail(id: number): Promise<VideoDetail | null> {
   const v = await prisma.video.findUnique({ where: { id: BigInt(id) } });
   if (!v) return null;
-  const [info, stat, author, reviewer, metrics, fromKey] = await Promise.all([
+  const [info, stat, author, reviewer, metrics, fromKey, tourRow] = await Promise.all([
     prisma.videoInfo.findUnique({ where: { id: v.id } }),
     prisma.videoStat.findUnique({ where: { id: v.id } }),
     prisma.user.findUnique({ where: { id: v.user } }),
@@ -3833,6 +3837,14 @@ export async function getVideoDetail(id: number): Promise<VideoDetail | null> {
     // 外站同步来源（2026-11-07）：站点名+LOGO 供详情页「上传于」后灰度小图标展示
     v.fromSite
       ? prisma.apiKey.findUnique({ where: { id: v.fromSite }, select: { name: true, logo: true } })
+      : null,
+    // 比赛归属简称（2026-12-18 张老师定）：按落库判定的 tournament_id PK join 取简称，
+    // 展示层不再展示时反查（判据与重扫见 rescanTourRaceLinks）
+    v.tournamentId
+      ? prisma.tournament.findUnique({
+          where: { id: v.tournamentId },
+          select: { id: true, shortName: true, shortNameEn: true },
+        })
       : null,
   ]);
   if (!info) return null;
@@ -3871,6 +3883,7 @@ export async function getVideoDetail(id: number): Promise<VideoDetail | null> {
     // NULL＝未求解/求解失败，面板显示 "*"
     minClicks: info.minClicks,
     tournamentId: v.tournamentId ? N(v.tournamentId) : null,
+    raceTour: tourRow ? { id: N(tourRow.id), shortName: tourRow.shortName, shortNameEn: tourRow.shortNameEn ?? "" } : null,
     clicks: stat?.clicks ?? 0,
     comments: stat?.comments ?? 0,
     downloads: stat?.downloads ?? 0,
@@ -3890,6 +3903,24 @@ export async function getVideoDetail(id: number): Promise<VideoDetail | null> {
     tournamentName: null,
     fromSite: fromKey ? { name: fromKey.name, logo: fromKey.logo } : null,
   };
+}
+
+/** getVideoDetail 缓存包装（2026-12-18 张老师定）：L1 Redis 命中即返（miss 时 L2
+ *  直算并回写，fire & forget）。浏览计数不入缓存——命中后补一次 video_stat 点查
+ *  （PK 0.1ms）保持展示值实时，避免每浏览写库+失效打穿缓存。缓存层任何异常都
+ *  与查询语义隔离（videocache 静默降级）。详情页/generateMetadata 一律走本入口。 */
+export async function getVideoDetailCached(id: number): Promise<VideoDetail | null> {
+  const cached = await videoDetailCacheGet(id);
+  if (cached) {
+    const freshStat = await prisma.videoStat.findUnique({
+      where: { id: BigInt(id) },
+      select: { clicks: true },
+    });
+    return { ...cached, clicks: freshStat?.clicks ?? cached.clicks };
+  }
+  const detail = await getVideoDetail(id);
+  if (detail) void videoDetailCacheSet(id, detail);
+  return detail;
 }
 
 // ---------- 用户主页 ----------
@@ -4105,7 +4136,7 @@ export async function getCommentById(id: number): Promise<CommentItem | null> {
  *  2026-10-24 张老师要求：自评自己的录像不发动态（口径同 addReply 自评文章） */
 export async function addComment(videoId: number, userId: number, content: string): Promise<number> {
   const now = BigInt(Math.floor(Date.now() / 1000));
-  return prisma.$transaction(async (tx) => {
+  const cid = await prisma.$transaction(async (tx) => {
     const snap = await userTitleSnapshot(userId, tx);
     const created = await tx.comment.create({
       data: {
@@ -4178,6 +4209,9 @@ export async function addComment(videoId: number, userId: number, content: strin
     });
     return N(created.id);
   });
+  // 详情 Redis 缓存失效（2026-12-18）：评论计数进了详情 payload
+  void invalidateVideoDetailCache(videoId);
+  return cid;
 }
 
 // ---------- 雷界统计（移植 2008 版 Main/Satus.asp 的 SP dbo.Satus） ----------

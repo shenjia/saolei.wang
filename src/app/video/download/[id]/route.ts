@@ -12,6 +12,7 @@ import { getSession } from "@/lib/auth";
 import { scoreTime } from "@/lib/format";
 import { clientIp, uniqueVideoAction } from "@/lib/stat";
 import { openVideoStream } from "@/lib/videofile";
+import { invalidateVideoDetailCache } from "@/lib/videocache";
 import { isManager, VIDEO_STATUS } from "@/lib/config";
 
 export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -40,6 +41,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   }
 
   await uniqueVideoAction(videoId, "download", clientIp(await headers()));
+  // 详情 Redis 缓存失效（2026-12-18）：下载计数进了详情 payload
+  void invalidateVideoDetailCache(videoId);
 
   const ext = path.extname(info.filepath).slice(1) || "mvf";
   const date = new Date(Number(video.createTime) * 1000).toISOString().slice(0, 10);

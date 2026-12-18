@@ -17,6 +17,7 @@
 import { readFileSync } from "fs";
 import path from "path";
 import { prisma } from "./db";
+import { invalidateVideoDetailCache } from "./videocache";
 import { analyzeVideo, parseVideoBinary, replayEvents } from "./videoradar";
 import { VIDEO_STATUS } from "./config";
 
@@ -104,6 +105,8 @@ async function compute(videoId: number): Promise<void> {
     create: { id, ...data, createTime: BigInt(Math.floor(Date.now() / 1000)) },
     update: data,
   });
+  // 详情 Redis 缓存失效（2026-12-18）：stnb/ioe/thrp/cp 都在详情 payload
+  void invalidateVideoDetailCache(videoId);
 
   // STNB 榜落盘表（2026-10-20）：指标行落库后刷新该用户该级的最高 STNB 组。
   // 审核钩子在事务内刷过一次，但那时本行可能还没算出来——这里是真正生效的一次。
@@ -204,6 +207,8 @@ export async function ensureVideoBoard(videoId: number): Promise<string | null> 
       where: { id: BigInt(videoId) },
       data: { board: boardOut },
     });
+    // 详情 Redis 缓存失效（2026-12-18）：board 在详情 payload
+    void invalidateVideoDetailCache(videoId);
     return boardOut;
   } catch {
     return null;

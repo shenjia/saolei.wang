@@ -1,12 +1,9 @@
 // 录像详情页（移植 views/video/view）
 
 import Link from "next/link";
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
-import { prisma } from "@/lib/db";
-import { getComments, getCommentsCount, getVideoDetail, videoScores } from "@/lib/queries";
+import { getComments, getCommentsCount, getVideoDetailCached, videoScores } from "@/lib/queries";
 import { getSession } from "@/lib/auth";
-import { clientIp, uniqueVideoAction } from "@/lib/stat";
 import {
   COMMENT_TOP_NUMBER,
   INVALID_3BVS_TIP,
@@ -36,10 +33,10 @@ import { VideoSelfDeleteButton } from "@/components/VideoSelfDeleteButton";
 import { VideoAnalysisRadar } from "@/components/VideoAnalysis";
 import { getVideoAnalysis, getVideoPerformance } from "@/lib/videoanalysis";
 import { ensureVideoBoard } from "@/lib/videometrics";
+import { VideoViewTracker } from "@/components/VideoViewTracker";
 // 综合评级的等级配色（与雷达图同一份，统一在 videoscore.ts 维护）
 import { gradeColor } from "@/lib/videoscore";
 import { VIDEO_STATUS } from "@/lib/config";
-import { findTourByCodeInWindow } from "@/lib/tournament";
 import { getI18n } from "@/lib/i18n/server";
 import { localizedText } from "@/lib/i18n/core";
 import { playerDisplayName } from "@/lib/i18n/core";
@@ -55,7 +52,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
   const { id } = await params;
   const videoId = parseInt(id, 10);
   if (!videoId) return {};
-  const video = await getVideoDetail(videoId);
+  const video = await getVideoDetailCached(videoId);
   if (!video) return {};
   // 屏蔽盘不给普通访客（含爬虫/meta 抓取）任何元数据；管理员与录像主人可见
   // （后台审核链直接链到前台详情页，2026-10-22；本人自助删除入口 2026-10-23）
@@ -95,7 +92,7 @@ export default async function VideoViewPage({
   const videoId = parseInt(id, 10);
   if (!videoId) notFound();
 
-  const video = await getVideoDetail(videoId);
+  const video = await getVideoDetailCached(videoId);
   if (!video) notFound();
   // 2026-10-22 张老师指令：已屏蔽录像不进前台（列表/搜索/动态已滤，此处详情页
   // 补口）——仅管理员可见（后台审核/管理页直接链到本页播放与下载，属「后台除外」）
@@ -109,35 +106,20 @@ export default async function VideoViewPage({
   const session = await getSession();
   // ?comment= 深链锚点（2026-10-29 消息通知落地，评论区渐进定位该评论）
   const anchorComment = parseInt((await searchParams).comment ?? "", 10) || 0;
-  const [comments, commentTotal, clicksNow] = await Promise.all([
+  const [comments, commentTotal] = await Promise.all([
     getComments(videoId, 0, COMMENT_TOP_NUMBER, session?.uid ?? null),
     // 评论总数（「加载更多」括号内剩余条数口径，按实际行数而非 video_stat 冗余计数）
     getCommentsCount(videoId, session?.uid ?? null),
-    // 点击计数（移植 actionView 的 uniqueAction('click')）——返回计数后最新值，
-    // 页面显示用它兜底（2026-11-05 张老师：浏览永远不应为 0，首访即显示 1）
-    (async () => uniqueVideoAction(videoId, "click", clientIp(await headers())))(),
   ]);
-  // 显示口径：本次计数后的最新值；stat 行缺失（null）才退回读取时快照
-  const clicksShown = clicksNow ?? video.clicks;
+  // 显示口径（2026-12-18 张老师定）：点击计数移出渲染路径改客户端上报（服务端保留
+  // 「相邻同 IP 只计一次」闸），展示直接对当前值 +1（浏览永远不应为 0 的兜底语义不变）
+  const clicksShown = video.clicks + 1;
 
-  // 比赛标识匹配（2026-11-18 张老师需求）：录像内嵌 race_identifier 与比赛 code 一致时，
-  // meta 区显示比赛简称（链详情页）；未匹配/未设置标识的比赛保持只显示原标识文本。
-  // 比赛量小（十场量级）且 code 有唯一索引，单次查询开销可忽略。
-  // 2026-11-19 张老师需求：挂接关系（video.tournament_id）优先——上传自动分拣
-  // （签名末尾命中，race 为 NULL）与后台手动挂接的录像同样要显示比赛链接；
-  // race 反查仅作未挂接盘的兜底；2026-11-26 张老师定：反查必须校验时间窗口，
-  // 赛后忘改标识的录像（如比赛结束后仍带 G11479）不再识别成比赛录像，只显原始标识。
-  const linkedComp = video.tournamentId
-    ? await prisma.tournament.findUnique({
-        where: { id: BigInt(video.tournamentId) },
-        select: { id: true, shortName: true, shortNameEn: true },
-      })
-    : null;
-  const raceComp =
-    !linkedComp && video.race
-      ? await findTourByCodeInWindow(video.race, Number(video.createTime), video.software)
-      : null;
-  const raceCompShown = linkedComp ?? raceComp;
+  // 比赛归属（2026-12-18 张老师定）：归属在录像落库时一次性判定（triage 写
+  // video.race_tour_id，权威挂接 tournament_id 优先），展示层只读查询结果，
+  // 不再展示时反查；比赛改起止日期/标识码/clients 由 ops 编辑钩子重扫刷新。
+  // race 非空且归属为空 → 「未识别到对应比赛」划线展示（口径不变）
+  const raceCompShown = video.raceTour;
 
   const level = video.level as VideoLevel;
   const scores = videoScores(video.board3bv, video.realTime, level);
@@ -317,6 +299,7 @@ export default async function VideoViewPage({
       boardStr={board}
       minClicks={video.minClicks}
     >
+    <VideoViewTracker videoId={video.id} />
     <div id="page" className="two_columns">
     <ul id="video_view">
       <li className="main">

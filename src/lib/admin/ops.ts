@@ -33,7 +33,8 @@ import { refreshUserStnb, refreshUserStnbNf } from "@/lib/userstnb";
 import { refreshUserBvCollection } from "@/lib/userbvcollection";
 import { setMaintenance } from "@/lib/maintenance";
 import { normalizeSiteUpdateDate } from "@/lib/site-updates";
-import { genUniqueTourCode, addTourEvent, ensureTourEntry, bumpTourRankRev, getTourFinishersBulk, TOUR_EVENT_JOIN_OPEN, TOUR_EVENT_SCORE, revalidateTourPrizeCache } from "@/lib/tournament";
+import { genUniqueTourCode, addTourEvent, ensureTourEntry, bumpTourRankRev, getTourFinishersBulk, TOUR_EVENT_JOIN_OPEN, TOUR_EVENT_SCORE, revalidateTourPrizeCache, rescanTourRaceLinks } from "@/lib/tournament";
+import { invalidateVideoDetailCache } from "@/lib/videocache";
 import {
   loadPrizeSnapshot,
   savePrizeSnapshot,
@@ -1489,6 +1490,8 @@ async function dispatch(
       for (const c of videoComments) {
         await retractVideoCommentNotice(N(c.user), N(c.id));
       }
+      // 详情 Redis 缓存失效（2026-12-18）：录像已物理删除，陈旧缓存会让详情页照常渲染
+      void invalidateVideoDetailCache(id);
       return { ok: true, message: `彻底删除录像 #${id}（含解析信息 / 评论 / 引用动态）`, homeRefreshSeq };
     }
 
@@ -1514,6 +1517,8 @@ async function dispatch(
         await prisma.video.update({ where: { id: BigInt(id) }, data: { tournamentId: null } });
         // 名次快照打脏（2026-11-28）：该录像退出原比赛排行
         await bumpTourRankRev(video.tournamentId);
+        // 详情 Redis 缓存失效（2026-12-18）：比赛栏随挂接关系变化
+        void invalidateVideoDetailCache(id);
         return { ok: true, message: `已解除录像 #${id} 的比赛挂接` };
       }
       const comp = await prisma.tournament.findUnique({
@@ -1539,6 +1544,8 @@ async function dispatch(
         await ensureTourEntry(rawComp, Number(video.user));
         await addTourEvent(rawComp, TOUR_EVENT_SCORE, Number(video.user));
       }
+      // 详情 Redis 缓存失效（2026-12-18）：比赛栏随挂接关系变化（解除/换挂同失）
+      void invalidateVideoDetailCache(id);
       return {
         ok: true,
         message: changed
@@ -1625,6 +1632,8 @@ async function dispatch(
           }
         }
       });
+      // 详情 Redis 缓存失效（2026-12-18）：评论状态改动影响评论计数与可见性
+      void invalidateVideoDetailCache(N(row.video));
       return {
         ok: true,
         message: `${status === -1 ? "删除" : status === 5 ? "标记待审" : "通过"}评论 #${id}`,
@@ -2253,6 +2262,23 @@ async function dispatch(
       });
       // 名次快照打脏（2026-11-28）：计分方式/收录级别/窗口/起止时刻任一变化都改排行
       await bumpTourRankRev(id);
+      // 比赛归属显示列重扫（2026-12-18 张老师定）：起止日期/标识码/clients 任一变化
+      // 都改归属判据——录像落库时已一次性判定 race_tour_id，此处把结果刷回（窗外摘除/
+      // 新窗内补挂）。标识码候选传新旧并集（改码不丢历史盘）。量级小（几十行内），
+      // 阻塞返回前执行；失败不阻断编辑主流程（下次改动会再扫）。
+      if (
+        start !== Number(row.startTime) ||
+        end !== Number(row.endTime) ||
+        codeUpdate !== undefined ||
+        (p.clients !== undefined && parseTourClientsParam(p.clients) !== row.clients)
+      ) {
+        try {
+          const n = await rescanTourRaceLinks(id, [codeUpdate ?? row.code, row.code].filter((c): c is string => !!c));
+          if (n > 0) console.log(`[race-tour] 比赛 #${id} 重扫归属：改写 ${n} 条`);
+        } catch (e) {
+          console.error(`[race-tour] 比赛 #${id} 重扫失败:`, e);
+        }
+      }
       return { ok: true, message: `已修改比赛 #${id}「${name}」${enEdit.note}` };
     }
 

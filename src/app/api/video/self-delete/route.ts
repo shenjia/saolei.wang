@@ -8,6 +8,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getSession } from "@/lib/auth";
 import { VIDEO_STATUS } from "@/lib/config";
+import { invalidateVideoDetailCache } from "@/lib/videocache";
 
 export async function POST(req: Request) {
   let body: { id?: number };
@@ -87,6 +88,8 @@ export async function POST(req: Request) {
   for (const c of videoComments) {
     await retractVideoCommentNotice(Number(c.user), Number(c.id));
   }
+  // 详情 Redis 缓存失效（2026-12-18）：录像已物理删除，陈旧缓存会让详情页照常渲染
+  void invalidateVideoDetailCache(id);
 
   console.log(`[self-delete] 玩家 #${session.uid} 自助删除${video.status === VIDEO_STATUS.NORMAL ? "待审" : "屏蔽"}录像 #${id}`);
   return NextResponse.json({ ok: true });

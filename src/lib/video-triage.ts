@@ -79,6 +79,7 @@ import { parseVideoBinary } from "./videoradar";
 import type { ParsedVideo } from "./rawvf";
 import { AUTO_REASON, PRESS_AVG_MS, STNB_TRIGGER, PATH_SPEED_TRIGGER, PATH_SPEED_MIN_TIME_MS, BLIND_RATE_TRIGGER, BLIND_RATE_MIN_BLINDS, BLIND_RATE_MIN_CLICKS, RANKED_FORCE_MANUAL_REVIEW, MV_PER_CLICK_TRIGGER, MV_MIN_DT_TRIGGER_MS, MIN_MV_BURST, PRESS_UNIFORM_SHARE, TOUCHPAD_MAX_PRESS_MS, DOUBLE_CLICK_WINDOW_MS, CLICK_OFFSET_DISTINCT_TRIGGER, CLICK_OFFSET_STD_TRIGGER, ZERO_PRESS_FRACTION_TRIGGER, TRAJ_MIN_CLICKS, TRAJ_MIN_MV, ZERO_PRESS_MIN_CLICKS, GAP_MODE_MIN_MS, GAP_MODE_SHARE_TRIGGER, GAP_MODE_MIN_COUNT, GAP_CADENCE_MIN_N, PRESS_SHORT_TRIGGER_MS, PRESS_SHORT_MIN_PAIRS, PRESS_MIN_SINGLE_CLICKS, CLIENT_MV_PER_CLICK_LEGAL_MIN, CLONE_MV_PER_CLICK_LEGAL_MIN, ACCOUNT_PRESS_SCAN_LIMIT, ACCOUNT_PRESS_MIN_VIDEOS, ACCOUNT_PRESS_MEDIAN_MS } from "./video-triage-limits";
 import { RANKED_SOFTWARE } from "./evfwrite";
+import { findTourByCodeInWindow } from "./tournament";
 import { loadBlockedHistoryOf, lowTrustState } from "./lowtrust";
 import { auditRankedGame } from "../core/src/lib/ranked-audit";
 
@@ -839,8 +840,8 @@ export async function triageVideo(videoId: number, uploadExtra: TriageUploadExtr
   try {
     const id = BigInt(videoId);
     const [video, info] = await Promise.all([
-      prisma.video.findUnique({ where: { id }, select: { level: true, user: true, status: true } }),
-      prisma.videoInfo.findUnique({ where: { id }, select: { filepath: true, board3bv: true, realTime: true, noflag: true, evfSig: true, software: true } }),
+      prisma.video.findUnique({ where: { id }, select: { level: true, user: true, status: true, createTime: true, tournamentId: true } }),
+      prisma.videoInfo.findUnique({ where: { id }, select: { filepath: true, board3bv: true, realTime: true, noflag: true, evfSig: true, software: true, race: true } }),
     ]);
     if (!video || !info) return;
 
@@ -966,7 +967,20 @@ export async function triageVideo(videoId: number, uploadExtra: TriageUploadExtr
       flag = 0;
     }
 
-    await prisma.video.update({ where: { id }, data: { autoFlag: flag, autoReason: reason } });
+    // 比赛归属（2026-12-18 张老师定：单一事实源=video.tournament_id）：归属在落库时
+    // 一次性判定，展示层不再现算。已挂接的盘保持不动；未挂接且 race 非空的盘按
+    // findTourByCodeInWindow 判据（race 标识 + 上传时刻落在比赛起止窗口 + clients 客户端
+    // 闸）反查命中 → 直接写 tournament_id。比赛改起止日期/标识码/clients 由 ops 编辑
+    // 钩子重扫（rescanTourRaceLinks）刷回。失败保持 NULL，不影响分拣主流程。
+    let tournamentId = video.tournamentId ?? null;
+    if (!tournamentId && info.race) {
+      try {
+        const hit = await findTourByCodeInWindow(info.race, Number(video.createTime), info.software);
+        if (hit) tournamentId = hit.id;
+      } catch { /* 反查失败保持 NULL */ }
+    }
+
+    await prisma.video.update({ where: { id }, data: { autoFlag: flag, autoReason: reason, tournamentId } });
   } catch {
     // 后置链路失败放行（对齐 videometrics.ts 容错原则）：尽力写 FAILED，写不进也不抛
     try {

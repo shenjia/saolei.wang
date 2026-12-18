@@ -15,6 +15,7 @@ import { isMaintenanceOn, maintenanceReject } from "@/lib/maintenance";
 import { retractVideoCommentNotice } from "@/lib/message";
 import { logAdmin } from "@/lib/admin/log";
 import { clientIp } from "@/lib/stat";
+import { invalidateVideoDetailCache } from "@/lib/videocache";
 
 export async function POST(req: Request) {
   if (await isMaintenanceOn()) return maintenanceReject() as unknown as NextResponse;
@@ -89,6 +90,8 @@ export async function POST(req: Request) {
         ? "录像作者"
         : "发布者本人";
   console.log(`[comment-delete] 玩家 #${session.uid} 删除评论 #${id}（${role}）`);
+  // 详情 Redis 缓存失效（2026-12-18）：评论计数进了详情 payload
+  void invalidateVideoDetailCache(Number(row.video));
   if (manager && !isCommenter && !isVideoOwner) {
     await logAdmin({
       user: session.uid,

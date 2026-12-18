@@ -82,6 +82,12 @@ async function client(): Promise<HotClient | null> {
   }
 }
 
+/** 共享连接出口（2026-12-18 录像详情缓存复用同一 Redis 连接，不多建连接）：
+ *  语义与内部 client() 完全一致（未配置/挂掉返回 null，调用方自降级）。 */
+export async function sharedRedisClient(): Promise<HotClient | null> {
+  return client();
+}
+
 /** 读信封。任何异常/未命中 → null（调用方落 L2）。 */
 export async function hotGet(key: string): Promise<{ v: string; wm: string; t: number } | null> {
   const c = await client();

@@ -15,6 +15,7 @@
 //   SUB_CONGRATS_UID / canPostSubCongrats 一处——服务端（ops.ts）与后台勾选框的显隐都问它。
 
 import { prisma } from "./db";
+import { invalidateVideoDetailCache } from "./videocache";
 import { COMMENT_STATUS, LEVEL_NAMES, NEWS_TYPE } from "./config";
 import { scoreTime, videoCommentNotice } from "./format";
 import { publishNews } from "./news";
@@ -43,7 +44,7 @@ export function subCongratsText(gateSec: number): string {
 async function commentOnce(videoId: number, authorId: number, text: string): Promise<boolean> {
   const nowSec = Math.floor(Date.now() / 1000);
   const now = BigInt(nowSec);
-  return prisma.$transaction(async (tx) => {
+  const sent = await prisma.$transaction(async (tx) => {
     const dup = await tx.comment.findFirst({
       where: { video: BigInt(videoId), user: BigInt(authorId), content: text, status: { not: COMMENT_STATUS.DELETED } },
       select: { id: true },
@@ -115,6 +116,9 @@ async function commentOnce(videoId: number, authorId: number, text: string): Pro
     });
     return true;
   });
+  // 详情 Redis 缓存失效（2026-12-18）：评论计数进了详情 payload
+  if (sent) void invalidateVideoDetailCache(videoId);
+  return sent;
 }
 
 export interface CongratsBatchResult {

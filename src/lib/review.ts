@@ -24,6 +24,7 @@ import {
 import { videoScores } from "./queries";
 import { refreshHomeNewsCache } from "./homenews-refresh";
 import { bumpTourRankRev } from "./tournament";
+import { invalidateVideoDetailCache } from "./videocache";
 import { publishNews } from "./news";
 import { sendSystemMessage } from "./message";
 import { refreshUserStnb, refreshUserStnbNf } from "./userstnb";
@@ -807,6 +808,10 @@ export async function reviewVideo(
   if (rv0?.tournamentId && (status === VIDEO_STATUS.REVIEWED || status === VIDEO_STATUS.BANNED)) {
     await bumpTourRankRev(rv0.tournamentId);
   }
+
+  // 详情 Redis 缓存失效（2026-12-18 张老师定）：审核改 status（展示层状态行/审核者/
+  // 可见性都变）。放事务外、失败静默（TTL 300s 兜底）。
+  void invalidateVideoDetailCache(videoId);
 
   return { ok: true, homeRefreshSeq };
 }
