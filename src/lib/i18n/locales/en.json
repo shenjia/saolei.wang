@@ -447,7 +447,7 @@
   "正在上传粘贴的图片…": "Uploading pasted image…",
   "上传失败": "Upload failed",
   "上传失败（HTTP {n}）": "Upload failed (HTTP {n})",
-  "上传超时：服务器处理时间过长，录像可能已上传成功，请先到录像列表确认后再重试（HTTP {n}）": "Upload timed out: the server took too long to respond (HTTP {n}). The video may have actually been uploaded — please check your video list before retrying",
+  "上传超时，请稍后重试（HTTP {n}）": "Upload timed out, please try again later (HTTP {n})",
   "文件过大，超出服务器允许的大小（HTTP {n}）": "The file is too large for the server's limit (HTTP {n})",
   "请求过于频繁，请稍后再试（HTTP {n}）": "Too many requests, please try again later (HTTP {n})",
   "服务器繁忙，请稍后重试（HTTP {n}）": "The server is busy, please try again later (HTTP {n})",
