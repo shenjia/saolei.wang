@@ -2615,12 +2615,15 @@ async function dispatch(
     // ---------- 头像审核（2026-09-24）----------
     // approve：把待审图写进 user.avatar 生效
     // reject ：标记驳回；**若这张图正在生效**（AI 自动放行过），一并回滚到上传前的头像
+    // ignore ：忽略（2026-12-18 张老师定）——直接**删除**这条待审记录，队列里消失，
+    //          不发任何广播消息；user.avatar 本就未被待审图改动，状态自然保持不变。
+    //          仅待审行可忽略（已通过/已驳回行不在待审队列，删了丢历史没意义）
     case "avatar.review": {
       const id = toId(p.id);
       const action = String(p.action ?? "");
       if (!id) return { ok: false, error: "参数错误：缺少审核记录 ID" };
-      if (action !== "approve" && action !== "reject") {
-        return { ok: false, error: "参数错误：动作只能为 approve 或 reject" };
+      if (action !== "approve" && action !== "reject" && action !== "ignore") {
+        return { ok: false, error: "参数错误：动作只能为 approve / reject / ignore" };
       }
       const row = await prisma.avatarReview.findUnique({ where: { id: BigInt(id) } });
       if (!row) return { ok: false, error: "审核记录不存在" };
@@ -2634,6 +2637,19 @@ async function dispatch(
       const isLive = !!target && target.avatar === row.filepath;
       const ts = BigInt(now());
       const reason = toText(p.reason, 100);
+
+      // ignore：从队列里删除记录（2026-12-18 张老师定）——不发通知、不改 user.avatar，
+      // 仅限待审行（已通过/已驳回行删除只会丢审核历史，没有「消失」的意义）
+      if (action === "ignore") {
+        if (row.status !== AVATAR_REVIEW_STATUS.PENDING) {
+          return { ok: false, error: "仅待审记录可忽略" };
+        }
+        await prisma.avatarReview.delete({ where: { id: row.id } });
+        return {
+          ok: true,
+          message: `已忽略 ${name}（#${Number(row.user)}）的头像（记录已删除，不通知）`,
+        };
+      }
 
       if (action === "approve") {
         if (row.status === AVATAR_REVIEW_STATUS.APPROVED) {
