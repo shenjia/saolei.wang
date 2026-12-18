@@ -211,7 +211,9 @@ export async function getActiveRankOfUsers(
  *  ——初中高三盘数轴收到底部（右下→底→左下），评论上移右上角，登录留顶、观看留左上 */
 const RADAR_AXES: { key: ActiveMetricKey; name: string }[] = [
   { key: "login", name: "登录" },
-  { key: "cmt", name: "评论" },
+  // 评论轴用语境键：通用键「评论」在 en 是窄表头单字母缩写「C」（VideoRows 论坛表头口径），
+  // 雷达轴须全称 Comments（2026-12-18 张老师报英文站轴标显示成 C）
+  { key: "cmt", name: "评论（活跃雷达）" },
   { key: "exp", name: "高级" },
   { key: "int", name: "中级" },
   { key: "beg", name: "初级" },

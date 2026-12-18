@@ -22822,10 +22822,18 @@ body #footer .lang_cur {
   color: #a6e22e;
   font-size: 12px;
 }
-/* ≤960 移动端：无 hover，footer 地球入口整体隐藏（入口在 MobileNav 汉堡菜单底部） */
+/* ≤960 移动端（2026-12-18 张老师要求 footer 也能切语言）：地球入口恢复显示，
+   无 hover——点按开合（LangMenuInner 挂 .open 类，点外/Escape 收起）；菜单照旧朝上弹出 */
 @media (max-width: 960px) {
   body #footer .footer-meta .lang_switch {
-    display: none;
+    display: inline-flex;
+  }
+  body #footer .lang_switch.open .lang_menu {
+    opacity: 1;
+    visibility: visible;
+  }
+  body #footer .lang_switch.open .lang_btn {
+    color: #a6e22e; /* 展开态同 hover 绿，状态可感知 */
   }
 }
 /* 移动端汉堡菜单底部的语言分组：细顶线与正文项分隔；条目沿用 .mn_menu li a 的 36px 行高/配色 */

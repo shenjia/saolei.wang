@@ -21,7 +21,7 @@
 // 链接是硬跳转（普通 <a>，不走 next/link）：跨域名不是同一个 Next 应用实例，软导航无从谈起。
 
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import type { Locale } from "@/lib/i18n/core";
 import { useLocale, useT } from "./LocaleProvider";
 
@@ -123,13 +123,47 @@ export function LangOptions({
   );
 }
 
-/** footer：copyright 左侧的地球标记 + hover 菜单（容器全为短语元素，可嵌在 <p> 内） */
+/** footer：copyright 左侧的地球标记 + hover 菜单（容器全为短语元素，可嵌在 <p> 内）。
+ *  2026-12-18 张老师要求移动版也显示：≤960 无 hover，点按开合（.open 类），点外/Escape 收起；
+ *  桌面仍走纯 hover（.open 的显示规则只在 ≤960 媒体块内生效）。 */
 function LangMenuInner({ locale, origins }: { locale: Locale; origins: LangOrigins }) {
   const t = useT();
   const label = t("语言");
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLSpanElement>(null);
+  // 点外/Escape 收起（事件驱动 setState，非 effect 内同步 setState，合项目规则）
+  useEffect(() => {
+    if (!open) return;
+    function onDoc(e: MouseEvent | TouchEvent) {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
+    }
+    document.addEventListener("mousedown", onDoc);
+    document.addEventListener("touchstart", onDoc);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDoc);
+      document.removeEventListener("touchstart", onDoc);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
   return (
-    <span className="lang_switch" data-locale={locale}>
-      <button type="button" className="lang_btn" aria-haspopup="menu" aria-expanded="false" aria-label={label} title={label}>
+    <span
+      className={"lang_switch" + (open ? " open" : "")}
+      data-locale={locale}
+      ref={rootRef}
+    >
+      <button
+        type="button"
+        className="lang_btn"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={label}
+        title={label}
+        onClick={() => setOpen((v) => !v)}
+      >
         <GlobeIcon />
         <span className="lang_label">{label}</span>
       </button>
