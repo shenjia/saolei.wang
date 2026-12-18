@@ -2,10 +2,10 @@
 // （tournament_id），落库时一次性判定；历史存量按同一判据补齐/清洗。
 //
 // 两步（幂等，可重复跑）：
-//   ① 已挂接的录像**全部**重判：上传时刻不在比赛起止窗内的清字段（窗外手动挂接的
-//      历史盘同样摘除，窗口是唯一判据）；
+//   ① 已挂接的**自动判定**行（comp_manual=0）重判：上传时刻不在比赛起止窗内的清字段；
+//      手动挂接行（comp_manual=1）优先级最高，永不摘改（2026-12-18 张老师定）；
 //   ② race 非空且未挂接的录像：race 标识 + 上传时刻窗口 + clients 客户端闸反查命中
-//      （findTourByCodeInWindow 同判据）→ 补挂 tournament_id。
+//      （findTourByCodeInWindow 同判据）→ 补挂 tournament_id（自动判定，comp_manual=0）。
 //
 // 用法（生产机 /home/deploy/saolei.wang，需先载入 .env 的 DATABASE_URL）：
 //   set -a && source .env && set +a
@@ -46,7 +46,7 @@ async function main() {
     try {
       const hit = await findTourByCodeInWindow(r.race, Number(r.createTime), r.software);
       if (hit) {
-        await prisma.video.update({ where: { id: r.id }, data: { tournamentId: hit.id } });
+        await prisma.video.update({ where: { id: r.id }, data: { tournamentId: hit.id, compManual: false } });
         linked++;
       }
     } catch (e) {

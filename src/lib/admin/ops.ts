@@ -1514,7 +1514,7 @@ async function dispatch(
       if (!video) return { ok: false, error: "录像不存在" };
       if (rawComp === 0) {
         if (!video.tournamentId) return { ok: false, error: "该录像未挂接比赛" };
-        await prisma.video.update({ where: { id: BigInt(id) }, data: { tournamentId: null } });
+        await prisma.video.update({ where: { id: BigInt(id) }, data: { tournamentId: null, compManual: false } });
         // 名次快照打脏（2026-11-28）：该录像退出原比赛排行
         await bumpTourRankRev(video.tournamentId);
         // 详情 Redis 缓存失效（2026-12-18）：比赛栏随挂接关系变化
@@ -1533,7 +1533,7 @@ async function dispatch(
       const changed = video.tournamentId !== BigInt(rawComp);
       await prisma.video.update({
         where: { id: BigInt(id) },
-        data: { tournamentId: BigInt(rawComp) },
+        data: { tournamentId: BigInt(rawComp), compManual: true },
       });
       // 名次快照打脏（2026-11-28）：新比赛必打；换挂时原比赛也要重建
       await bumpTourRankRev(rawComp);
@@ -2298,7 +2298,7 @@ async function dispatch(
       await prisma.tournamentEntry.deleteMany({ where: { tournamentId: BigInt(id) } });
       await prisma.tournamentRankSnapshot.deleteMany({ where: { tournamentId: BigInt(id) } });
       // 挂接在本场比赛的录像解挂（比赛没了，competition_id 列 置回 NULL）
-      await prisma.video.updateMany({ where: { tournamentId: BigInt(id) }, data: { tournamentId: null } });
+      await prisma.video.updateMany({ where: { tournamentId: BigInt(id) }, data: { tournamentId: null, compManual: false } });
       await prisma.tournament.delete({ where: { id: BigInt(id) } });
       return { ok: true, message: `已删除比赛 #${id}「${row.name}」（含报名记录）` };
     }
@@ -2342,7 +2342,7 @@ async function dispatch(
           already++;
           continue;
         }
-        await prisma.video.update({ where: { id: v.id }, data: { tournamentId: compBig } });
+        await prisma.video.update({ where: { id: v.id }, data: { tournamentId: compBig, compManual: true } });
         if (v.tournamentId) {
           moved++;
           touchedTours.add(v.tournamentId);

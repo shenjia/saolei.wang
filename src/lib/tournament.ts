@@ -1846,10 +1846,11 @@ export async function findTourByCodeInWindow(
 /**
  * 比赛归属重扫（2026-12-18 张老师定）：归属单一事实源=video.tournament_id，落库时
  * 一次性判定；判据输入（起止日期/标识码/clients）变化后由本钩子把结果刷回：
- * ① 已挂本赛（tournament_id=本赛）的录像**全部**重判——上传时刻不在起止窗内的清字段
- *   （窗外手动挂接的历史盘同样摘除，窗口是唯一判据）；
+ * ① 已挂本赛（tournament_id=本赛）的**自动判定**行（comp_manual=0）重判——上传时刻
+ *   不在起止窗内的清字段；**手动挂接行（comp_manual=1）优先级最高，永不摘改**
+ *   （2026-12-18 张老师定「手动挂接历史盘不能摘除，手动操作优先级最高」）；
  * ② race 命中本赛新旧标识码且未挂接的录像重判——窗内 + clients 闸命中则补挂（改码不丢历史盘）。
- * race 为空（签名会话/手动挂接）的已挂盘只做窗口检查。返回实际改写条数。
+ * race 为空（签名会话）的自动挂盘只做窗口检查。返回实际改写条数。
  * codeCandidates 传新旧标识码并集（ops 编辑钩子提供）。
  */
 export async function rescanTourRaceLinks(tourId: number, codeCandidates: string[]): Promise<number> {
@@ -1861,9 +1862,10 @@ export async function rescanTourRaceLinks(tourId: number, codeCandidates: string
   const codes = [...new Set(codeCandidates.filter(Boolean))];
   if (!codes.length) return 0;
 
-  // 候选盘 id 并集：①已挂本赛（全部重判，窗外清）②race 命中新旧标识码且未挂接（窗内补挂）
+  // 候选盘 id 并集：①已挂本赛的**自动判定**行（手动行跳过，优先级最高）
+  // ②race 命中新旧标识码且未挂接（窗内补挂）
   const [byTour, byRace] = await Promise.all([
-    prisma.video.findMany({ where: { tournamentId: BigInt(tourId) }, select: { id: true } }),
+    prisma.video.findMany({ where: { tournamentId: BigInt(tourId), compManual: false }, select: { id: true } }),
     prisma.videoInfo.findMany({ where: { race: { in: codes } }, select: { id: true } }),
   ]);
   const ids = [...new Set([...byTour, ...byRace].map((r) => Number(r.id)))];
@@ -1872,7 +1874,7 @@ export async function rescanTourRaceLinks(tourId: number, codeCandidates: string
   const [videos, infos] = await Promise.all([
     prisma.video.findMany({
       where: { id: { in: bigIds } },
-      select: { id: true, createTime: true, tournamentId: true },
+      select: { id: true, createTime: true, tournamentId: true, compManual: true },
     }),
     prisma.videoInfo.findMany({
       where: { id: { in: bigIds } },
@@ -1884,12 +1886,14 @@ export async function rescanTourRaceLinks(tourId: number, codeCandidates: string
   const updates: Promise<unknown>[] = [];
   const changedIds: number[] = [];
   for (const v of videos) {
+    // 手动挂接行优先级最高：补挂候选里出现已手动挂接的盘（挂其他比赛）也不动
+    if (v.compManual) continue;
     const info = infoMap.get(Number(v.id));
     const inWindow = tour.startTime <= v.createTime && v.createTime <= tour.endTime;
     let next: bigint | null = null;
     if (inWindow) {
       if (v.tournamentId) {
-        // 已挂本赛：只做窗口检查（张老师定窗口唯一判据；clients 变化不摘历史挂接盘）
+        // 已挂本赛（自动判定）：只做窗口检查；clients 变化不摘历史挂接盘
         next = v.tournamentId;
       } else if (info?.race && tourAcceptsSoftware(tour.clients, info.software)) {
         // 未挂接的 race 命中盘：完整判据（窗口 + clients 闸）通过才补挂，
