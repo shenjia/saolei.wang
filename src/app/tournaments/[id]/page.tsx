@@ -383,9 +383,12 @@ export default async function CompetitionDetailPage({
                     {myResult.rank === null ? (
                       <b>—</b>
                     ) : (
-                      /* 2026-11-23 张老师定：只有名次数字金色，「第/名」保持亮灰 */
+                      /* 2026-11-23 张老师定：只有名次数字金色，「第/名」保持亮灰。
+                          2026-12-18 i18n：「第/名」走语境键（en「No./空」），后缀只是词典键名不显示 */
                       <b>
-                        第 <span className="gold">{myResult.rank}</span> 名
+                        {t("第（我的名次）")}
+                        <span className="gold">{myResult.rank}</span>
+                        {t("名（我的名次）")}
                       </b>
                     )}
                   </div>

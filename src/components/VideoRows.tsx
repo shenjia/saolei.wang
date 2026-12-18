@@ -227,7 +227,7 @@ export function VideoHead({
             需求落点），方向语义按列名取 VIDEO_LIST_DEFAULT_DIR（crossings 少在前） */}
         {tourMetric && !hideMetricSwap(tourMetric) ? (
           <th className="c tourmetric">
-            {col(tourMetric, TOUR_METRIC_SHORT[tourMetric], tourMetricSortTitle(tourMetric))}
+            {col(tourMetric, TOUR_METRIC_SHORT[tourMetric], t(tourMetricSortTitle(tourMetric)))}
           </th>
         ) : (
           <th className="c bvs">{col("3bvs", "3BV/s", t("按 3BV/s 排列（快在前）"))}</th>
@@ -350,8 +350,11 @@ export function VideoRowLine({
             target="_blank"
             prefetch={false}
             className="tour_mark"
-            data-tip={v.tournamentName}
-            aria-label={`参赛录像：${v.tournamentName}`}
+            /* 2026-12-18 i18n：英文站气泡显英文比赛名（后台 name_en，未录则回落中文） */
+            data-tip={locale === "en" && v.tournamentNameEn ? v.tournamentNameEn : v.tournamentName}
+            aria-label={t("参赛录像：{name}", {
+              name: locale === "en" && v.tournamentNameEn ? v.tournamentNameEn : v.tournamentName,
+            })}
           >
             {t("赛")}</Link>
         )}

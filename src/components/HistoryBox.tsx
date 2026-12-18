@@ -14,7 +14,12 @@ import { noFocusJump } from "./useKeepScroll";
 import { TotalCount } from "./TotalCount";
 import { useDraft, useHydrated } from "./useDraft";
 import { confirmDialog } from "./Confirm";
-import { useT } from "./LocaleProvider";
+import { useLocale, useT } from "./LocaleProvider";
+
+/** 纪事月份选择可回填的最早年份（老站历程条目最早 2008 前后，留余量） */
+const MIN_YEAR = 2000;
+/** 英文站月份短名（与 lib/format.ts formatDateEn 同一份数据口径） */
+const MONTHS_EN = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
 export function HistoryBox({
   userId,
@@ -184,6 +189,7 @@ function HistoryDialog({
   onSaved: (item: HistoryItem) => void;
 }) {
   const t = useT();
+  const locale = useLocale();
   const isEdit = !!item;
   const [month, setMonth] = useState(item?.month ?? "");
   // 草稿秒级备份：新增按属主 uid、编辑按属主 uid + 纪事 id 隔离
@@ -207,6 +213,11 @@ function HistoryDialog({
     draft.set(content);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [merged, content]);
+
+  // 年/月 select 的候选与当前值（month="YYYY-MM"；未选中时两位均为 0 显示占位项）
+  const curYear = new Date().getFullYear();
+  const years = Array.from({ length: curYear - MIN_YEAR + 1 }, (_, i) => curYear - i);
+  const [year, mon] = month ? month.split("-").map((n) => parseInt(n, 10)) : [0, 0];
 
   useEffect(() => {
     if (!error) return;
@@ -254,12 +265,43 @@ function HistoryDialog({
         <div className="history_form">
           <label className="history_month">
             {t("月份")}
-            <input
-              type="month"
-              value={month}
+            {/* 2026-12-18 i18n：原 <input type="month"> 的年/月面板与「清除/本月」
+                由浏览器按自身 UI 语言绘制，站点代码无法翻译（Safari 更不支持）——
+                改两个原生 select，文案全站点可控（zh「2026年/12月」en「2026/Dec」） */}
+            <select
+              value={year || ""}
               disabled={isEdit}
-              onChange={(e) => setMonth(e.target.value)}
-            />
+              onChange={(e) => setMonth(`${e.target.value}-${String(mon || 1).padStart(2, "0")}`)}
+              aria-label={t("年份")}
+            >
+              {!year && (
+                <option value="" disabled>
+                  ----
+                </option>
+              )}
+              {years.map((yy) => (
+                <option key={yy} value={yy}>
+                  {locale === "en" ? yy : `${yy}年`}
+                </option>
+              ))}
+            </select>
+            <select
+              value={mon || ""}
+              disabled={isEdit}
+              onChange={(e) => setMonth(`${year || curYear}-${String(e.target.value).padStart(2, "0")}`)}
+              aria-label={t("月份")}
+            >
+              {!mon && (
+                <option value="" disabled>
+                  ----
+                </option>
+              )}
+              {MONTHS_EN.map((en, i) => (
+                <option key={i + 1} value={i + 1}>
+                  {locale === "en" ? en : `${i + 1}月`}
+                </option>
+              ))}
+            </select>
           </label>
           <textarea
             value={content}

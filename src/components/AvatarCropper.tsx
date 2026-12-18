@@ -13,6 +13,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { paintRangeFill } from "@/lib/paintRange";
+import { translateServerMessage } from "@/lib/i18n/core";
+import { useLocale, useT } from "./LocaleProvider";
 
 /** 取景框显示边长（CSS 像素） */
 const VIEW = 300;
@@ -64,6 +66,10 @@ function clamp(v: number, min: number, max: number) {
 }
 
 export function AvatarCropper({ previewUrl, onCancel, onDone }: Props) {
+  const t = useT();
+  // 接口返回的报错/提示是服务端中文拼的，英文站显示前经 translateServerMessage 译出（与 UploadForm 同做法）
+  const locale = useLocale();
+  const srv = useCallback((msg: string) => translateServerMessage(locale, msg), [locale]);
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const [zoom, setZoom] = useState(MIN_ZOOM);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
@@ -165,7 +171,7 @@ export function AvatarCropper({ previewUrl, onCancel, onDone }: Props) {
     const img = imgRef.current;
     if (!img) {
       setPhase("idle");
-      setError("图片尚未就绪，请稍后重试");
+      setError(t("图片尚未就绪，请稍后重试"));
       return;
     }
 
@@ -176,7 +182,7 @@ export function AvatarCropper({ previewUrl, onCancel, onDone }: Props) {
     const ctx = canvas.getContext("2d");
     if (!ctx) {
       setPhase("idle");
-      setError("当前浏览器不支持图片处理，请更换浏览器后重试");
+      setError(t("当前浏览器不支持图片处理，请更换浏览器后重试"));
       return;
     }
     // 源区域：取景框在图片中的对应方形区域（浮点误差可能让边界越界，钳一下防 drawImage 抛错）
@@ -190,7 +196,7 @@ export function AvatarCropper({ previewUrl, onCancel, onDone }: Props) {
     );
     if (!blob) {
       setPhase("idle");
-      setError("图片处理失败，请换一张照片试试");
+      setError(t("图片处理失败，请换一张照片试试"));
       return;
     }
 
@@ -201,13 +207,13 @@ export function AvatarCropper({ previewUrl, onCancel, onDone }: Props) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         setPhase("idle");
-        setError(data.error ?? "上传失败，请稍后重试");
+        setError(data.error ? srv(data.error) : t("上传失败，请稍后重试"));
         return;
       }
-      onDone({ auto: !!data.auto, message: data.message ?? "已提交，等待审核" });
+      onDone({ auto: !!data.auto, message: data.message ? srv(data.message) : t("已提交，等待审核") });
     } catch {
       setPhase("idle");
-      setError("网络异常，请稍后重试");
+      setError(t("网络异常，请稍后重试"));
     }
   }
 
@@ -216,12 +222,12 @@ export function AvatarCropper({ previewUrl, onCancel, onDone }: Props) {
 
   return (
     <div className="avatar_crop_mask" onMouseDown={(e) => e.target === e.currentTarget && onCancel()}>
-      <div className="avatar_crop" role="dialog" aria-modal="true" aria-label="裁剪头像">
-        <h3>裁剪头像</h3>
+      <div className="avatar_crop" role="dialog" aria-modal="true" aria-label={t("裁剪头像")}>
+        <h3>{t("裁剪头像")}</h3>
 
         {decodeFailed ? (
           <p className="avatar_crop_error">
-            无法读取这张图片，请改用 JPG / PNG 格式的照片（iPhone 的 HEIC 原图请先在相册里导出为 JPG）
+            {t("无法读取这张图片，请改用 JPG / PNG 格式的照片（iPhone 的 HEIC 原图请先在相册里导出为 JPG）")}
           </p>
         ) : (
           <>
@@ -239,7 +245,7 @@ export function AvatarCropper({ previewUrl, onCancel, onDone }: Props) {
                 <img
                   ref={imgRef}
                   src={previewUrl}
-                  alt="待裁剪的照片"
+                  alt={t("待裁剪的照片")}
                   draggable={false}
                   onLoad={onImgLoad}
                   onError={() => setDecodeFailed(true)}
@@ -254,10 +260,10 @@ export function AvatarCropper({ previewUrl, onCancel, onDone }: Props) {
               <span className="avatar_crop_cross" />
             </div>
 
-            <p className="avatar_crop_drag">按住照片拖动调整位置</p>
+            <p className="avatar_crop_drag">{t("按住照片拖动调整位置")}</p>
 
             <div className="avatar_crop_zoom">
-              <span>缩放</span>
+              <span>{t("缩放")}</span>
               <input
                 ref={zoomRangeRef}
                 type="range"
@@ -267,15 +273,17 @@ export function AvatarCropper({ previewUrl, onCancel, onDone }: Props) {
                 value={zoom}
                 disabled={!size || busy}
                 onChange={(e) => changeZoom(parseFloat(e.target.value))}
-                aria-label="缩放"
+                aria-label={t("缩放")}
               />
             </div>
 
             <p className="avatar_crop_note">
-              头像会裁剪成<b>正方形</b>；提交后<b>需经审核才会生效</b>，审核期间旧头像继续对外展示。
+              {t("头像会裁剪成")}<b>{t("正方形")}</b>{t("；提交后")}<b>{t("需经审核才会生效")}</b>
+              {t("，审核期间旧头像继续对外展示。")}
             </p>
             <p className="avatar_crop_note sub">
-              仅接受<b>本人真实照片</b>（不收卡通、动漫、风景、表情包）；系统会先自动预审一遍，再由站长人工复核。
+              {t("仅接受")}<b>{t("本人真实照片")}</b>
+              {t("（不收卡通、动漫、风景、表情包）；系统会先自动预审一遍，再由站长人工复核。")}
             </p>
           </>
         )}
@@ -284,10 +292,10 @@ export function AvatarCropper({ previewUrl, onCancel, onDone }: Props) {
 
         <div className="avatar_crop_actions">
           <button type="button" className="button active" onClick={submit} disabled={!size || busy || decodeFailed}>
-            {busy ? "上传中…" : "确认更换"}
+            {busy ? t("上传中…") : t("确认更换")}
           </button>
           <button type="button" className="button" onClick={onCancel} disabled={busy}>
-            取消
+            {t("取消")}
           </button>
         </div>
       </div>

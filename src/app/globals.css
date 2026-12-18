@@ -3505,15 +3505,24 @@ button.msg_reply_link {
   color: #939387;
   font-size: 14px;
 }
-.history_form .history_month input {
+/* 2026-12-18 i18n：月份选择由 <input type="month"> 改双 select（浏览器面板无法翻译），
+   两者共用同款外观；select 按内容自适应宽度 */
+.history_form .history_month input,
+.history_form .history_month select {
   background: #272822;
   color: #f8f8f2;
   border: 1px solid #49483e;
   border-radius: 6px;
   padding: 6px 8px;
+}
+.history_form .history_month input {
   width: 150px;
 }
-.history_form .history_month input:disabled {
+.history_form .history_month select {
+  width: auto;
+}
+.history_form .history_month input:disabled,
+.history_form .history_month select:disabled {
   color: #75715e;
   background: #2f2e28;
 }
@@ -19641,6 +19650,11 @@ body #header .nav li a.has_nav_bubble {
 .comp_ev_row { display: flex; align-items: baseline; gap: 0; font-size: 14px; line-height: 30px; border-bottom: 1px dashed #3e3d32; }
 .comp_ev_row:last-child { border-bottom: 0; }
 .comp_ev_main { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 2026-12-18 张老师报：动态行军衔徽章 hover 气泡（.tb_tip 朝上弹出）被本容器
+   overflow:hidden 整体裁掉（同 2026-11-22 成绩列省略号容器裁气泡判例）——
+   hover 行内徽章时放开本行 overflow 让气泡原位弹出；行文本恒 nowrap，
+   放开仅瞬态生效不引起换行/布局跳动 */
+.comp_ev_main:has(:is(a.title, span.title):hover) { overflow: visible; }
 .comp_ev_user { color: #f8f8f2; font-weight: 700; text-decoration: none; margin-right: 4px; }
 .comp_ev_user:hover { color: #a6e22e; }
 .comp_ev_text { color: #b1b1a4; }

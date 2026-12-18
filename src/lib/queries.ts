@@ -178,6 +178,8 @@ export interface VideoListItem {
   /** 所属比赛全称（2026-11-22）：「赛」下标 hover 气泡文案；null=未挂接或挂接 id
    *  悬空（理论不存在，挂接入口保证）。与 tournamentId 同真同假 */
   tournamentName: string | null;
+  /** 所属比赛英文全称（2026-12-18 i18n）：英文站「赛」下标气泡显示；空=后台未录英文 */
+  tournamentNameEn: string | null;
 }
 
 // ---------- 通用 ----------
@@ -3726,10 +3728,10 @@ export async function getVideosByIds(ids: number[]): Promise<VideoListItem[]> {
   const tourNames = tourIds.length
     ? await prisma.tournament.findMany({
         where: { id: { in: tourIds.map(BigInt) } },
-        select: { id: true, name: true },
+        select: { id: true, name: true, nameEn: true },
       })
     : [];
-  const tourNameMap = new Map(tourNames.map((t) => [N(t.id), t.name]));
+  const tourNameMap = new Map(tourNames.map((t) => [N(t.id), { name: t.name, nameEn: t.nameEn }]));
   const infoMap = new Map(infos.map((i) => [N(i.id), i]));
   const statMap = new Map(stats.map((s) => [N(s.id), s]));
   const metricMap = new Map(metrics.map((m) => [N(m.id), m]));
@@ -3784,7 +3786,8 @@ export async function getVideosByIds(ids: number[]): Promise<VideoListItem[]> {
       pbBv: v.pbBv === 1,
       noRecord: info.noRecord,
       tournamentId: v.tournamentId ? N(v.tournamentId) : null,
-      tournamentName: v.tournamentId ? tourNameMap.get(N(v.tournamentId)) ?? null : null,
+      tournamentName: v.tournamentId ? tourNameMap.get(N(v.tournamentId))?.name ?? null : null,
+      tournamentNameEn: v.tournamentId ? tourNameMap.get(N(v.tournamentId))?.nameEn ?? null : null,
     });
   }
   return result;
@@ -3901,6 +3904,7 @@ export async function getVideoDetail(id: number): Promise<VideoDetail | null> {
     // tournamentId 已在上方返回（挂接比赛权威关系）；列表新字段 tournamentName
     // 详情页不消费（详情页全称走「比赛」栏自身查询），置 null
     tournamentName: null,
+    tournamentNameEn: null,
     fromSite: fromKey ? { name: fromKey.name, logo: fromKey.logo } : null,
   };
 }
