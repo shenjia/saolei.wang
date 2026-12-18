@@ -33,15 +33,16 @@ import {
   fmtPrize,
   type TourRow,
 } from "@/lib/tournament";
-import { fmtTourScore, TOUR_METRICS } from "@/lib/tour-metric";
+import { fmtTourScoreMode, TOUR_METRICS, type TourMetricKey } from "@/lib/tour-metric";
 import { LEVEL_NAMES, LEVEL_SHORT } from "@/lib/config";
 import { AvatarCell } from "@/components/Cells";
 import { TitleBadge } from "@/components/TitleBadge";
 import { TOUR_CLIENT_META } from "@/lib/tour-clients";
 import { TourChart } from "./TourChart";
 
-/** 图表标尺小数位：3bv/crossings 整数，其余 3 位（2026-11-21 多数据项） */
-function chartDigits(metric: TourRow["scoreMetric"]): number {
+/** 图表标尺小数位：digit_count 整数（数字次数）；3bv/crossings 整数，其余 3 位（2026-11-21 多数据项） */
+function chartDigits(mode: string, metric: TourMetricKey): number {
+  if (mode === "digit_count") return 0;
   return TOUR_METRICS[metric]?.digits ?? 3;
 }
 
@@ -142,7 +143,7 @@ export function TourBlock({
             )}
             <div className="rec_head">
               <span className="rec_name">{t("最好成绩：")}</span>
-              <b className="rec_val">{fmtTourScore(c.scoreMetric, c.bestLine.score)}</b>
+              <b className="rec_val">{fmtTourScoreMode(c.scoreMode, c.scoreMetric, c.bestLine.score)}</b>
               <span className="rec_meta">　</span>
               <AvatarCell
                 id={c.bestLine.uid}
@@ -157,7 +158,7 @@ export function TourBlock({
               {/* at>0 才显示「创造于」（列表形态为省查询不取精确时刻） */}
               {!!c.bestLine.at && <span className="rec_meta">　{t("创造于 {time}", { time: fmtBestAt(c.bestLine.at) })}</span>}
             </div>
-            <TourChart points={c.chartPoints} myUid={myUid} desc={c.scoreDesc} digits={chartDigits(c.scoreMetric)} />
+            <TourChart points={c.chartPoints} myUid={myUid} desc={c.scoreDesc} digits={chartDigits(c.scoreMode, c.scoreMetric)} />
           </div>
         ) : (
           <div className="rec_card comp_chart_body">

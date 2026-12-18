@@ -20,31 +20,36 @@ export function TourCalcTip({
   calc,
   metric,
   score,
+  digit,
 }: {
   calc: { lv: string; n: number; real: number; fill: number; floorScore: number }[];
   metric: TourMetricKey;
   score: number;
+  /** digit_count（2026-12-18）：成绩=数字出现次数（整数原值，非 score 域）——
+   *  各级与总计直接显示次数，不按 metric 折算 */
+  digit?: boolean;
 }) {
   const t = useT();
   const locale = useLocale();
+  const fmt = (v: number) => (digit ? String(Math.round(v)) : fmtTourScore(metric, v));
   return (
     <span className="comp_calc">
       {calc.map((seg) => {
         const lvName = locale === "en" ? LEVEL_SHORT[seg.lv as keyof typeof LEVEL_SHORT] ?? seg.lv : LEVEL_NAMES[seg.lv as Level] ?? seg.lv;
         const fillPart =
           seg.fill > 0 && seg.floorScore > 0
-            ? t(" +{n}×保底{score}", { n: seg.fill, score: fmtTourScore(metric, seg.floorScore) })
+            ? t(" +{n}×保底{score}", { n: seg.fill, score: fmt(seg.floorScore) })
             : "";
         return (
           <span key={seg.lv} className="comp_calc_row">
             <i className={"comp_calc_lv" + (seg.lv in LV_TIP_COLOR ? ` ${LV_TIP_COLOR[seg.lv]}` : "")}>
               {lvName}
             </i>
-            {t("{n} games {score}", { n: seg.n, score: fmtTourScore(metric, seg.real) }) + fillPart}
+            {t("{n} games {score}", { n: seg.n, score: fmt(seg.real) }) + fillPart}
           </span>
         );
       })}
-      <span className="comp_calc_row comp_calc_total">{t("总计")} {fmtTourScore(metric, score)}</span>
+      <span className="comp_calc_row comp_calc_total">{t("总计")} {fmt(score)}</span>
     </span>
   );
 }

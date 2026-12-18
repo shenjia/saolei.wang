@@ -532,31 +532,63 @@ const tourRankRebuilding = new Map<number, Promise<void>>();
  *  放弃 PRIMARY 走全表扫描（Rows_examined 38.7 万），单条 SQL 文本数百 KB，
  *  慢日志实测单次 36.9s。分块后每条都是 PK range 点查。 */
 const TOUR_IN_CHUNK = 1000;
-async function tourInfosByIds(ids: bigint[]) {
-  const out: { id: bigint; realTime: number; board3bv: number; noRecord: boolean }[] = [];
+async function tourInfosByIds(ids: bigint[], withBoard = false) {
+  const out: { id: bigint; realTime: number; board3bv: number; noRecord: boolean; board?: string }[] = [];
   for (let i = 0; i < ids.length; i += TOUR_IN_CHUNK) {
     const chunk = ids.slice(i, i + TOUR_IN_CHUNK);
     out.push(
       ...(await prisma.videoInfo.findMany({
         where: { id: { in: chunk } },
-        select: { id: true, realTime: true, board3bv: true, noRecord: true },
+        // board（VarChar 500）只在 digit_count 选中「地图数字」时取（比赛上万盘时省 ~5MB 瞬时内存）
+        select: { id: true, realTime: true, board3bv: true, noRecord: true, ...(withBoard ? { board: true } : {}) },
       }))
     );
   }
   return out;
 }
 async function tourMetricsByIds(ids: bigint[]) {
-  const out: { id: bigint; bvs: number; ioe: number; thrp: number; cp: number }[] = [];
+  // stnb（2026-12-18）：digit_count「STNB 判雷效率」统计项用；其余模式多带一列无副作用
+  const out: { id: bigint; bvs: number; ioe: number; thrp: number; cp: number; stnb: number }[] = [];
   for (let i = 0; i < ids.length; i += TOUR_IN_CHUNK) {
     const chunk = ids.slice(i, i + TOUR_IN_CHUNK);
     out.push(
       ...(await prisma.videoMetrics.findMany({
         where: { id: { in: chunk } },
-        select: { id: true, bvs: true, ioe: true, thrp: true, cp: true },
+        select: { id: true, bvs: true, ioe: true, thrp: true, cp: true, stnb: true },
       }))
     );
   }
   return out;
+}
+
+/** digit_count 单盘 vals/board 组装（2026-12-18）：info/metrics 行缺失时各项自然缺省
+ *  （选盘时按项判有效性）。board 仅 withBoard（选中「地图数字」）时带上 */
+function digitAttach(
+  info?: { realTime: number; board3bv: number; board?: string },
+  m?: { bvs: number; ioe: number; stnb: number },
+  withBoard = false
+): { vals: Partial<Record<DigitCountItemKey, number>>; board: string } {
+  const vals: Partial<Record<DigitCountItemKey, number>> = {};
+  if (info) {
+    if (info.realTime > 0) vals.time = info.realTime;
+    if (info.board3bv > 0) vals["3bv"] = info.board3bv;
+  }
+  if (m) {
+    if (m.bvs > 0) vals["3bvs"] = m.bvs;
+    if (m.ioe > 0) vals.ioe = m.ioe;
+    if (m.stnb > 0) vals.stnb = m.stnb;
+  }
+  return { vals, board: withBoard ? info?.board ?? "" : "" };
+}
+
+/** digit_count 计分装载参数（各算分入口共用判据）：needsMetrics=选中 3bvs/ioe/stnb
+ *  任一项才拉 video_metrics；withBoard=选中「地图数字」才拉 board */
+function digitLoadNeeds(items: DigitCountItemKey[] | undefined): { needsMetrics: boolean; withBoard: boolean } {
+  const list = items ?? [];
+  return {
+    needsMetrics: list.some((k) => k === "3bvs" || k === "ioe" || k === "stnb"),
+    withBoard: list.includes("map"),
+  };
 }
 
 /** 比赛算分输入（getTourRanking 与排名快照共用的唯一加载口径）。
@@ -599,16 +631,23 @@ async function loadTourScoreInput(cid: bigint) {
       })
     : rows;
   const ids = inWindow.map((r) => r.id);
-  const metric = parseScoreConfig(comp.scoreMode, comp.scoreConfig)?.metric ?? "time";
-  const needsMetrics = metric !== "time" && metric !== "3bv";
+  const conf = parseScoreConfig(comp.scoreMode, comp.scoreConfig);
+  const metric = conf?.metric ?? "time";
+  // digit_count（2026-12-18）：按选中统计项决定是否拉 video_metrics / board；
+  // 单盘 score 域值无意义（算分走 vals/board），value 恒 0 占位
+  const isDigit = comp.scoreMode === "digit_count" && !!conf;
+  const digitNeeds = isDigit ? digitLoadNeeds(conf!.digitItems) : null;
+  const needsMetrics = isDigit ? !!digitNeeds!.needsMetrics : metric !== "time" && metric !== "3bv";
+  const withBoard = isDigit ? !!digitNeeds!.withBoard : false;
   const [infos, metricsRows] = await Promise.all([
-    tourInfosByIds(ids),
+    tourInfosByIds(ids, withBoard),
     needsMetrics ? tourMetricsByIds(ids) : Promise.resolve([]),
   ]);
   const infoMap = new Map(infos.map((i) => [i.id, i]));
   const metricsMap = new Map(metricsRows.map((m) => [m.id, m]));
   /** 单盘 metric 值（score 域；无效 0）——与 getTourEventsPage.metricValueOf 同口径 */
   const metricValueOf = (vid: bigint): number => {
+    if (isDigit) return 0; // digit_count：单盘 score 域值不参与算分（computePlayerScores 走 vals/board）
     if (metric === "time") {
       const info = infoMap.get(vid);
       return info && !info.noRecord ? info.realTime : 0;
@@ -633,6 +672,8 @@ async function loadTourScoreInput(cid: bigint) {
       value: metricValueOf(r.id),
       noRecord: infoMap.get(r.id)?.noRecord ?? false,
       t: Number(r.createTime), // 同分决胜用：总分出现时刻（2026-11-27 张老师定）
+      // digit_count：挂各项原始值与雷图串（2026-12-18）
+      ...(isDigit ? digitAttach(infoMap.get(r.id), metricsMap.get(r.id), withBoard) : {}),
     })),
   };
 }
@@ -670,8 +711,10 @@ export async function getTourBestRefreshes(
   const lvAllowed = new Set(includeLv);
   type Vid = (typeof input.tourVids)[number];
   const byUser = new Map<number, Vid[]>();
+  // digit_count 的 value 恒 0 占位——有效性只看运气盘+级别（2026-12-18）
+  const needValue = input.comp.scoreMode !== "digit_count";
   for (const v of input.tourVids) {
-    if (!(v.value > 0) || v.noRecord || !lvAllowed.has(v.level)) continue;
+    if ((needValue && !(v.value > 0)) || v.noRecord || !lvAllowed.has(v.level)) continue;
     const uid = Number(v.user);
     const list = byUser.get(uid);
     if (list) list.push(v);
@@ -1111,12 +1154,20 @@ async function computeWindowScore(
   c: { scoreMode?: string; scoreConfig?: string; includeLevels?: string }
 ): Promise<{ score: number | null; calc: PlayerScore["calc"] | null; floorOnly: boolean }> {
   const metric = parseScoreConfig(c.scoreMode ?? "", c.scoreConfig ?? "")?.metric ?? "time";
-  const infos = await tourInfosByIds(vids.map((v) => v.id));
+  const mode = c.scoreMode ?? "";
+  const conf0 = parseScoreConfig(mode, c.scoreConfig ?? "");
+  const isDigit = mode === "digit_count" && !!conf0;
+  const digitNeeds = isDigit ? digitLoadNeeds(conf0!.digitItems) : null;
+  const withBoard = isDigit ? !!digitNeeds!.withBoard : false;
+  const needsMetrics = isDigit
+    ? !!digitNeeds!.needsMetrics
+    : (conf0?.metric ?? "time") !== "time" && (conf0?.metric ?? "time") !== "3bv";
+  const infos = await tourInfosByIds(vids.map((v) => v.id), withBoard);
   const infoMap = new Map(infos.map((i) => [i.id, i]));
-  const needsMetrics = metric !== "time" && metric !== "3bv";
   const metricsRows = needsMetrics ? await tourMetricsByIds(vids.map((v) => v.id)) : [];
   const metricsMap = new Map(metricsRows.map((m) => [m.id, m]));
   const valueOf = (vid: bigint): number => {
+    if (isDigit) return 0; // digit_count：算分走 vals/board，单盘 score 域值不参与
     if (metric === "time") {
       const info = infoMap.get(vid);
       return info && !info.noRecord ? info.realTime : 0;
@@ -1138,6 +1189,7 @@ async function computeWindowScore(
       level: v.level,
       value: valueOf(v.id),
       noRecord: infoMap.get(v.id)?.noRecord ?? false,
+      ...(isDigit ? digitAttach(infoMap.get(v.id), metricsMap.get(v.id), withBoard) : {}),
     })),
     (c.includeLevels ?? "beg,int,exp").split(",").map((s) => s.trim()).filter(Boolean),
   );
@@ -1285,15 +1337,20 @@ export async function getTourEventsPage(
   // 3bvs/ioe/thrp/crossings → video_metrics.bvs/ioe/thrp/cp（缺失行 value=0 计分时自动跳过）
   const tourConf = parseScoreConfig(comp?.scoreMode ?? "", comp?.scoreConfig ?? "");
   const metric = tourConf?.metric ?? "time";
-  const infos = vids.length ? await tourInfosByIds(vids.map((v) => v.id)) : [];
+  // digit_count（2026-12-18）：按选中统计项拉 video_metrics/board，算分输入挂 vals/board
+  const isDigit = comp?.scoreMode === "digit_count" && !!tourConf;
+  const digitNeeds = isDigit ? digitLoadNeeds(tourConf!.digitItems) : null;
+  const withBoard = isDigit ? !!digitNeeds!.withBoard : false;
+  const infos = vids.length ? await tourInfosByIds(vids.map((v) => v.id), withBoard) : [];
   const infoMap = new Map(infos.map((i) => [i.id, i]));
-  const needsMetrics = metric !== "time" && metric !== "3bv";
+  const needsMetrics = isDigit ? !!digitNeeds!.needsMetrics : metric !== "time" && metric !== "3bv";
   const metricsRows = vids.length
     ? await (needsMetrics ? tourMetricsByIds(vids.map((v) => v.id)) : Promise.resolve([]))
     : [];
   const metricsMap = new Map(metricsRows.map((m) => [m.id, m]));
   /** 单盘在该比赛 metric 上的 score 域值（time=毫秒原值，其余 ×1000；无效 0） */
   const metricValueOf = (vid: bigint): number => {
+    if (isDigit) return 0; // digit_count：算分走 vals/board，单盘 score 域值不参与
     if (metric === "time") {
       const info = infoMap.get(vid);
       return info && !info.noRecord ? info.realTime : 0;
@@ -1385,6 +1442,8 @@ export async function getTourEventsPage(
         level: v.level,
         value: metricValueOf(v.id),
         noRecord: infoMap.get(v.id)?.noRecord ?? false,
+        // digit_count：挂各项原始值与雷图串（2026-12-18）
+        ...(isDigit ? digitAttach(infoMap.get(v.id), metricsMap.get(v.id), withBoard) : {}),
       })),
       tourLevels,
     );
@@ -2025,12 +2084,16 @@ export async function getTourMyResult(compId: number, uid: number): Promise<Tour
         return t >= Number(mySess.startTime) && t <= Number(mySess.endTime);
       })
     : rows;
-  const myInfos = await tourInfosByIds(myRows.map((r) => r.id));
+  const isDigit = comp?.scoreMode === "digit_count" && !!conf;
+  const digitNeeds = isDigit ? digitLoadNeeds(conf!.digitItems) : null;
+  const withBoard = isDigit ? !!digitNeeds!.withBoard : false;
+  const myInfos = await tourInfosByIds(myRows.map((r) => r.id), withBoard);
   const infoMap = new Map(myInfos.map((i) => [i.id, i]));
-  const needsMetrics = metric !== "time" && metric !== "3bv";
+  const needsMetrics = isDigit ? !!digitNeeds!.needsMetrics : metric !== "time" && metric !== "3bv";
   const myMetrics = needsMetrics ? await tourMetricsByIds(myRows.map((r) => r.id)) : [];
   const myMetricsMap = new Map(myMetrics.map((m) => [m.id, m]));
   const metricValueOf = (vid: bigint): number => {
+    if (isDigit) return 0; // digit_count：算分走 vals/board，单盘 score 域值不参与
     if (metric === "time") {
       const info = infoMap.get(vid);
       return info && !info.noRecord ? info.realTime : 0;
@@ -2050,9 +2113,10 @@ export async function getTourMyResult(compId: number, uid: number): Promise<Tour
     if (!v) continue;
     if (bestTime === null || (desc ? v > bestTime : v < bestTime)) bestTime = v;
   }
+  // digit_count：单盘 score 域值恒 0（bestTime 判不出来）——总分/名次恒计算（2026-12-18）
   let rank: number | null = null;
   let myScore: PlayerScore | null = null;
-  if (bestTime !== null) {
+  if (bestTime !== null || isDigit) {
     // 名次按比赛设定总分（getTourRanking 全量版）：取全部玩家的 computePlayerScores，
     // desc=true 时「更好」= 严格更大，否则严格更小。
     // 时间过滤口径与 getTourRanking 同源（2026-11-21 niu1）：集体赛不滤时刻、窗口赛按会话窗
@@ -2082,12 +2146,13 @@ export async function getTourMyResult(compId: number, uid: number): Promise<Tour
       select: { id: true, level: true },
     });
     const levelMap = new Map(allLevels.map((l) => [l.id, l.level]));
-    const allInfos = await tourInfosByIds(all.map((r) => r.id));
+    const allInfos = await tourInfosByIds(all.map((r) => r.id), withBoard);
     const infoById = new Map(allInfos.map((i) => [i.id, i]));
-    const allNeedsMetrics = metric !== "time" && metric !== "3bv";
+    const allNeedsMetrics = isDigit ? !!digitNeeds!.needsMetrics : metric !== "time" && metric !== "3bv";
     const allMetrics = allNeedsMetrics ? await tourMetricsByIds(all.map((r) => r.id)) : [];
     const allMetricsMap = new Map(allMetrics.map((m) => [m.id, m]));
     const allValueOf = (vid: bigint): number => {
+      if (isDigit) return 0; // digit_count：算分走 vals/board，单盘 score 域值不参与
       if (metric === "time") {
         const info = infoById.get(vid);
         return info && !info.noRecord ? info.realTime : 0;
@@ -2107,6 +2172,8 @@ export async function getTourMyResult(compId: number, uid: number): Promise<Tour
       value: allValueOf(r.id),
       noRecord: infoById.get(r.id)?.noRecord ?? false,
       t: Number(r.createTime),
+      // digit_count：挂各项原始值与雷图串（2026-12-18）
+      ...(isDigit ? digitAttach(infoById.get(r.id), allMetricsMap.get(r.id), withBoard) : {}),
     }));
     const includeLv = (comp?.includeLevels ?? "beg,int,exp").split(",").map((s) => s.trim()).filter(Boolean);
     const scores = computePlayerScores(comp?.scoreMode ?? "", comp?.scoreConfig ?? "", allVids, includeLv);
@@ -2224,12 +2291,17 @@ export async function getMyScoreValues(
     });
   }
   const levelMap = new Map(inWin.map((r) => [r.id, r.level]));
-  const infos = await tourInfosByIds(inWin.map((r) => r.id));
+  // digit_count（2026-12-18）：按选中统计项拉 video_metrics/board，算分输入挂 vals/board
+  const isDigit = comp.scoreMode === "digit_count";
+  const digitNeeds = isDigit ? digitLoadNeeds(conf.digitItems) : null;
+  const withBoard = isDigit ? !!digitNeeds!.withBoard : false;
+  const infos = await tourInfosByIds(inWin.map((r) => r.id), withBoard);
   const infoMap = new Map(infos.map((i) => [i.id, i]));
-  const needsMetrics = conf.metric !== "time" && conf.metric !== "3bv";
+  const needsMetrics = isDigit ? !!digitNeeds!.needsMetrics : conf.metric !== "time" && conf.metric !== "3bv";
   const metrics = needsMetrics ? await tourMetricsByIds(inWin.map((r) => r.id)) : [];
   const metricMap = new Map(metrics.map((m) => [m.id, m]));
   const valueOf = (vid: bigint): number => {
+    if (isDigit) return 0; // digit_count：算分走 vals/board，单盘 score 域值不参与
     if (conf.metric === "time") {
       const info = infoMap.get(vid);
       return info && !info.noRecord ? info.realTime : 0;
@@ -2254,6 +2326,8 @@ export async function getMyScoreValues(
       noRecord: infoMap.get(r.id)?.noRecord ?? false,
       vid: Number(r.id), // 逐盘明细用（2026-11-24）
       t: Number(r.createTime), // 同分决胜用：总分出现时刻（2026-11-27 张老师定）
+      // digit_count：挂各项原始值与雷图串（2026-12-18）
+      ...(isDigit ? digitAttach(infoMap.get(r.id), metricMap.get(r.id), withBoard) : {}),
     };
   });
   const includeLv = (comp.includeLevels ?? "beg,int,exp").split(",").map((s) => s.trim()).filter(Boolean);
@@ -2360,6 +2434,9 @@ export async function getTourScorePreview(
   if (now < Number(comp.startTime) || now >= Number(comp.endTime)) return null;
   const conf = parseScoreConfig(comp.scoreMode ?? "", comp.scoreConfig ?? "");
   if (!conf) return null;
+  // digit_count（2026-12-18）：预演入参只有单盘单值，无法模拟多统计项的「最好一盘」
+  // 取盘变化（地图还要雷图串）——恒不弹破纪录气泡，成绩以标题行刷新为准
+  if (comp.scoreMode === "digit_count") return null;
   const levels = (comp.includeLevels ?? "beg,int,exp").split(",").map((s) => s.trim()).filter(Boolean);
   // 本人窗口内录像（getMyScoreValues 同判窗；总分按玩家独立计算，行集收敛到
   // 本人结果等价且省查——computePlayerScores 各玩家互不依赖）
@@ -2475,12 +2552,17 @@ export async function getTourDetailStats(
         })
       : rows;
     const levelMap = new Map(inWin.map((r) => [r.id, r.level]));
-    const infos = await tourInfosByIds(inWin.map((r) => r.id));
+    // digit_count（2026-12-18）：按选中统计项拉 video_metrics/board，算分输入挂 vals/board
+    const isDigit = comp.scoreMode === "digit_count";
+    const digitNeeds = isDigit ? digitLoadNeeds(conf.digitItems) : null;
+    const withBoardDigit = isDigit ? !!digitNeeds!.withBoard : false;
+    const infos = await tourInfosByIds(inWin.map((r) => r.id), withBoardDigit);
     const infoMap = new Map(infos.map((i) => [i.id, i]));
-    const needsMetrics = conf.metric !== "time" && conf.metric !== "3bv";
+    const needsMetrics = isDigit ? !!digitNeeds!.needsMetrics : conf.metric !== "time" && conf.metric !== "3bv";
     const metrics = needsMetrics ? await tourMetricsByIds(inWin.map((r) => r.id)) : [];
     const metricMap = new Map(metrics.map((m) => [m.id, m]));
     const valueOf = (vid: bigint): number => {
+      if (isDigit) return 0; // digit_count：算分走 vals/board，单盘 score 域值不参与
       if (conf.metric === "time") {
         const info = infoMap.get(vid);
         return info && !info.noRecord ? info.realTime : 0;
@@ -2502,6 +2584,8 @@ export async function getTourDetailStats(
         level: levelMap.get(r.id) ?? "",
         value: valueOf(r.id),
         noRecord: infoMap.get(r.id)?.noRecord ?? false,
+        // digit_count：挂各项原始值与雷图串（2026-12-18）
+        ...(isDigit ? digitAttach(infoMap.get(r.id), metricMap.get(r.id), withBoardDigit) : {}),
       })),
       (comp.includeLevels ?? "beg,int,exp").split(",").map((s) => s.trim()).filter(Boolean),
     );
@@ -2777,9 +2861,12 @@ export async function getTournamentDetail(
     c.startTime <= now
       ? await getTourRanking(id, null)
       : [];
+  // 图表散点 score：常规模式=score 域÷1000（TourChart 按 metric 精度格式化）；
+  // digit_count=数字次数原值（整数，TourBlock 传 digits=0）（2026-12-18）
+  const digitChart = c.scoreMode === "digit_count";
   const chartPoints = rankRows.map((r) => ({
     rank: r.rank,
-    score: r.time / 1000,
+    score: digitChart ? r.time : r.time / 1000,
     name: r.name,
     uid: r.uid,
     englishName: r.englishName,
@@ -2888,23 +2975,39 @@ export async function getTournamentDetail(
 // · target_diff 目标求差：config={"metric":..,"desc":..,"target":8.88}（target
 //   人类单位，内部 ×1000），玩家成绩 = 所有有效局中 |value − target| 最小一局的
 //   误差（score 域），**恒越小越好**（打靶赛；方向只影响「哪局算最好」展示语义）。
+// · digit_count 统计特定数字出现次数（2026-12-18 张老师需求，口径问答确认）：
+//   config={"digit":0-9,"metrics":[...]}，metrics 从 time/3bv/3bvs/ioe/stnb/map
+//   多选（注册表见 lib/tour-metric.ts DIGIT_COUNT_ITEMS）。每收录级别只取「最好一盘」
+//   ——统一越大越好（time 也取值最大一盘，并列取先上传者）；地图数字跟随其他项的
+//   最好盘统计（同一盘被多项中选重复累计；仅选地图回退「出现最多的一盘」）；各项
+//   数值按站内显示惯例转字符串数数字（time/3bvs/ioe 3 位小数、stnb 1 位、3bv 整数、
+//   小数点忽略、末尾 0 计入）。总分=次数之和（原值整数域，非 ×1000），恒越大越好。
+//   展示端必须按 scoreMode 分流（fmtTourScoreMode），metric 字段是占位不可直接用。
 // · 成绩只认 status!=0 且 no_record=0 且 value>0 的录像（同前台排名口径；
-//   3bv/crossings 取 0/缺失的行视作无效自动跳过）。
+//   3bv/crossings 取 0/缺失的行视作无效自动跳过；digit_count 不看 value，
+//   各统计项原始值有效性在选盘时按项判）。
 
 import {
+  countDigitInStr,
+  digitCountValueStr,
+  DIGIT_COUNT_ITEMS,
+  DIGIT_COUNT_ITEM_KEYS,
   fmtTourScore,
+  parseDigitCountItem,
   parseTourDesc,
   parseTourMetric,
   TOUR_METRICS,
+  type DigitCountItemKey,
   type TourMetricKey,
 } from "@/lib/tour-metric";
 
-export type TournamentScoreMode = "" | "sum_topn" | "target_diff";
+export type TournamentScoreMode = "" | "sum_topn" | "target_diff" | "digit_count";
 
 export const SCORE_MODE_LABELS: Record<string, string> = {
   "": "未配置（暂不计成绩）",
   sum_topn: "成绩加总（各级别最好 N 局求和）",
   target_diff: "目标成绩求差（与指定目标的最小误差）",
+  digit_count: "统计特定数字出现次数（每级别最好一盘）",
 };
 
 /** sum_topn 各级别保底成绩默认值——score 内部域（×1000）。
@@ -2921,15 +3024,19 @@ function metricDirText(metric: TourMetricKey, desc: boolean): string {
 }
 
 export interface ParsedScoreConfig {
-  /** 计分数据项（2026-11-21 起新增；旧配置回退 time） */
+  /** 计分数据项（2026-11-21 起新增；旧配置回退 time）。
+   *  digit_count 模式恒占位 time（无单一计分项——展示端须按 scoreMode 分流） */
   metric: TourMetricKey;
-  /** desc=true 越大越好（2026-11-21 起新增；缺省按项默认） */
+  /** desc=true 越大越好（2026-11-21 起新增；缺省按项默认；digit_count 恒 true） */
   desc: boolean;
   topn: Record<string, number>;
   /** 保底成绩（score 内部域 = 落库×1000；time=毫秒）；仅 sum_topn 使用 */
   floor: Record<string, number>;
   /** target_diff 的目标（人类单位：time 秒 / 其余项原值） */
   target?: number;
+  /** digit_count（2026-12-18）：特定数字 0-9 与统计项多选 */
+  digit?: number;
+  digitItems?: DigitCountItemKey[];
 }
 
 /** 解析 score_config，非法/与 mode 不符回退 null（展示与计算共用入口）。
@@ -2939,6 +3046,17 @@ export function parseScoreConfig(mode: string, cfg: string): ParsedScoreConfig |
   try {
     const o = JSON.parse(cfg) as Record<string, unknown>;
     if (typeof o !== "object" || o === null) return null;
+    if (mode === "digit_count") {
+      // 统计特定数字出现次数（2026-12-18 张老师需求）：digit 0-9 + 统计项多选
+      const digit = Number(o.digit);
+      if (!Number.isInteger(digit) || digit < 0 || digit > 9) return null;
+      const rawItems = Array.isArray(o.metrics) ? o.metrics : [];
+      const digitItems = [...new Set(rawItems.map(parseDigitCountItem).filter((x): x is DigitCountItemKey => x !== null))];
+      if (!digitItems.length) return null;
+      // 按注册表顺序归一（落库顺序无关；metric 占位 time 不参与本模式展示/算分）
+      const ordered = DIGIT_COUNT_ITEM_KEYS.filter((k) => digitItems.includes(k));
+      return { metric: "time", desc: true, topn: {}, floor: {}, digit, digitItems: ordered };
+    }
     const metric = parseTourMetric(o.metric);
     const desc = parseTourDesc(metric, o.desc);
     if (mode === "sum_topn") {
@@ -2991,6 +3109,12 @@ export function scoreModeDesc(mode: string, cfg: string): string {
   if (mode === "target_diff" && c) {
     return `目标求差：${metricDirText(c.metric, c.desc)}，目标 ${fmtTourScore(c.metric, c.target! * 1000)}，取误差最小一局`;
   }
+  if (mode === "digit_count" && c) {
+    const items = (c.digitItems ?? [])
+      .map((k) => DIGIT_COUNT_ITEMS[k]?.name ?? k)
+      .join("、");
+    return `统计特定数字出现次数：数字 ${c.digit}，统计项 ${items}——每级别只算最好一盘（统一越大越好，time 也取值最大一盘；地图数字跟随其他项的最好盘统计）`;
+  }
   return SCORE_MODE_LABELS[mode] ?? "未配置";
 }
 
@@ -3006,6 +3130,12 @@ export interface TourScoreVideo {
   /** 录像 id（2026-11-24 练习页比赛统计格逐盘 hover 用；可选——排行榜等调用点
    *  不消费明细，不传亦可；仅 getMyScoreValues 透传真实 id） */
   vid?: number;
+  /** digit_count 专用（2026-12-18）：统计项原始值（time=毫秒 / 3bv=个 /
+   *  3bvs·ioe·stnb=落库原值）。仅 digit_count 计分消费，其他模式缺省 */
+  vals?: Partial<Record<DigitCountItemKey, number>>;
+  /** digit_count 专用：雷图串（video_info.board，*=雷 / F·X=旗标 / 0-8=数字格）。
+   *  仅选中「地图数字」统计项时由加载层带上 */
+  board?: string;
 }
 
 /** 旧字段名兼容别名：realTime → value（历史调用点迁移期共存） */
@@ -3104,6 +3234,77 @@ export function computePlayerScores(
     }
     return out;
   }
+  if (mode === "digit_count") {
+    // 统计特定数字出现次数（2026-12-18 张老师需求，口径问答确认）：
+    // 每收录级别只取「最好一盘」——统一越大越好（time 也取值最大的一盘，
+    // 并列取先上传 vid 小者）；地图数字跟随其他项选出的最好盘统计（同一盘被
+    // 多项中选重复累计）；仅选地图时回退单独取「该数字出现最多的一盘」。
+    // 次数求和恒越大越好；无保底语义（fill 恒 0）。
+    // ⚠️ 有效性判据与 sum_topn 不同：不看 value>0（digit_count 的 value 恒 0
+    // 占位），只看非运气盘 + 级别收录；各项原始值有效性在选盘时按项判。
+    const digit = conf.digit ?? 0;
+    const items = conf.digitItems ?? [];
+    const nonMap = items.filter((k) => k !== "map");
+    const hasMap = items.includes("map");
+    const byUserLevel = new Map<number, Map<string, TourScoreVideo[]>>();
+    for (const v of vids) {
+      if (v.noRecord || !lvOn(v.level)) continue;
+      const uid = Number(v.user);
+      if (!byUserLevel.has(uid)) byUserLevel.set(uid, new Map());
+      const m = byUserLevel.get(uid)!;
+      if (!m.has(v.level)) m.set(v.level, []);
+      m.get(v.level)!.push(v);
+    }
+    for (const [uid, levels] of byUserLevel) {
+      let sum = 0;
+      const calc: PlayerScore["calc"] = [];
+      for (const lv of ["beg", "int", "exp"] as const) {
+        if (!lvOn(lv)) continue;
+        const pool = levels.get(lv) ?? [];
+        if (!pool.length) continue;
+        let lvSum = 0;
+        const usedVids = new Set<number>(); // calc 行 n=本级别实际选入的 distinct 盘数
+        for (const item of nonMap) {
+          // 最好一盘：统一越大越好；并列取 vid 小（先上传）者
+          let best: TourScoreVideo | null = null;
+          let bestRaw = 0;
+          for (const v of pool) {
+            const raw = v.vals?.[item];
+            if (raw === undefined || !(raw > 0)) continue;
+            if (!best || raw > bestRaw || (raw === bestRaw && (v.vid ?? 0) < (best.vid ?? 0))) {
+              best = v;
+              bestRaw = raw;
+            }
+          }
+          if (!best) continue;
+          usedVids.add(best.vid ?? 0);
+          lvSum += countDigitInStr(digitCountValueStr(item, bestRaw), digit);
+          if (hasMap) lvSum += countDigitInStr(best.board ?? "", digit);
+        }
+        if (!nonMap.length && hasMap) {
+          // 仅地图一项（无其他项可跟）：回退单独取盘=该级别该数字出现最多的一盘
+          let bestCnt = -1;
+          let bestVid = 0;
+          for (const v of pool) {
+            const cnt = countDigitInStr(v.board ?? "", digit);
+            if (cnt > bestCnt || (cnt === bestCnt && (v.vid ?? 0) < bestVid)) {
+              bestCnt = cnt;
+              bestVid = v.vid ?? 0;
+            }
+          }
+          if (bestCnt > 0) {
+            lvSum += bestCnt;
+            usedVids.add(bestVid);
+          }
+        }
+        if (!usedVids.size) continue; // 该级别无任何有效选盘（各项原始值全缺失）
+        sum += lvSum;
+        calc.push({ lv, n: usedVids.size, real: lvSum, fill: 0, floorScore: 0 });
+      }
+      if (calc.length) out.set(uid, { score: sum, parts: {}, filled: {}, calc, detail: [] });
+    }
+    return out;
+  }
   return out;
 }
 
@@ -3123,9 +3324,12 @@ export function scoreAppearTimes(
   if (!parseScoreConfig(mode, cfg)) return out;
   const lvAllowed = includeLevels ? new Set(includeLevels) : null;
   const lvOn = (lv: string): boolean => !lvAllowed || lvAllowed.has(lv);
+  // digit_count 的 value 恒 0 占位（算分走 vals/board）——有效性闸只看运气盘+级别
+  const needValue = mode !== "digit_count";
   const byUser = new Map<number, (TourScoreVideo & { t: number })[]>();
   for (const v of vids) {
-    if (!(v.value > 0) || v.noRecord || !lvOn(v.level)) continue;
+    if (v.noRecord || !lvOn(v.level)) continue;
+    if (needValue && !(v.value > 0)) continue;
     const uid = Number(v.user);
     const list = byUser.get(uid);
     if (list) list.push(v);

@@ -33,7 +33,7 @@ import { WindowPlayBox } from "@/components/tournament/WindowPlayBox";
 import { SignupEntryBox } from "@/components/tournament/SignupEntryBox";
 import { scoreTime } from "@/lib/format";
 import { LEVEL_NAMES, VIDEO_LEVELS, parseVideoListOrder, parseVideoListDir, type Level, type VideoLevel, type VideoListOrder, type VideoListDir } from "@/lib/config";
-import { fmtTourScore, type TourMetricKey } from "@/lib/tour-metric";
+import { fmtTourScoreMode, type TourMetricKey } from "@/lib/tour-metric";
 import { TourCalcTip } from "@/components/tournament/TourCalcTip";
 import {
   ensureTourLifecycleEvents,
@@ -165,7 +165,9 @@ export default async function CompetitionDetailPage({
       ? prisma.user.findUnique({ where: { id: BigInt(eventsAuthor) }, select: { chineseName: true } })
       : Promise.resolve(null),
   ]);
-  // 计分数据项（2026-11-21 多数据项）：详情页成绩展示按项格式化
+  // 计分数据项（2026-11-21 多数据项）：详情页成绩展示按项格式化。
+  // digit_count（2026-12-18）：metric 为占位——成绩显示走 fmtTourScoreMode 分流
+  const isDigitMode = c.scoreMode === "digit_count";
   const tourMetric: TourMetricKey = parseScoreConfig(c.scoreMode, c.scoreConfig)?.metric ?? "time";
   const tourDesc = parseScoreConfig(c.scoreMode, c.scoreConfig)?.desc ?? false;
 
@@ -228,6 +230,7 @@ export default async function CompetitionDetailPage({
               compId={compId}
               scoreMetric={tourMetric}
               scoreDesc={tourDesc}
+              scoreMode={c.scoreMode}
               initialRows={events.rows}
               initialPage={events.page}
               initialTotal={events.total}
@@ -371,9 +374,9 @@ export default async function CompetitionDetailPage({
                       <b>—</b>
                     ) : (
                       <b className="comp_score_tip">
-                        {fmtTourScore(tourMetric, myResult.score)}
+                        {fmtTourScoreMode(c.scoreMode, tourMetric, myResult.score)}
                         {myResult.calc && (
-                          <TourCalcTip calc={myResult.calc} metric={tourMetric} score={myResult.score} />
+                          <TourCalcTip calc={myResult.calc} metric={tourMetric} score={myResult.score} digit={isDigitMode} />
                         )}
                       </b>
                     )}
@@ -434,8 +437,8 @@ export default async function CompetitionDetailPage({
                           （原 Link 跳录像/个人页废除）；锚点类沿用 comp_rank_time 样式 +
                           comp_score_tip hover 触发组 */}
                       <b className="comp_rank_time comp_score_tip">
-                        {fmtTourScore(tourMetric, r.time)}
-                        {r.calc && r.calc.length > 0 && <TourCalcTip calc={r.calc} metric={tourMetric} score={r.time} />}
+                        {fmtTourScoreMode(c.scoreMode, tourMetric, r.time)}
+                        {r.calc && r.calc.length > 0 && <TourCalcTip calc={r.calc} metric={tourMetric} score={r.time} digit={isDigitMode} />}
                       </b>
                     </li>
                   );
@@ -457,12 +460,13 @@ export default async function CompetitionDetailPage({
                     />
                     <TitleBadge title={myRankOutside.title} classic={myRankOutside.classic} link hideName={enLocale} />
                     <b className="comp_rank_time comp_score_tip">
-                      {myRankOutside.score === null ? "—" : fmtTourScore(tourMetric, myRankOutside.score)}
+                      {myRankOutside.score === null ? "—" : fmtTourScoreMode(c.scoreMode, tourMetric, myRankOutside.score)}
                       {myRankOutside.calc && myRankOutside.calc.length > 0 && (
                         <TourCalcTip
                           calc={myRankOutside.calc}
                           metric={tourMetric}
                           score={myRankOutside.score ?? 0}
+                          digit={isDigitMode}
                         />
                       )}
                     </b>

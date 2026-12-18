@@ -14,7 +14,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "@/components/Toast";
-import { TOUR_METRICS, TOUR_METRIC_KEYS, type TourMetricKey } from "@/lib/tour-metric";
+import { TOUR_METRICS, TOUR_METRIC_KEYS, DIGIT_COUNT_ITEMS, DIGIT_COUNT_ITEM_KEYS, type DigitCountItemKey, type TourMetricKey } from "@/lib/tour-metric";
 import { TOUR_CLIENTS, TOUR_CLIENT_META, type TourClient } from "@/lib/tour-clients";
 
 export interface TourFormRow {
@@ -41,7 +41,7 @@ export interface TourFormRow {
   levels: string[]; // 收录录像级别（beg/int/exp 子集）
   /** 支持客户端（2026-12-11 张老师需求；规范软件名子集，[] = 未设置前台不显示该行） */
   clients: string[];
-  scoreMode: string; // ""=未配置 / sum_topn / target_diff
+  scoreMode: string; // ""=未配置 / sum_topn / target_diff / digit_count
   scoreConf: (Record<string, number> & { floor?: Record<string, number> }) | null; // 解析后的计算参数（未配置 null）
   scoreMetric?: string; // 计分数据项（2026-11-21 多数据项改造；旧配置缺省 time）
   scoreDesc?: boolean; // 方向（desc=true 越大越好；旧配置缺省按项默认）
@@ -93,6 +93,9 @@ export function TournamentForm() {
   // 计分数据项与方向（张老师 2026-11-21 定：六项可选 + 越大/越小越好）
   const [scoreMetric, setScoreMetric] = useState<TourMetricKey>("time");
   const [scoreDesc, setScoreDesc] = useState(false);
+  // digit_count（2026-12-18 张老师需求）：特定数字 0-9 + 统计项多选
+  const [digitDigit, setDigitDigit] = useState("0");
+  const [digitItems, setDigitItems] = useState<string[]>(["time"]);
   // 计时模式（张老师 2026-11-19 定）：all=统一计时（全员同期开闭）/ per=个人计时
   // （选手在比赛范围内任选窗口手动开赛）；per 需填小时数（默认 2）
   const [timingMode, setTimingMode] = useState<"all" | "per">("all");
@@ -175,6 +178,14 @@ export function TournamentForm() {
         exp: String(Math.round((floorSrc?.exp ?? floorDefaults.exp) / 1000)),
       });
       setTarget(d.scoreConf?.target != null ? String(d.scoreConf.target) : "");
+      // digit_count 回显（2026-12-18）：scoreConf=parseScoreConfig 全量对象（含 digit/digitItems）
+      const dc = d.scoreConf as unknown as { digit?: number; digitItems?: DigitCountItemKey[] } | null;
+      setDigitDigit(d.scoreMode === "digit_count" && Number.isInteger(dc?.digit) ? String(dc!.digit) : "0");
+      setDigitItems(
+        d.scoreMode === "digit_count" && dc?.digitItems?.length
+          ? DIGIT_COUNT_ITEM_KEYS.filter((k) => dc!.digitItems!.includes(k))
+          : ["time"],
+      );
       // 滚动到表单（2026-11-19 张老师定：点编辑后自动跳到表单，表单在上/清单在下的布局里
       // 清单可能很长，不滚用户看不到已进入编辑态）
       document.getElementById("tour_form")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -203,6 +214,8 @@ export function TournamentForm() {
     setTopn({ beg: "1", int: "1", exp: "1" });
     setFloor({ beg: "10", int: "60", exp: "240" });
     setTarget("");
+    setDigitDigit("0");
+    setDigitItems(["time"]);
   };
 
   // 随机生成 5 位标识（2026-11-18 张老师需求）：服务端查重重抽，重了再抽概率极小；
@@ -276,6 +289,16 @@ export function TournamentForm() {
       if (!target.trim() || !Number.isFinite(n) || n <= 0)
         return toast(`目标成绩应为正数（${TOUR_METRICS[scoreMetric].unit}）`, "error");
       scoreConfig = JSON.stringify({ metric: scoreMetric, desc: scoreDesc, target: n });
+    } else if (scoreMode === "digit_count") {
+      // 统计特定数字出现次数（2026-12-18 张老师需求）：数字 0-9 + 统计项多选（至少一项）
+      const digit = parseInt(digitDigit, 10);
+      if (!Number.isInteger(digit) || digit < 0 || digit > 9) return toast("统计数字应为 0-9 整数", "error");
+      if (digitItems.length === 0) return toast("请至少勾选一个统计项", "error");
+      // 恒按注册表顺序落库；desc 恒越大越好（无方向配置），metric 无单一计分项不落
+      scoreConfig = JSON.stringify({
+        digit,
+        metrics: DIGIT_COUNT_ITEM_KEYS.filter((k) => digitItems.includes(k)),
+      });
     }
 
     setBusy(true);
@@ -581,8 +604,9 @@ export function TournamentForm() {
             <option value="">未配置（暂不计成绩）</option>
             <option value="sum_topn">成绩加总（各级别最好 N 局求和）</option>
             <option value="target_diff">目标成绩求差（与指定目标的最小误差）</option>
+            <option value="digit_count">统计特定数字出现次数（每级别最好一盘）</option>
           </select>
-          {scoreMode && (
+          {scoreMode && scoreMode !== "digit_count" && (
             <select
               className="admin_input"
               style={{ width: 180 }}
@@ -601,7 +625,7 @@ export function TournamentForm() {
               ))}
             </select>
           )}
-          {scoreMode && (
+          {scoreMode && scoreMode !== "digit_count" && (
             <select
               className="admin_input"
               style={{ width: 140 }}
@@ -614,6 +638,45 @@ export function TournamentForm() {
             </select>
           )}
         </div>
+        {scoreMode === "digit_count" && (
+          <>
+            {/* 统计数字 0-9 + 统计项多选（2026-12-18 张老师需求）：
+                每级别只算最好一盘（统一越大越好，time 也取值最大一盘）；
+                地图数字跟随其他项的最好盘统计（仅选地图时取出现最多的一盘） */}
+            <div style={{ display: "flex", gap: 10, marginTop: 4, flexWrap: "wrap", alignItems: "center" }}>
+              <span style={{ fontSize: 13, color: "#f8f8f2" }}>统计数字</span>
+              <select
+                className="admin_input"
+                style={{ width: 72 }}
+                value={digitDigit}
+                onChange={(e) => setDigitDigit(e.target.value)}
+                title="要统计出现次数的数字（0-9）"
+              >
+                {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+              <span style={{ fontSize: 13, color: "#f8f8f2" }}>统计项（可多选）</span>
+              {DIGIT_COUNT_ITEM_KEYS.map((k) => (
+                <label key={k} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, color: "#f8f8f2" }} title={k === "map" ? "雷图布局中该数字（0-8）出现次数；跟随其他项选出的最好盘统计" : undefined}>
+                  <input
+                    type="checkbox"
+                    checked={digitItems.includes(k)}
+                    onChange={() =>
+                      setDigitItems((s) => (s.includes(k) ? s.filter((x) => x !== k) : [...s, k]))
+                    }
+                  />
+                  {DIGIT_COUNT_ITEMS[k].name}
+                </label>
+              ))}
+            </div>
+            <div style={{ fontSize: 12, color: "#939387", marginTop: 2 }}>
+              每级别只算最好一盘（统一越大越好，time 也取值最大的一盘）；各项成绩按显示格式转字符串后数数字出现次数（time/3BV/s/IOE 保留 3 位小数、STNB 1 位、3BV 整数，小数点不计）
+            </div>
+          </>
+        )}
         {scoreMode === "sum_topn" && (
           <div style={{ display: "flex", gap: 12, marginTop: 4, flexWrap: "wrap" }}>
             {ALL_LEVELS.map((lv) => (

@@ -17,7 +17,7 @@ import {
   parsePrizePlan,
   scoreModeDesc,
 } from "@/lib/tournament";
-import { fmtTourScore, type TourMetricKey } from "@/lib/tour-metric";
+import { fmtTourScoreMode, type DigitCountItemKey, type TourMetricKey } from "@/lib/tour-metric";
 import { dualTitles } from "@/lib/title-system";
 import { LEVELS, LEVEL_NAMES, type Level } from "@/lib/config";
 import { scoreTime } from "@/lib/format";
@@ -92,24 +92,45 @@ export default async function AdminCompetitionDetailPage({
     }),
     prisma.tournamentEntry.count({ where: { tournamentId: BigInt(id) } }),
   ]);
-  const infos = await prisma.videoInfo.findMany({
-    where: { id: { in: allVideos.map((v) => v.id) } },
-    select: { id: true, realTime: true, board3bv: true, noRecord: true },
-  });
-  const infoMap = new Map(infos.map((i) => [i.id, i]));
   // 计分数据项取值（2026-11-21 多数据项）：metric 解析 + 按项取数（3bvs/ioe/thrp/cp 走 video_metrics）
   const tourConf = parseScoreConfig(comp.scoreMode, comp.scoreConfig);
+  const isDigit = comp.scoreMode === "digit_count" && !!tourConf;
+  const digitItems = tourConf?.digitItems ?? [];
+  const infos = await prisma.videoInfo.findMany({
+    where: { id: { in: allVideos.map((v) => v.id) } },
+    // board（2026-12-18）：digit_count 选中「地图数字」统计项时参与算分
+    select: { id: true, realTime: true, board3bv: true, noRecord: true, ...(isDigit && digitItems.includes("map") ? { board: true } : {}) },
+  });
+  const infoMap = new Map(infos.map((i) => [i.id, i]));
   const metric: TourMetricKey = tourConf?.metric ?? "time";
   const desc = tourConf?.desc ?? false;
-  const needsMetrics = metric !== "time" && metric !== "3bv";
+  const digitNeedsMetrics = digitItems.some((k) => k === "3bvs" || k === "ioe" || k === "stnb");
+  const needsMetrics = isDigit ? digitNeedsMetrics : metric !== "time" && metric !== "3bv";
   const metricsRows = needsMetrics
     ? await prisma.videoMetrics.findMany({
         where: { id: { in: allVideos.map((v) => v.id) } },
-        select: { id: true, bvs: true, ioe: true, thrp: true, cp: true },
+        select: { id: true, bvs: true, ioe: true, thrp: true, cp: true, stnb: true },
       })
     : [];
   const metricsMap = new Map(metricsRows.map((m) => [m.id, m]));
+  /** digit_count 单盘 vals/board 组装（与 lib/tournament.digitAttach 同口径） */
+  const digitValsOf = (vid: bigint): { vals: Partial<Record<DigitCountItemKey, number>>; board: string } => {
+    const info = infoMap.get(vid);
+    const m = metricsMap.get(vid);
+    const vals: Partial<Record<DigitCountItemKey, number>> = {};
+    if (info) {
+      if (info.realTime > 0) vals.time = info.realTime;
+      if (info.board3bv > 0) vals["3bv"] = info.board3bv;
+    }
+    if (m) {
+      if (m.bvs > 0) vals["3bvs"] = m.bvs;
+      if (m.ioe > 0) vals.ioe = m.ioe;
+      if (m.stnb > 0) vals.stnb = m.stnb;
+    }
+    return { vals, board: info && "board" in info && info.board ? info.board : "" };
+  };
   const metricValueOf = (vid: bigint): number => {
+    if (isDigit) return 0; // digit_count：算分走 vals/board，单盘 score 域值不参与
     if (metric === "time") {
       const info = infoMap.get(vid);
       return info && !info.noRecord ? info.realTime : 0;
@@ -176,6 +197,8 @@ export default async function AdminCompetitionDetailPage({
       value: metricValueOf(v.id),
       noRecord: infoMap.get(v.id)?.noRecord ?? false,
       t: Number(v.createTime), // 同分决胜用：总分出现时刻（2026-11-27 张老师定）
+      // digit_count：挂各项原始值与雷图串（2026-12-18）
+      ...(isDigit ? digitValsOf(v.id) : {}),
     }));
   const includeLv = comp.includeLevels.split(",").map((s) => s.trim()).filter(Boolean);
   const scoreMap = computePlayerScores(comp.scoreMode, comp.scoreConfig, compVids, includeLv);
@@ -424,7 +447,7 @@ export default async function AdminCompetitionDetailPage({
                   <td className="c">{p.videoCount}</td>
                   <td className="num strong">
                     {p.score != null ? (
-                      fmtTourScore(metric, p.score)
+                      fmtTourScoreMode(comp.scoreMode, metric, p.score)
                     ) : (
                       <span style={{ color: "#939387" }}>—</span>
                     )}
@@ -447,7 +470,7 @@ export default async function AdminCompetitionDetailPage({
         {comp.scoreMode && (
           <div className="admin_note" style={{ marginTop: 8 }}>
             成绩口径：{scoreModeDesc(comp.scoreMode, comp.scoreConfig)}——只认未屏蔽、非运气盘录像，
-            {metricDirNote(metric, desc)}。
+            {isDigit ? "数字出现次数恒越大越好。" : `${metricDirNote(metric, desc)}。`}
           </div>
         )}
       </AdminCard>

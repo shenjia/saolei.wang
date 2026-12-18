@@ -43,6 +43,8 @@ export interface OnlineCompParam {
     race?: string | null;
     end: number;
     metric: TourMetricKey;
+    /** digit_count（2026-12-18）：成绩=特定数字出现次数（整数），客户端格式化分流用 */
+    digitCount?: boolean;
     topn: Record<string, number>;
     includeLevels: string[];
     scoreSnapshot: { score: number; rank: number; calc: { lv: string; n: number; real: number; fill: number; floorScore: number }[]; detail: { lv: string; videos: { vid: number; value: number }[] }[] } | null;
@@ -97,6 +99,7 @@ async function resolveCompParam(
       // metric=计分数据项 key（score_config.metric；scoreMode 是计算方式 sum_topn
       // 不是数据项——首次实现误发 scoreMode 致 fmtTourScore 崩，2026-11-22 修）
       metric: parseTourMetric(JSON.parse(c.scoreConfig || "{}").metric),
+      digitCount: c.scoreMode === "digit_count",
       topn: extra.topn,
       includeLevels: (c.includeLevels ?? "beg,int,exp").split(",").map((s) => s.trim()).filter(Boolean),
       scoreSnapshot: snapshot,
@@ -122,7 +125,7 @@ async function resolveRaceParam(
   if (now > Number(sess.endTime)) return null; // 会话过期，标识失效
   const c = await prisma.tournament.findUnique({
     where: { id: sess.tournamentId },
-    select: { id: true, shortName: true, code: true, endTime: true, scoreConfig: true, includeLevels: true },
+    select: { id: true, shortName: true, code: true, endTime: true, scoreMode: true, scoreConfig: true, includeLevels: true },
   });
   if (!c || now >= Number(c.endTime)) return null;
   const snapshot = await getMyScoreSnapshot(Number(c.id), uid, {
@@ -139,6 +142,7 @@ async function resolveRaceParam(
       end: Number(sess.endTime),
       // metric=计分数据项 key（同 resolveCompParam，scoreConfig.metric）
       metric: parseTourMetric(JSON.parse(c.scoreConfig || "{}").metric),
+      digitCount: c.scoreMode === "digit_count",
       topn: extra.topn,
       includeLevels: (c.includeLevels ?? "beg,int,exp").split(",").map((s) => s.trim()).filter(Boolean),
       scoreSnapshot: snapshot,

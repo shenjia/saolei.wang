@@ -22,7 +22,7 @@ import { AvatarCell } from "@/components/Cells";
 import { TitleBadge } from "@/components/TitleBadge";
 import { DeltaArrow } from "@/components/RankingRows";
 import { compEventText, type TourEventRow, type TourEventsFilter } from "@/lib/tournament";
-import { fmtTourScore, type TourMetricKey } from "@/lib/tour-metric";
+import { fmtTourScoreMode, type TourMetricKey } from "@/lib/tour-metric";
 import { TourCalcTip } from "@/components/tournament/TourCalcTip";
 import { TourEventsSearch } from "@/components/tournament/TourEventsSearch";
 import { replaceWithoutJump } from "@/components/useNoJump";
@@ -39,6 +39,8 @@ export function TourEventsFeed({
   /** 计分数据项与方向（2026-11-21 多数据项：成绩格式化 + 提升箭头方向） */
   scoreMetric,
   scoreDesc,
+  /** 计分方式（2026-12-18）：digit_count 成绩=数字次数，格式化分流用 */
+  scoreMode = "",
   /** 动态筛选（2026-11-23 张老师需求）：URL ?ef=，服务端已按此过滤 */
   filter,
   loggedIn,
@@ -62,6 +64,7 @@ export function TourEventsFeed({
   pageSize: number;
   scoreMetric: TourMetricKey;
   scoreDesc: boolean;
+  scoreMode?: string;
   filter: TourEventsFilter;
   loggedIn: boolean;
   author?: number;
@@ -277,33 +280,38 @@ export function TourEventsFeed({
               {(e.type === 4 || e.type === 6) && e.totalMs !== null ? (
                 <span className="comp_ev_score">
                   <b className={"comp_score_tip " + (e.type === 4 ? "comp_ev_total" : "comp_ev_finish_score")}>
-                    {fmtTourScore(scoreMetric, e.totalMs)}
+                    {fmtTourScoreMode(scoreMode, scoreMetric, e.totalMs)}
                     {e.calc && e.calc.length > 0 && (
-                      <TourCalcTip calc={e.calc} metric={scoreMetric} score={e.totalMs} />
+                      <TourCalcTip calc={e.calc} metric={scoreMetric} score={e.totalMs} digit={scoreMode === "digit_count"} />
                     )}
                   </b>
                   {e.type === 4 && e.prevTotalMs !== null && (
                     <>
                       {/* 提升箭头按 metric 方向（desc=true 越大越好→up，否则 down）；
                           2026-11-22 张老师定（crossings1 张一零判例）：成绩下降也发动态——
-                          下降行渲染反向灰箭头（.delta.worse），数字与气泡照常 */}
+                          下降行渲染反向灰箭头（.delta.worse），数字与气泡照常。
+                          digit_count：次数差为整数，直接显示差值不除 1000（2026-12-18） */}
                       {scoreDesc ? e.totalMs > e.prevTotalMs : e.totalMs < e.prevTotalMs ? (
                         <span className="delta">
                           <DeltaArrow dir={scoreDesc ? "up" : "down"} />
-                          {Math.abs(e.totalMs - e.prevTotalMs) / 1000 <= 0
-                            ? "0"
-                            : (Math.abs(e.totalMs - e.prevTotalMs) / 1000)
-                                .toFixed(3)
-                                .replace(/\.?0+$/, "")}
+                          {scoreMode === "digit_count"
+                            ? String(Math.abs(e.totalMs - e.prevTotalMs))
+                            : Math.abs(e.totalMs - e.prevTotalMs) / 1000 <= 0
+                              ? "0"
+                              : (Math.abs(e.totalMs - e.prevTotalMs) / 1000)
+                                  .toFixed(3)
+                                  .replace(/\.?0+$/, "")}
                         </span>
                       ) : scoreDesc ? e.totalMs < e.prevTotalMs : e.totalMs > e.prevTotalMs ? (
                         <span className="delta worse">
                           <DeltaArrow dir={scoreDesc ? "down" : "up"} />
-                          {Math.abs(e.totalMs - e.prevTotalMs) / 1000 <= 0
-                            ? "0"
-                            : (Math.abs(e.totalMs - e.prevTotalMs) / 1000)
-                                .toFixed(3)
-                                .replace(/\.?0+$/, "")}
+                          {scoreMode === "digit_count"
+                            ? String(Math.abs(e.totalMs - e.prevTotalMs))
+                            : Math.abs(e.totalMs - e.prevTotalMs) / 1000 <= 0
+                              ? "0"
+                              : (Math.abs(e.totalMs - e.prevTotalMs) / 1000)
+                                  .toFixed(3)
+                                  .replace(/\.?0+$/, "")}
                         </span>
                       ) : null}
                     </>

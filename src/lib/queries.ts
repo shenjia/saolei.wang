@@ -117,6 +117,8 @@ export interface NewsItem {
     end: number;
     metric: TourMetricKey;
     desc: boolean;
+    /** digit_count（2026-12-18）：成绩=特定数字出现次数（整数原值），渲染端按此分流格式化 */
+    digit?: boolean;
   } | null;
   /** 首页同人合并（2026-12-11 张老师定）：同一玩家同级别 24 小时内第 N 次破纪录（含本条；
    *  仅首页口径的破纪录动态带出，其余恒 0）。N≥2 时行尾显示绿色「xN」+ hover 气泡
@@ -1120,9 +1122,12 @@ export interface HeadlineCompInfo {
 export interface HeadlineTourRow {
   comp: HeadlineCompInfo;
   player: { uid: number; name: string; englishName: string; sex: number; title: string; classic: { name: string; color: string } | null };
-  /** 刷新时刻的第一名总分（getTourBestRefreshes 口径，score 域：time=毫秒，其余 ×1000） */
+  /** 刷新时刻的第一名总分（getTourBestRefreshes 口径，score 域：time=毫秒，其余 ×1000；
+   *  digit_count=数字次数原值整数） */
   score: number;
   metric: TourMetricKey;
+  /** digit_count（2026-12-18）：成绩=数字次数，渲染端按此分流格式化 */
+  digit?: boolean;
   /** 排序时刻＝本次刷新所用录像的上传时刻（总分出现时刻口径），钳 ≤ 比赛结束时刻 */
   createTime: number;
 }
@@ -1293,6 +1298,7 @@ async function getHeadlineCompRows(
                 player: { uid: rr.uid, name: rr.name, englishName: rr.englishName, sex: rr.sex, title: rr.title, classic: rr.classic },
                 score: rf.score,
                 metric,
+                digit: c.scoreMode === "digit_count",
                 createTime: Math.min(rf.t, N(c.endTime)), // 钳 ≤ 结束时刻（金羊杯 10-21 补插批次判例）
               },
             });
@@ -2025,7 +2031,7 @@ export async function getNews(opts: {
   // （全称/简称/起止时刻 + 计分口径——type=59「已完赛！最终成绩」按比赛 metric 格式化）
   const tourMap = new Map<
     number,
-    { name: string; shortName: string; nameEn: string; shortNameEn: string; alias: string; start: number; end: number; metric: TourMetricKey; desc: boolean }
+    { name: string; shortName: string; nameEn: string; shortNameEn: string; alias: string; start: number; end: number; metric: TourMetricKey; desc: boolean; digit?: boolean }
   >();
   {
     const tourRefs = [
@@ -2053,6 +2059,7 @@ export async function getNews(opts: {
           end: Number(t.endTime),
           metric: conf?.metric ?? "time",
           desc: conf?.desc ?? false,
+          digit: t.scoreMode === "digit_count",
         });
       }
     }

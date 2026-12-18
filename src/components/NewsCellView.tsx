@@ -474,7 +474,7 @@ export function NewsCellView({ news, title, classic, rank }: { news: NewsItem; t
             {tr("！")}{/* en 词典「！」→ 空格：句式 has finished X with result N（08:48 张老师定） */}
             {typeof news.details.score === "number" && news.tour ? (
               <>
-                {tr("最终成绩为")}<b className="news_finish_score">{fmtTourScore(news.tour.metric, news.details.score)}</b>
+                {tr("最终成绩为")}<b className="news_finish_score">{news.tour.digit ? String(Math.round(news.details.score)) : fmtTourScore(news.tour.metric, news.details.score)}</b>
               </>
             ) : null}
           </>

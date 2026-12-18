@@ -129,6 +129,7 @@ export default async function AdminTournamentPrizePage({ params }: { params: Pro
             prizeTotal={comp.prizeTotal}
             hasPlan={!!comp.prizePlan.trim()}
             metric={tourMetric}
+            scoreMode={comp.scoreMode}
             initialColumns={snap.columns}
             initialRows={snap.rows}
             users={userList}

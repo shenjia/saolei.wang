@@ -17,7 +17,7 @@ import { confirmDialog } from "@/components/Confirm";
 import { postOp } from "@/components/admin/AdminAction";
 import { AvatarCell } from "@/components/Cells";
 import { TourCalcTip } from "@/components/tournament/TourCalcTip";
-import { fmtTourScore, type TourMetricKey } from "@/lib/tour-metric";
+import { fmtTourScoreMode, type TourMetricKey } from "@/lib/tour-metric";
 
 export interface PrizeUser {
   uid: number;
@@ -63,6 +63,7 @@ export function PrizeTable({
   prizeTotal,
   hasPlan,
   metric,
+  scoreMode = "",
   initialColumns,
   initialRows,
   users,
@@ -73,6 +74,8 @@ export function PrizeTable({
   hasPlan: boolean;
   /** 成绩列的格式化数据项（与排行榜同口径） */
   metric: TourMetricKey;
+  /** 计分方式（2026-12-18）：digit_count 成绩=数字次数，格式化分流用 */
+  scoreMode?: string;
   initialColumns: PrizeColumn[];
   initialRows: PrizeRow[];
   users: PrizeUser[];
@@ -546,9 +549,9 @@ export function PrizeTable({
                   </td>
                   {/* 成绩列（2026-12-01 张老师加）：与排行榜同源总分，hover 出同款计算过程气泡 */}
                   <td className="num comp_score_tip" style={{ position: "relative" }}>
-                    {(r.time ?? 0) > 0 ? fmtTourScore(metric, r.time!) : "—"}
+                    {(r.time ?? 0) > 0 ? fmtTourScoreMode(scoreMode, metric, r.time!) : "—"}
                     {r.time && r.calc && r.calc.length > 0 && (
-                      <TourCalcTip calc={r.calc} metric={metric} score={r.time} />
+                      <TourCalcTip calc={r.calc} metric={metric} score={r.time} digit={scoreMode === "digit_count"} />
                     )}
                   </td>
                   {columns.map((c) => {

@@ -103,7 +103,7 @@ export async function HeadlinesBoard({
               </>
             )}
             <Link href={link} target="_blank" prefetch={false} className="score record_score">
-              {fmtTourScore(row.tour.metric, row.tour.score)}
+              {row.tour.digit ? String(Math.round(row.tour.score)) : fmtTourScore(row.tour.metric, row.tour.score)}
             </Link>
           </td>
           {timeCell}

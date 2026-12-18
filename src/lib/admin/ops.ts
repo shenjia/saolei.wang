@@ -18,6 +18,7 @@ import { decodeLegacyEntities, formatDate } from "@/lib/format";
 import { CHINESE_NAME_RE, ENGLISH_NAME_RE, normalizeFullName } from "@/lib/register";
 import { COUNTRY_CN, isCountryCode } from "@/lib/countries";
 import { parseTourClients } from "@/lib/tour-clients";
+import { parseDigitCountItem, type DigitCountItemKey } from "@/lib/tour-metric";
 import { AVATAR_REVIEW_STATUS, isDefaultAvatar } from "@/lib/avatar";
 import { generateAvatarSizes } from "@/lib/small-avatar-gen";
 import { publishNews } from "@/lib/news";
@@ -176,7 +177,8 @@ async function fillTourEnByAI(
  *  （n 0-99 至少一个>0；floor 与 metric 同单位的 score 域值 ×1000，0=不补保底；
  *  ⚠️ 客户端 config 已含 metric/desc 与 floor，服务端校验后**原样落库**——
  *  历史版本曾在此重建 config 丢掉 floor，导致保底永远不生效）；target_diff
- *  ={"metric":..,"desc":..,"target":正数}；mode=""（未配置）合法。 */
+ *  ={"metric":..,"desc":..,"target":正数}；digit_count（2026-12-18）
+ *  ={"digit":0-9,"metrics":[...]}（服务端归一化重建落库）；mode=""（未配置）合法。 */
 function parseScoreConf(
   v: unknown
 ): { mode: string; config: string } | { error: string } | null {
@@ -232,6 +234,17 @@ function parseScoreConf(
         target: t,
       }),
     };
+  }
+  if (mode === "digit_count") {
+    // 统计特定数字出现次数（2026-12-18 张老师需求）：digit 0-9 + 统计项多选
+    // （time/3bv/3bvs/ioe/stnb/map，至少一项；服务端归一化重建 config 落库）
+    const o = (raw ?? {}) as Record<string, unknown>;
+    const digit = Number(o.digit);
+    if (!Number.isInteger(digit) || digit < 0 || digit > 9) return { error: "统计数字应为 0-9 整数" };
+    const rawItems = Array.isArray(o.metrics) ? o.metrics : [];
+    const items = [...new Set(rawItems.map(parseDigitCountItem).filter((x): x is DigitCountItemKey => x !== null))];
+    if (!items.length) return { error: "至少选择一个统计项" };
+    return { mode, config: JSON.stringify({ digit, metrics: items }) };
   }
   return { error: "未知的成绩计算方式" };
 }

@@ -90,3 +90,58 @@ export function fmtTourScore(metric: TourMetricKey, score: number): string {
 export function tourInputToScore(metric: TourMetricKey, v: number): number {
   return v * 1000;
 }
+
+// ---------- 数字出现次数计分（digit_count，2026-12-18 张老师需求） ----------
+//
+// score_mode="digit_count"：统计特定数字出现次数。config={"digit":0-9,"metrics":[...]}，
+// metrics 从下列六项多选（stnb/map 为本方式专属项，不在 TOUR_METRICS 注册表内）。
+// 算分口径（张老师 2026-12-18 定，问答确认）：每收录级别只取「最好一盘」——
+// 统一越大越好（time 也取值最大的一盘，并列取先上传者）；地图数字跟随其他项
+// 选出的最好盘统计（同一盘被多项中选则重复累计；仅选地图时回退单独取
+// 「该数字出现最多的一盘」）；各项数值按站内显示惯例转字符串后数数字出现次数。
+// 总分=全部级别×全部选中项的次数之和，恒越大越好（无保底/无方向配置）。
+
+/** digit_count 可选统计项 key（score_config.metrics 落库值） */
+export type DigitCountItemKey = "time" | "3bv" | "3bvs" | "ioe" | "stnb" | "map";
+
+/** 统计项注册表（顺序即表单勾选顺序；name 中文全名） */
+export const DIGIT_COUNT_ITEMS: Record<DigitCountItemKey, { name: string }> = {
+  time: { name: "time 用时" },
+  "3bv": { name: "3BV 盘面值" },
+  "3bvs": { name: "3BV/s" },
+  ioe: { name: "IOE 操作效率" },
+  stnb: { name: "STNB 判雷效率" },
+  map: { name: "地图数字" },
+};
+
+export const DIGIT_COUNT_ITEM_KEYS = Object.keys(DIGIT_COUNT_ITEMS) as DigitCountItemKey[];
+
+/** 解析统计项 key（非法回退 null，调用方剔除） */
+export function parseDigitCountItem(v: unknown): DigitCountItemKey | null {
+  const s = String(v ?? "");
+  return (DIGIT_COUNT_ITEM_KEYS as string[]).includes(s) ? (s as DigitCountItemKey) : null;
+}
+
+/** digit_count 各项数值 → 统计用字符串（站内显示惯例：time/3bvs/ioe 3 位小数、
+ *  stnb 1 位、3bv 整数；小数点不参与统计、末尾 0 计入——张老师 2026-12-18 定）。
+ *  入参为原始落库单位：time=毫秒，3bv=个，3bvs/ioe/stnb=落库原值。 */
+export function digitCountValueStr(item: DigitCountItemKey, raw: number): string {
+  if (item === "time") return (raw / 1000).toFixed(3);
+  if (item === "3bv") return String(Math.round(raw));
+  if (item === "stnb") return raw.toFixed(1);
+  return raw.toFixed(3); // 3bvs / ioe 落库 3 位小数
+}
+
+/** 字符串中某数字出现次数（digit 0-9） */
+export function countDigitInStr(s: string, digit: number): number {
+  const ch = String(digit);
+  let n = 0;
+  for (let i = 0; i < s.length; i++) if (s[i] === ch) n++;
+  return n;
+}
+
+/** digit_count 总分格式化：score=数字次数原值（非 ×1000 域）→ 整数字符串；
+ *  其他模式回落 fmtTourScore（全站成绩展示统一入口，调用点带 scoreMode） */
+export function fmtTourScoreMode(mode: string, metric: TourMetricKey, score: number): string {
+  return mode === "digit_count" ? String(Math.round(score)) : fmtTourScore(metric, score);
+}
