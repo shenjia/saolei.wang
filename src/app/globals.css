@@ -7906,8 +7906,13 @@ body #page {
   body #header #mobile_nav {
     position: absolute;
     top: 0;
-    right: 10px; /* 与原 float:right 形态右距一致（390 实测） */
+    right: 0; /* 2026-12-18 张老师要求头像组进一步右移（原 10px）：wrapper 本身两侧各让 10px，右贴 wrapper 边即可 */
     float: none;
+  }
+  /* 2026-12-18 张老师要求 LOGO 进一步左移：清掉 8px 盒边距，贴 wrapper 左缘
+     （英文站站名 Minesweepers.cn 长，≤960 登录态汉堡按钮曾被站名压住） */
+  body #header .logo {
+    margin-left: 0;
   }
   body #header .logo a h1 {
     margin-bottom: 0;
@@ -8002,8 +8007,18 @@ body #page {
     font-weight: bold;
     line-height: 14px;
   }
-  /* 头像按钮：30px 圆头像，垂直居中 */
+  /* 头像按钮：30px 圆头像，垂直居中。
+     2026-12-18 张老师要求：汉堡↔消息、消息↔头像两组视觉间距一致。
+     legacy-2013.css 全站基础规则 button,a.button{margin-right:8px} 会打在汉堡/头像钮上
+     （消息钮是 <a> 幸免），汉堡↔消息凭空多 8px——本导航内清零，间距改由图形留白
+     + 头像钮显式 margin-left 控制：三钮图形 20/20/34（头像 30px+2px 边框），
+     盒内留白 10/8/5 → 汉堡↔消息 = 10+8 = 18px，消息↔头像 = 8+5(margin)+5 = 18px */
+  .mn_burger,
   .mn_avatar_btn {
+    margin: 0;
+  }
+  .mn_avatar_btn {
+    margin-left: 5px;
     box-sizing: border-box;
     display: flex;
     align-items: center;
