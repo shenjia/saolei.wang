@@ -2615,9 +2615,10 @@ async function dispatch(
     // ---------- 头像审核（2026-09-24）----------
     // approve：把待审图写进 user.avatar 生效
     // reject ：标记驳回；**若这张图正在生效**（AI 自动放行过），一并回滚到上传前的头像
-    // ignore ：忽略（2026-12-18 张老师定）——直接**删除**这条待审记录，队列里消失，
-    //          不发任何广播消息；user.avatar 本就未被待审图改动，状态自然保持不变。
-    //          仅待审行可忽略（已通过/已驳回行不在待审队列，删了丢历史没意义）
+    // ignore ：忽略（2026-12-18 张老师定语义）＝**静默通过，不发消息**：头像直接生效
+    //          （写 user.avatar），但不发站内信、不发「更换头像」动态；记录保留
+    //          （status=通过、reviewer=操作者、reason 注明静默）供已通过列表回溯。
+    //          仅待审行可忽略。
     case "avatar.review": {
       const id = toId(p.id);
       const action = String(p.action ?? "");
@@ -2638,16 +2639,37 @@ async function dispatch(
       const ts = BigInt(now());
       const reason = toText(p.reason, 100);
 
-      // ignore：从队列里删除记录（2026-12-18 张老师定）——不发通知、不改 user.avatar，
-      // 仅限待审行（已通过/已驳回行删除只会丢审核历史，没有「消失」的意义）
+      // ignore：静默通过（2026-12-18 张老师定语义）——头像生效但不发任何通知
+      // （不 notifyAvatar、不发「更换头像」动态），与 approve 的区别只在「静默」。
+      // 仅限待审行；记录保留，reason 注明静默通过，已通过列表可回溯。
       if (action === "ignore") {
         if (row.status !== AVATAR_REVIEW_STATUS.PENDING) {
           return { ok: false, error: "仅待审记录可忽略" };
         }
-        await prisma.avatarReview.delete({ where: { id: row.id } });
+        await prisma.$transaction(async (tx) => {
+          await tx.user.update({
+            where: { id: row.user },
+            data: { avatar: row.filepath, updateTime: ts },
+          });
+          await tx.avatarReview.update({
+            where: { id: row.id },
+            data: {
+              status: AVATAR_REVIEW_STATUS.APPROVED,
+              reviewer: BigInt(actor.uid),
+              reviewTime: ts,
+              reason: "忽略（静默通过，未通知）",
+            },
+          });
+        });
+        // 三档小图兜底生成（同 approve 分支口径，失败不阻塞）
+        try {
+          await generateAvatarSizes(path.join(process.cwd(), "public", row.filepath));
+        } catch {
+          /* 小图失败不阻塞 */
+        }
         return {
           ok: true,
-          message: `已忽略 ${name}（#${Number(row.user)}）的头像（记录已删除，不通知）`,
+          message: `已忽略（静默通过）${name}（#${Number(row.user)}）的头像，未通知用户`,
         };
       }
 

@@ -1,6 +1,6 @@
 // 后台头像审核列表（2026-09-24）
 // 待审队列逐张过目：缩略图点击放大 → 通过 / 驳回（驳回需填原因，会发站内信通知用户）/ 忽略
-// （2026-12-18 张老师定：直接删除待审记录，不发任何通知，两步确认防误点）。
+// （2026-12-18 张老师定语义：静默通过——头像生效但不发任何通知；两步确认防误点）。
 // 已通过列表额外支持「驳回」，会连带把 user.avatar 回滚到上传前的值（服务端判断是否正在生效）。
 
 "use client";
@@ -27,7 +27,7 @@ export function AdminAvatarList({
   const [zoom, setZoom] = useState<AdminAvatarRow | null>(null);
   const [rejectingId, setRejectingId] = useState<number | null>(null);
   const [reason, setReason] = useState("");
-  // 忽略两步确认（2026-12-18 张老师定）：删除待审记录、不发通知、不可恢复，先亮「确认忽略」
+  // 忽略两步确认（2026-12-18 张老师定）：静默通过（头像生效、不发通知），先亮「确认忽略」
   const [ignoringId, setIgnoringId] = useState<number | null>(null);
 
   async function act(id: number, action: "approve" | "reject" | "ignore", text = "") {
@@ -131,7 +131,7 @@ export function AdminAvatarList({
                       </button>
                     </div>
                   ) : ignoringId === row.id ? (
-                    /* 忽略两步确认：删除记录、不发通知、不可恢复 */
+                    /* 忽略两步确认：静默通过（头像生效、不发通知） */
                     <>
                       <button
                         type="button"
