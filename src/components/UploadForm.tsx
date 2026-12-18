@@ -206,6 +206,18 @@ function queueCelebrations(
   }
 }
 
+// 上传失败时把 HTTP 状态码翻译成用户可理解的话（2026-12-18 张老师报 524 神秘代码判例）。
+// 524=边缘节点等源站响应超时：源站可能其实已处理完成，提示先查录像列表再重试，避免重复上传占限额
+function uploadHttpError(t: TFunction, status: number): string {
+  const n = { n: status };
+  if (status === 524)
+    return t("上传超时：服务器处理时间过长，录像可能已上传成功，请先到录像列表确认后再重试（HTTP {n}）", n);
+  if (status === 413) return t("文件过大，超出服务器允许的大小（HTTP {n}）", n);
+  if (status === 429) return t("请求过于频繁，请稍后再试（HTTP {n}）", n);
+  if (status >= 500) return t("服务器繁忙，请稍后重试（HTTP {n}）", n);
+  return t("上传失败（HTTP {n}）", n);
+}
+
   // fetch 不带上传进度，用 XHR 拿 progress 事件驱动 .progress 宽度。
   // 服务端成功/限流响应都带 remaining（每周剩余额度权威值），用于校准本地配额推算
   function uploadOne(
@@ -272,7 +284,7 @@ function queueCelebrations(
           pbPrev: data.pbPrev,
           celebrate: data.celebrate ?? null,
         });
-      else resolve({ ok: false, error: data.error ?? t("上传失败（HTTP {n}）", { n: xhr.status }), remaining });
+      else resolve({ ok: false, error: data.error ?? uploadHttpError(t, xhr.status), remaining });
     };
     xhr.onerror = () => resolve({ ok: false, error: t("网络错误，上传中断") });
     const form = new FormData();
