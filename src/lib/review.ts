@@ -496,7 +496,14 @@ export async function reviewVideo(
   // （对象包装避免 TS 闭包赋值收窄为 never）
   const rvOut: { v: { id: number; user: number; level: string; realTime: number; tournamentId: number | null } | null } = { v: null };
 
-  await prisma.$transaction(async (tx) => {
+  // ⚠️ 必须显式放宽事务超时（2026-12-18 张老师报：后台批量审核总是失败）：
+  //    事务内除状态改写外还挂了 BV 纪录重算/收集区间/动态重放/军衔快照等大量落盘，
+  //    批量过审与指标队列抢锁时单事务耗时轻易超 Prisma 默认 5000ms —— P2028
+  //    （Transaction not found / already closed）冲出 runOp 兜底 = 「服务端异常，已记录日志」。
+  //    放宽到 { maxWait: 5000, timeout: 30000 }（同 useractivity.ts 快照事务惯例，
+  //    也留足 innodb_lock_wait_timeout=50 内的排队余量），单条语义不变。
+  await prisma.$transaction(
+    async (tx) => {
     const now = BigInt(Math.floor(Date.now() / 1000));
     await tx.video.update({
       where: { id: BigInt(videoId) },
@@ -738,7 +745,9 @@ export async function reviewVideo(
         }
       }
     }
-  });
+    },
+    { maxWait: 5000, timeout: 30000 },
+  );
 
   // 屏蔽通知（2026-10-23 张老师需求）：录像被屏蔽后系统消息告知本人，正文带
   // 详情页可点链接（MSG_LINK_RE 语法）。放事务外——通知失败不应把屏蔽操作带崩

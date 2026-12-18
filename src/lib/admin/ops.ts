@@ -1398,13 +1398,21 @@ async function dispatch(
       const BATCH_CHUNK = 100;
       for (let i = 0; i < targetIds.length; i += BATCH_CHUNK) {
         for (const id of targetIds.slice(i, i + BATCH_CHUNK)) {
-          const r = await reviewVideo(actor.uid, actor.role, id, status, {
-            skipWatchCheck: skipWatch,
-            // 首页分批路径：批内不打首页缓存，收口见下方（2026-12-14 张老师需求）
-            skipHomeRefresh: deferHome,
-          });
-          if (r.ok) done++;
-          else errors.push(`#${id}: ${r.error}`);
+          /* 单条兜底（2026-12-18 张老师报：批量审核总 500）：reviewVideo 内部事务
+             极端情况下仍可能抛异常（如 P2028 事务超时），不接住会冲出整个请求 =
+             「服务端异常，已记录日志」，已审完的条数也全被气泡吞掉。改为聚合到
+             errors 继续审下一条——与 reviewVideo 返回 {ok:false} 的失败同口径。 */
+          try {
+            const r = await reviewVideo(actor.uid, actor.role, id, status, {
+              skipWatchCheck: skipWatch,
+              // 首页分批路径：批内不打首页缓存，收口见下方（2026-12-14 张老师需求）
+              skipHomeRefresh: deferHome,
+            });
+            if (r.ok) done++;
+            else errors.push(`#${id}: ${r.error}`);
+          } catch (e) {
+            errors.push(`#${id}: ${e instanceof Error ? e.message : String(e)}`);
+          }
         }
         if (i + BATCH_CHUNK < targetIds.length) {
           await new Promise((resolve) => setTimeout(resolve, 1000));
