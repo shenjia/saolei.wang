@@ -1155,7 +1155,7 @@
   "按完成度折算的估算用时 = 实际用时 × 3BV ÷ 已完成 3BV": "Estimated time by completion = actual time × 3BV ÷ solved 3BV",
   "盘面理论最少点击次数（Bechtel 基准值），显示为 已完成 / 全盘总量": "Theoretical minimum clicks (Bechtel baseline); shown as solved / total",
   "每秒完成的 3BV 数 = 已完成 3BV ÷ 实际用时，衡量操作效率": "3BV per second = solved 3BV ÷ actual time; measures efficiency",
-  "理论最少点击数（DOMS 精确解）：已知全部雷位时拆完本盘所需的最少点击数（左键/右键/双击各计 1，精确最优而非 ZiNi 式估计）。括号内＝本局总点击 ÷ DOMS，越接近 1.0 越接近理论极限；点击数低于 DOMS 物理不可能（事件流被剪辑或盘面被篡改）": "Minimum clicks (DOMS exact solution): fewest clicks to clear the board knowing all mines (each click type counts 1; exact, not a ZiNi estimate). Bracket = total clicks ÷ DOMS; closer to 1.0 means closer to the theoretical limit. Fewer clicks than DOMS is physically impossible (trimmed events or tampered board)",
+  "理论最少点击数（DOMS 精确解）：已知全部雷位时拆完本盘所需的最少点击数（左键/右键/双击各计 1，精确最优而非 ZiNi 式估计）。括号内＝DOMS ÷ 本局总点击，跟 IOE 一样越大越好，1.0 即理论极限；点击数低于 DOMS 物理不可能（事件流被剪辑或盘面被篡改）": "Minimum clicks (DOMS exact solution): fewest clicks to clear the board knowing all mines (each click type counts 1; exact, not a ZiNi estimate). Bracket = DOMS ÷ total clicks — like IOE, the higher the better, with 1.0 being the theoretical limit. Fewer clicks than DOMS is physically impossible (trimmed events or tampered board)",
   "开空区域（opening）的完成数 / 全盘总数": "Openings completed / total",
   "孤立数字块（island）的完成数 / 全盘总数": "Islands completed / total",
   "左键点击次数 @ 每秒点击频率": "Left clicks @ clicks per second",

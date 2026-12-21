@@ -502,12 +502,12 @@ export function statsRows(s: StatsRowSource): [string, string, string][] {
     ["3BV/s", hasBv ? f3(s.solvedBv / s.t) : "*", "每秒完成的 3BV 数 = 已完成 3BV ÷ 实际用时，衡量操作效率"],
     /* DOMS 行（2026-12-02 替换 ZiNi 行，位置不变固定在 Ops 上方）——盘面属性与
        用时/点击无关，minClicks ≤ 0（无值）显示 "*"；cl 全程可拿
-       （clLeft+clRight+clDouble），顺手给「本局实际点击 ÷ DOMS」比值
-       （效率直观读数：1.0 = 打到理论极限） */
+       （clLeft+clRight+clDouble），顺手给「DOMS ÷ 本局实际点击」比值
+       （2026-12-21 张老师定：比率反过来跟 IOE 一样越大越好，1.0 = 打到理论极限） */
     [
       "DOMS",
-      s.minClicks && s.minClicks > 0 ? String(s.minClicks) + (cl > 0 ? " (" + (cl / s.minClicks).toFixed(2) + ")" : "") : "*",
-      "理论最少点击数（DOMS 精确解）：已知全部雷位时拆完本盘所需的最少点击数（左键/右键/双击各计 1，精确最优而非 ZiNi 式估计）。括号内＝本局总点击 ÷ DOMS，越接近 1.0 越接近理论极限；点击数低于 DOMS 物理不可能（事件流被剪辑或盘面被篡改）",
+      s.minClicks && s.minClicks > 0 ? String(s.minClicks) + (cl > 0 ? " (" + (s.minClicks / cl).toFixed(2) + ")" : "") : "*",
+      "理论最少点击数（DOMS 精确解）：已知全部雷位时拆完本盘所需的最少点击数（左键/右键/双击各计 1，精确最优而非 ZiNi 式估计）。括号内＝DOMS ÷ 本局总点击，跟 IOE 一样越大越好，1.0 即理论极限；点击数低于 DOMS 物理不可能（事件流被剪辑或盘面被篡改）",
     ],
     ["Ops", s.solvedOps + "/" + s.totalOps, "开空区域（opening）的完成数 / 全盘总数"],
     ["Isls", s.solvedIsls + "/" + s.totalIsls, "孤立数字块（island）的完成数 / 全盘总数"],
