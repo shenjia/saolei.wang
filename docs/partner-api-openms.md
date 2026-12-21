@@ -161,7 +161,7 @@ X-Api-Key: <你的专用 key>
     { "id": 328090, "level": "exp", "userId": 18290, "userName": "鞠泽恩",
       "hash": "…", "status": 20,
       "uploadTime": 1790000000, "reviewTime": 1790000500,
-      "played_time": null,
+      "played_time": 1789999650,
       "realTime": 25100, "board3bv": 152, "3bvs": 6055,
       "nf": false, "software": "Arbiter", "version": "0.52.3",
       "signature": "JuZeEn",
@@ -182,7 +182,7 @@ metrics 字段：`cl` 总点击（左+右+双）· `clLeft`/`clRight`/`clDouble`
 
 说明：
 - 屏蔽（status=0）录像不返回；待审（10）/已通过（20）均可查
-- `played_time` = 对局完成时刻（Unix 秒，与 `uploadTime` 同单位，2026-12-21 新增）；从录像文件头提取（EVF 结束时间戳 / MVF 墙钟+用时 / RMV TIMESTAMP），**文件头未携带时为 null**（AVF/Arbiter 默认不写时间戳，存量约 79% 为 null——上例 Arbiter 录像即 null），且头时间未通过合法性校验（不在 [2006-01-01, 上传+60min] 窗口内）时同样为 null，绝不杜撰
+- `played_time` = 对局完成时刻（Unix 秒，与 `uploadTime` 同单位，2026-12-21 新增）；从录像文件头提取（EVF u64 结束时间戳 / AVF 括号段结束墙钟 / MVF 墙钟+用时 / RMV TIMESTAMP），**文件头未携带时为 null**（极少数旧版/损坏头），完成时刻未通过合法性校验（不在 [2006-01-01, 上传+60min] 窗口内）时同样为 null，绝不杜撰。存量已按此口径全量回填，AVF（Arbiter，占库约 79%）覆盖率约 99.7%
 - `fileUrl` = 录像文件（MVF/EVF 等）下载地址（前台「下载」按钮同款入口 `/video/download/{id}`），直接 GET 即得文件本体（`application/octet-stream`），每次访问计一次下载（同站内下载计数）；该路径全站限速 10 req/s，批量拉取请自行排队，勿并发打爆
 - `metrics` 为 null 表示该录像重放指标尚未落盘（老录像跑批覆盖中）
 - 点击计数为站内 flop 引擎口径（2026-10-16 定稿）：左/右/双按事件语义归类，`ce` = 有效点击，与其他站点的派生口径可能不同，请勿混用
@@ -444,6 +444,7 @@ curl -H "X-Api-Key: <你的key>" "https://saolei.wang/api/public/v1/stats"
 **附：站点侧已同步上线反爬措施**（UA 黑名单 + 全站 10r/s + 录像文件 3r/s 限速），页面抓取方式将不可用或极慢，请统一走本 API。
 
 **变更记录**
+- 2026-12-21（2）：**修正 AVF 完成时间判例**——AVF（Arbiter，占库约 79%）头部 `[...]` 括号段实际带完成时刻（旧判例「100% 为空」为当时探针 bug，张老师拿格式文档质疑后实测推翻：本地抽样 300/301、生产抽样 100/100 均有值）。解析修复后存量全量回填，`played_time` null 占比从约 79% 降至约 1%（仅文件头无时间戳/时钟校验未过）。
 - 2026-12-21：`video_info` 新增 `played_time` 字段（对局完成时刻，Unix 秒；取自录像文件头，未携带/校验未过为 null，存量约 79% 为 null）。
 - 2026-11-17：同步管线**拆成扫描器 + 下载器两个脚本**（张老师定：跳过不该占配额，唯一限制是「实际下载不超过 5 盘/分」，要保证每分钟都在下载）。`scripts/openms-sync-all.ts` 退役，拆为 `scripts/openms-scan.ts`（每 10 分钟穿越全部 `consent=1` 用户拉未映射列表，「扫到即入库」登记台账 state=0，独占 `openms_link.sync_cursor`，**不下载**）与 `scripts/openms-download.ts`（每 2 分钟消费台账 state=0 队列，脚本内 12.5s 打点 = 连续 4.8 盘/分，**不碰列表 API**）；共用逻辑抽到 `scripts/sync/openms-core.ts`。原因：单脚本串行时大积压用户会吃光整轮配额，后排用户连列表都拉不到，新盘延迟可达一天。队列按 `upload_time` 升序（FIFO）；临时失败项进 `--cooldown`（默认 180s）退避窗，避免坏盘霸占下载位。后台概览卡按 `trigger`（scan/download）分栏，`openms_sync_run` 结构不变；生产 crontab 由 `scripts/server-release.sh` 幂等注册并自动移除旧 `openms-sync-all.ts` 行。
 - 2026-11-10（6）：后台仪表盘新增「开源扫雷网录像同步」**首页概览卡**（张老师定：只做首页卡、10 秒轮询、纯只读、无任何干预操作）。新增 `openms_sync_run` 跑批记录表（写在 schema 内，生产由 `prisma db push` 加法建表）：每轮 `--apply` 写一行，按「每 5 条或 30s」更新心跳与计数、收口写 status/finished_at，`dry-run` 不写以免测试污染历史；脚本埋点见 `scripts/openms-sync-all.ts`。数据源 `src/lib/admin/openms-sync.ts` 实时聚合（不进 `unstable_cache`），只读接口 `GET /api/admin/openms-sync/status`（`requireAdminApi` + `no-store`），客户端 10s 轮询。生产 crontab 由 `scripts/server-release.sh` 幂等注册（每 10 分钟、`flock -n` 防重入、`--max-items 20`）。**不显示全量完成百分比**：对方 `unmapped_videos` 不返回 total，进度只显示本轮实际扫到的 ID 构成。

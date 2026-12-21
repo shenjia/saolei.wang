@@ -423,7 +423,8 @@ model VideoInfo {
   // 对局完成时刻（2026-12-03 张老师需求：全量落库 + 上传自动提取）：Unix 毫秒。
   // 来源＝录像文件头（EVF u64 结束时间戳 / MVF 开局墙钟+用时 / RMV 明文 TIMESTAMP），
   // 提取函数 lib/videofile.ts extractFinishedTime（上传与回填同一口径）。
-  // NULL＝文件头不携带（AVF 即 Arbiter 默认不写时间戳，占库 79%；pre-0.97 MVF）
+  // NULL＝文件头不携带（极少数旧版/损坏头；pre-0.97 MVF、部分站内 0.3–0.5 旧版 EVF；
+  // 2026-12-21 修正：AVF/Arbiter 实际带完成时刻，覆盖率约 99.7%，旧「100% 为空」判例系探针 bug）
   // 或头时间未通过合法性校验（完成时刻不在 [2006-01-01, 上传时刻+60min] 内）——绝不杜撰。
   // 用途：按真实打局时间做时间窗分析（上传时间会因「打完一批再传」失真）。
   finishedTime BigInt? @map("finished_time") @db.BigInt

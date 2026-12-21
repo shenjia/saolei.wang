@@ -349,7 +349,7 @@ const APIS: ApiDoc[] = [
       "status": 20,
       "uploadTime": 1753974216,
       "reviewTime": 1754020972,
-      "played_time": null,                              // 对局完成时刻（Unix 秒）；null = 文件头未携带（AVF/Arbiter 默认不写，存量约 79%）
+      "played_time": 1789999650,                        // 对局完成时刻（Unix 秒）；null = 文件头未携带（极少数旧版/损坏头）
       "realTime": 25100,
       "board3bv": 123,
       "3bvs": 4900,
@@ -374,7 +374,7 @@ const APIS: ApiDoc[] = [
 }`,
     notes: [
       "status：10=待审 / 20=已通过（屏蔽 0 不返回）",
-      "played_time：对局完成时刻（Unix 秒，与 uploadTime 同单位），2026-12-21 新增；从录像文件头提取（EVF 结束时间戳 / MVF 墙钟+用时 / RMV TIMESTAMP），文件头未携带时为 null（AVF/Arbiter 默认不写时间戳，存量约 79% 为 null），头时间未通过合法性校验（不在 [2006-01-01, 上传+60min] 窗口内）时同样为 null，绝不杜撰",
+      "played_time：对局完成时刻（Unix 秒，与 uploadTime 同单位），2026-12-21 新增；从录像文件头提取（EVF u64 结束时间戳 / AVF 括号段结束墙钟 / MVF 墙钟+用时 / RMV TIMESTAMP），文件头未携带时为 null（极少数旧版/损坏头），头时间未通过合法性校验（不在 [2006-01-01, 上传+60min] 窗口内）时同样为 null，绝不杜撰。存量已全量回填，AVF（Arbiter，占库约 79%）覆盖率约 99.7%",
       "noRecord: true = 运气盘（上传时 3BV 低于级别下限：初级<2、中级<30、高级<100），允许上传但所有成绩不被站内承认、不入排行/纪录（3bvs 恒为负值）",
       "fileUrl：录像文件（MVF/EVF 等）下载地址，前台「下载」按钮同款入口，直接 GET 即得文件本体（application/octet-stream），每次访问计一次下载；该路径全站限速 10 次/秒，批量拉取请自行排队",
       "metrics：cl 总点击（左+右+双）· ce 有效点击 · path 鼠标行程（16px/格折算）· ioe 效率（3BV/总点击）· stnb 判雷指标；null = 该录像重放指标尚未落盘",

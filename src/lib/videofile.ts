@@ -71,8 +71,10 @@ export async function openVideoStream(
  *   - MVF 0.97 / funny（Clone，~14%）：offset 74 起明文 月 日 年(int2LE) 时 分 秒
  *       · 2006/2007 版 offset 71；「lost head」版 offset 7；pre-0.97 无日期
  *   - RMV（Vienna，<0.1%）：明文 TIMESTAMP:<unix 秒>
- *   - AVF（Arbiter，~79%）：头有「[…|」时间戳槽位但 Arbiter 默认不写，
- *       全库 330,341 个文件 2013–2026 **逐个实测 100% 为空** → 恒 null
+ *   - AVF（Arbiter，~79%）：头「[玩家号|日.月.年.时:分:秒:万分秒|日.时:分:秒:万分秒|HS|B3BVT时间]」
+ *       括号段第二段直接是**完成时刻**（无需加 real_time）。⚠️ 2026-12-21 张老师拿格式文档
+ *       质疑后实测推翻旧判例：本地库抽样 300/301、生产 videos 抽样 100/100 均带时间戳——
+ *       旧口径「全库 330,341 文件 100% 为空」（99a289d0）是当时探针的 bug，不是文件真没写
  * 时区：MVF 记录的是玩家本机墙钟且无时区信息，本站用户几乎全在 +08:00，
  *       统一按 Asia/Shanghai 解释；EVF/RMV 是绝对时刻，无时区歧义。
  * 合法性：结果必须满足 0 < finished <= 上传时刻 + 60min（时钟漂移容差），
@@ -134,6 +136,25 @@ function readRmvFinished(buf: Buffer): number | null {
   return Number.isFinite(s) && s > 0 ? s * 1000 : null;
 }
 
+function readAvfFinished(buf: Buffer): number | null {
+  /* AVF 头时间戳段（2026-12-21 修，张老师提供格式文档）：prestamp 变长到 '['，
+     括号内「玩家号|日.月.年.时:分:秒:万分秒|日.时:分:秒:万分秒|HS|B{3BV}T{时间}」。
+     第二段（日.时:分:秒:万分秒）＝完成时刻，年/月取自第一段；本机墙钟无时区信息，
+     站内用户几乎全在 +08:00，统一按 Asia/Shanghai 解释（同 MVF 口径）。
+     万分秒字段（4 位 1/10000 秒）→ 毫秒 floor(/10)。⚠️ evfwrite.ts 的 parseAvfTimestamp
+     把该字段当毫秒用（3364→3364s 的 1/10 误差），勿照抄。
+     不定长搜索用完整正则（prestamp 二进制可能含 0x5b，但匹配不上完整模式不影响）。 */
+  const head = buf.subarray(0, 600).toString("latin1");
+  const m = /\[\d\|(\d{1,2})\.(\d{1,2})\.(\d{4})\.\d{1,2}:\d{2}:\d{2}:\d{1,6}\|(\d{1,2})\.(\d{1,2}):(\d{2}):(\d{2}):(\d{1,6})\|/.exec(head);
+  if (!m) return null;
+  /* 分组：1=开局日 2=开局月 3=年 4=完成日 5=时 6=分 7=秒 8=万分秒（第一段是 日.月.年） */
+  const mo = Number(m[2]), y = Number(m[3]);
+  const base = wallClockShanghai(y, mo, Number(m[4]), Number(m[5]), Number(m[6]), Number(m[7]));
+  if (base === null) return null;
+  const ms = base + Math.floor(Number(m[8]) / 10);
+  return Number.isFinite(ms) ? ms : null;
+}
+
 /**
  * 从录像文件头提取「本局完成时刻」（Unix 毫秒）。
  * @param buf     文件字节（只需头部，传入整文件亦可）
@@ -150,14 +171,15 @@ export function extractFinishedTime(
   let start: number | null = null;
   try {
     if (ext === "evf") start = readEvfFinished(buf);
+    else if (ext === "avf") start = readAvfFinished(buf);
     else if (ext === "mvf") start = readMvfFinished(buf);
     else if (ext === "rmv") start = readRmvFinished(buf);
-    else return null; // avf：全库实测时间戳槽位 100% 为空
+    else return null;
   } catch {
     return null;
   }
   if (start === null || !Number.isFinite(timeMs) || timeMs < 0) return null;
-  const finished = ext === "evf" ? start : start + timeMs;
+  const finished = ext === "evf" || ext === "avf" ? start : start + timeMs;
   /* 下限：完成时刻不得早于 2006-01-01（全站最早录像 2006-10，早于此只能是玩家本机时钟错——
      本地实测 92 条「2000 年完成、2007 年上传」）。完成早于上传本身合法（先打后传），
      不设「早于上传 N 天」上限，由使用方按需过滤 */
