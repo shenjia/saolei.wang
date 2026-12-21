@@ -39,6 +39,7 @@ export async function GET(req: Request) {
       id: bigint; level: string; user: bigint; hash: string; hash2: string | null; status: number;
       create_time: bigint; review_time: bigint | null;
       real_time: number; board_3bv: number; noflag: number; no_record: number;
+      finished_time: bigint | null;
       software: string; version: string; signature: string;
       cl: number | null; cl_left: number | null; cl_right: number | null;
       cl_double: number | null; ce: number | null; path: number | null;
@@ -47,6 +48,7 @@ export async function GET(req: Request) {
   >`
     SELECT v.id, v.level, v.user, v.hash, v.hash2, v.status, v.create_time, v.review_time,
            vi.real_time, vi.board_3bv, vi.noflag, vi.no_record, vi.software, vi.version, vi.signature,
+           vi.finished_time,
            m.cl, m.cl_left, m.cl_right, m.cl_double, m.ce, m.path, m.ioe, m.stnb
     FROM video v
     JOIN video_info vi ON vi.id = v.id
@@ -77,6 +79,9 @@ export async function GET(req: Request) {
       status: Number(r.status), // 10=待审 20=已通过（屏蔽 0 不返回）
       uploadTime: Number(r.create_time),
       reviewTime: r.review_time ? Number(r.review_time) : 0,
+      // 对局完成时刻（2026-12-21 张老师需求）：库内 finished_time 为 Unix 毫秒（文件头提取，
+      // NULL＝文件头不携带/校验未过，绝不杜撰），此处转 Unix 秒输出，与 uploadTime 同单位
+      playedTime: r.finished_time === null ? null : Math.floor(Number(r.finished_time) / 1000),
       realTime: rt,
       board3bv: bv,
       "3bvs": rt > 0 ? sign * Math.round((bv * 1000000) / rt) : 0,
