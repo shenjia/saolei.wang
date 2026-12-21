@@ -333,7 +333,7 @@ const APIS: ApiDoc[] = [
     path: "/api/public/v1/video_info",
     title: "录像详情（含重放指标 + 录像文件下载地址）",
     brief: "单个/批量录像全量公开数据 + 重放指标 + 文件下载地址",
-    desc: "返回录像全部已落盘公开数据：video_list 全部字段 + signature（录像内嵌玩家标识）+ metrics（离线重放引擎算得的落盘指标）+ fileUrl（前台同款文件下载地址）。",
+    desc: "返回录像全部已落盘公开数据：video_list 全部字段 + signature（录像内嵌玩家标识）+ metrics（离线重放引擎算得的落盘指标）+ fileUrl（前台同款文件下载地址）+ played_time（对局完成时刻）。",
     params: [{ name: "id", required: true, desc: "逗号分隔的录像 ID，最多 50 个" }],
     request: "GET /api/public/v1/video_info?id=328090",
     response: `{
@@ -349,6 +349,7 @@ const APIS: ApiDoc[] = [
       "status": 20,
       "uploadTime": 1753974216,
       "reviewTime": 1754020972,
+      "played_time": null,                              // 对局完成时刻（Unix 秒）；null = 文件头未携带（AVF/Arbiter 默认不写，存量约 79%）
       "realTime": 25100,
       "board3bv": 123,
       "3bvs": 4900,
@@ -373,6 +374,7 @@ const APIS: ApiDoc[] = [
 }`,
     notes: [
       "status：10=待审 / 20=已通过（屏蔽 0 不返回）",
+      "played_time：对局完成时刻（Unix 秒，与 uploadTime 同单位），2026-12-21 新增；从录像文件头提取（EVF 结束时间戳 / MVF 墙钟+用时 / RMV TIMESTAMP），文件头未携带时为 null（AVF/Arbiter 默认不写时间戳，存量约 79% 为 null），头时间未通过合法性校验（不在 [2006-01-01, 上传+60min] 窗口内）时同样为 null，绝不杜撰",
       "noRecord: true = 运气盘（上传时 3BV 低于级别下限：初级<2、中级<30、高级<100），允许上传但所有成绩不被站内承认、不入排行/纪录（3bvs 恒为负值）",
       "fileUrl：录像文件（MVF/EVF 等）下载地址，前台「下载」按钮同款入口，直接 GET 即得文件本体（application/octet-stream），每次访问计一次下载；该路径全站限速 10 次/秒，批量拉取请自行排队",
       "metrics：cl 总点击（左+右+双）· ce 有效点击 · path 鼠标行程（16px/格折算）· ioe 效率（3BV/总点击）· stnb 判雷指标；null = 该录像重放指标尚未落盘",
