@@ -4,9 +4,10 @@
 //   4 条遮罩弹窗 + 3 条直链，见 GuideFaq 组件
 // 2026-10-22：「扫雷术语介绍」改指站内独立页 /page/help/word（弹窗内容变长出滚动条），
 //   GROUPS 条目支持 link 字段（站内页优先于论坛帖）；论坛原帖 227 保留作历史资料
-// 2026-11-08 新增：知乎 MsPVZ.ZSW（张少武）专栏「Pro扫雷玩家的游戏技术推广」10 篇外链
+// 2026-11-08 新增：知乎 MsPVZ.ZSW（张少武）专栏「Pro扫雷玩家的游戏技术推广」外链
 //   （按内容归入基础入门/中级进阶；专栏共 17 篇，2 篇已被作者删除不挂，
 //   录像赏析类 3 篇与纪录盘点经张老师裁定不收录——教程页只收教程）
+// 2026-12-22 补录：减法公式应用实例（修正版）→ 基础入门末尾（张老师指定）
 
 import Link from "next/link";
 import GuideFaq from "@/components/GuideFaq";
@@ -24,6 +25,7 @@ const GROUPS: [string, [string, string, number | null, string?, string?][]][] = 
       ["关于数字1-7周围8格中雷的分布的各种形状", "杨萧杨", 8243],
       ["新手判雷上路（一）——初步认识减法公式及其衍生定式", "张少武", null, undefined, "https://zhuanlan.zhihu.com/p/27439584"],
       ["新手判雷上路（二）——121和1221定式变形", "张少武", null, undefined, "https://zhuanlan.zhihu.com/p/27550382"],
+      ["扫雷进阶玩家判雷核心——减法公式的应用实例（修正版）", "张少武", null, undefined, "https://zhuanlan.zhihu.com/p/28176578"],
     ],
   ],
   [
