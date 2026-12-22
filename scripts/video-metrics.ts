@@ -74,7 +74,11 @@ function arg(name: string): string | null {
   const hit = process.argv.find((a) => a.startsWith(`--${name}=`));
   return hit ? hit.slice(name.length + 3) : null;
 }
-const has = (name: string) => process.argv.includes(`--${name}`);
+// ⚠️ 必须是函数声明（提升）——assertOffPeak 在模块顶层同步调用，const 箭头函数会 TDZ 崩
+// （2026-12-22 判例：生产 14 点跑 --dist-only 直接 ReferenceError: Cannot access 'has'）
+function has(name: string): boolean {
+  return process.argv.includes(`--${name}`);
+}
 
 function readVideoFile(filepath: string): Uint8Array | null {
   // filepath 形如 /2007/01/05/xxx.mvf（相对 videos 根）
