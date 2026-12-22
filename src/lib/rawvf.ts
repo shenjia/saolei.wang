@@ -2,6 +2,8 @@
 // 旧版管线：C 解析器把 mvf/avf 转成 RawVF 文本行 → PHP Parser::format 提取结构化字段
 // 新版保持同样的两段式，便于与旧版 C 程序输出逐行 diff 校验
 
+import { replayCounts, type NormEvent } from "./replay-core";
+
 export interface ParsedVideo {
   level: string; // beg / int / exp（custom 会在上传校验时被拒）
   player: string; // 玩家签名（已从 gb2312 解码为 utf-8）
@@ -159,6 +161,35 @@ export function formatRawvf(result: string[]): ParsedVideo {
   const timeStr = String(formatted.time ?? "0");
   const timeMs = Math.floor(parseFloat(timeStr) * 1000);
 
+  const board = renderBoard(boardLines);
+  const marks = formatted.questionmarks === "on" || formatted.marks === "on";
+
+  // NF 判定（2026-12-22 张老师定：R 计数=0——按 flop 键态机回放后的有效右键计数，
+  // 与回放面板 Right 同源）。旧口径「事件流里按下过右键（存在 rc 行）即 FL」误伤
+  // chord/双击中落在已开格上的废右键：右键计数先涨后随双击回落，全程未插旗仍被判 FL
+  // （Winston2 2026-12-22 全站核验 1,816 条假 FL，判例 492020）。
+  // 回放异常时保守回退旧口径（出现 rc 行即 FL），绝不因判定挂掉解析。
+  let noflag: boolean;
+  try {
+    const width = Number(formatted.width);
+    const height = Number(formatted.height);
+    const mines = new Uint8Array(width * height);
+    let mineCount = 0;
+    for (let i = 0; i < mines.length; i++) {
+      mines[i] = board[i] === "*" ? 1 : 0;
+      if (mines[i]) mineCount++;
+    }
+    const evs: NormEvent[] = [];
+    for (const line of events) {
+      const m = /^(-?[\d.]+) (mv|lc|lr|rc|rr|mc|mr|sc|mt) (\d+) (\d+) \((\d+) (\d+)\)/.exec(line);
+      if (!m) continue;
+      evs.push({ ev: m[2] as NormEvent["ev"], x: +m[3] - 1, y: +m[4] - 1, px: +m[5], py: +m[6] });
+    }
+    noflag = replayCounts({ width, height, mines: mineCount, board: mines }, evs, { marks }).clRight === 0;
+  } catch {
+    noflag = !events.some((e) => e.indexOf("rc") > 0);
+  }
+
   return {
     level: String(formatted.level ?? "").slice(0, 3).toLowerCase(),
     // PHP 在此做 gb2312→utf-8；我们在二进制解析阶段已解码，这里直接透传
@@ -181,10 +212,9 @@ export function formatRawvf(result: string[]): ParsedVideo {
     timeMs,
     bbbv: formatted["3bv"] !== undefined ? Number(formatted["3bv"]) : null,
     solved3bv: formatted["solved3bv"] !== undefined ? Number(formatted["solved3bv"]) : null,
-    // 任一事件行含 'rc'（右键按下）即非 NF（strpos > 0，排除行首）
-    noflag: !events.some((e) => e.indexOf("rc") > 0),
-    marks: formatted.questionmarks === "on" || formatted.marks === "on",
-    board: renderBoard(boardLines),
+    noflag,
+    marks,
+    board,
     // 比赛标识（2026-11-14）：RawVF 的 Race: 行，无此行/空值归一为空串
     race: String(formatted.race ?? ""),
     events,
