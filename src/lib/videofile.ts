@@ -139,19 +139,28 @@ function readRmvFinished(buf: Buffer): number | null {
 function readAvfFinished(buf: Buffer): number | null {
   /* AVF 头时间戳段（2026-12-21 修，张老师提供格式文档）：prestamp 变长到 '['，
      括号内「玩家号|日.月.年.时:分:秒:万分秒|日.时:分:秒:万分秒|HS|B{3BV}T{时间}」。
-     第二段（日.时:分:秒:万分秒）＝完成时刻，年/月取自第一段；本机墙钟无时区信息，
-     站内用户几乎全在 +08:00，统一按 Asia/Shanghai 解释（同 MVF 口径）。
-     万分秒字段（4 位 1/10000 秒）→ 毫秒 floor(/10)。⚠️ evfwrite.ts 的 parseAvfTimestamp
-     把该字段当毫秒用（3364→3364s 的 1/10 误差），勿照抄。
+     第二段（日.时:分:秒:万分秒）＝完成时刻，只带「日」不带月/年——跨月局（开局上月、
+     结束落下月初）必须滚月：完成日<开局日 → 月+1（12 月→次年 1 月）。
+     2026-12-22 判例（张老师跨月审计）：210049 头「31.10.2021.23:59:03:4451|1.00:00:12:8801」
+     按开局月直配得 2021-10-01（旧站同款系统性错月）；另部分 AVF 变体结束段后省略「|」
+     直接接 B 段（139855「…:015B13T17.68」），旧正则要求结尾 \| 整体失配成 null。
+     本机墙钟无时区信息，站内用户几乎全在 +08:00，统一按 Asia/Shanghai 解释（同 MVF 口径）。
+     万分秒字段实测为「尾零省略」变长小数（按位数还原："015"=0.015s=15ms、"8801"=0.8801s；
+     2026-12-22 全库扫描裁决：头内起止差 vs real_time，右补零吻合 253,258 vs 定点 /10 252,112）。
+     ⚠️ evfwrite.ts 的 parseAvfTimestamp 把该字段当毫秒用（3364→3364s 的 1/10 误差），勿照抄。
      不定长搜索用完整正则（prestamp 二进制可能含 0x5b，但匹配不上完整模式不影响）。 */
   const head = buf.subarray(0, 600).toString("latin1");
-  const m = /\[\d\|(\d{1,2})\.(\d{1,2})\.(\d{4})\.\d{1,2}:\d{2}:\d{2}:\d{1,6}\|(\d{1,2})\.(\d{1,2}):(\d{2}):(\d{2}):(\d{1,6})\|/.exec(head);
+  const m = /\[\d\|(\d{1,2})\.(\d{1,2})\.(\d{4})\.\d{1,2}:\d{2}:\d{2}:\d{1,6}\|(\d{1,2})\.(\d{1,2}):(\d{2}):(\d{2}):(\d{1,6})(?:\||B)/.exec(head);
   if (!m) return null;
   /* 分组：1=开局日 2=开局月 3=年 4=完成日 5=时 6=分 7=秒 8=万分秒（第一段是 日.月.年） */
-  const mo = Number(m[2]), y = Number(m[3]);
+  let mo = Number(m[2]), y = Number(m[3]);
+  if (Number(m[4]) < Number(m[1])) {
+    mo += 1;
+    if (mo > 12) { mo = 1; y += 1; }
+  }
   const base = wallClockShanghai(y, mo, Number(m[4]), Number(m[5]), Number(m[6]), Number(m[7]));
   if (base === null) return null;
-  const ms = base + Math.floor(Number(m[8]) / 10);
+  const ms = base + Math.floor((Number(m[8]) * 1000) / Math.pow(10, m[8].length));
   return Number.isFinite(ms) ? ms : null;
 }
 
