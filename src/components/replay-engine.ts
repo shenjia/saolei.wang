@@ -11,7 +11,7 @@ import { mvfToRawvfBest } from "@/lib/mvf-best";
 import { rmvToRawvf } from "@/lib/rmv";
 import { evfToRawvf } from "@/lib/evf";
 import { formatRawvf } from "@/lib/rawvf";
-import { statsRows } from "@/lib/replay-core";
+import { statsRows, replayCounts, type NormEvent } from "@/lib/replay-core";
 
 /** 哨兵点判定：flop/EVF 生态盘外事件统一收敛点 (W*16, H*16)（348796 案口径；
  *  排行局 healLostGesture 自愈 / 服务端 resume 复位也写此点留痕）。
@@ -24,11 +24,41 @@ function isSentinelPx(px: number, py: number, cols: number, rows: number) {
   return px >= cols * 16 && py >= rows * 16;
 }
 
+/** 胜局事件定位（2026-12-22 张老师定「成绩＝胜局事件毫秒」）：flop 键态机一次
+ *  全量回放，winIdx 即胜局事件下标（openedSafe 首次开满）。败局/回放异常返回 -1：
+ *  终点语义回退旧逻辑。
+ *  动机（判例 270417）：Arbiter 胜局后仍录鼠标余波（胜局 77.07、文件尾 80.30），
+ *  旧终点取 max(最后事件, 库内值) 致胜局后时钟继续走 3.2s、面板 RTime 80.300
+ *  与标题 77.070 打架。 */
+function findWinIdx(
+  width: number,
+  height: number,
+  board: string,
+  marks: boolean,
+  normEvs: NormEvent[],
+): number {
+  try {
+    const N = width * height;
+    const mines = new Uint8Array(N);
+    let mineCount = 0;
+    for (let i = 0; i < N; i++)
+      if (board[i] === "*") {
+        mines[i] = 1;
+        mineCount++;
+      }
+    return replayCounts({ width, height, mines: mineCount, board: mines }, normEvs, { marks }).winIdx;
+  } catch {
+    return -1;
+  }
+}
+
 /** avf/mvf/rmv 二进制 → 回放数据；不可解析返回 null（调用方走 flop 兜底）。
- *  @param timeCsecOverride 库内权威用时（video_info.real_time，百分秒）——totalCsec
- *  （进度条总长/播放终点域）用它，缺省退回文件内 Time；页面标题成绩同一来源。
- *  @param timeMsOverride 库内权威用时原值（毫秒）——totalMs（面板 RTime 显示域）
- *  用它，避免 csec 域往返丢 5ms（2026-11-14 367056 案：round(7815/10)=782 →
+ *  终点语义（2026-12-22 张老师定「成绩＝胜局事件毫秒」）：胜局录像 totalCsec/totalMs
+ *  ＝胜局事件时刻（胜局后残余事件不推时钟）；败局/回放异常回退 max(最后事件, 库内值)。
+ *  @param timeCsecOverride 库内权威用时（video_info.real_time，百分秒）——胜局缺失
+ *  时作终点兜底；页面标题成绩同一来源。
+ *  @param timeMsOverride 库内权威用时原值（毫秒）——同上毫秒域镜像（面板 RTime
+ *  显示域），避免 csec 域往返丢 5ms（2026-11-14 367056 案：round(7815/10)=782 →
  *  ×10=7820 ≠ 7815）。
  *  2026-10-19 导出：管理后台审核页全屏播放器（AdminVideoPlayer）复用同一解析。 */
 export function parseReplayData(buf: Uint8Array, ext: string, timeCsecOverride?: number, timeMsOverride?: number): ReplayData | null {
@@ -50,7 +80,7 @@ export function parseReplayData(buf: Uint8Array, ext: string, timeCsecOverride?:
   if (!lines) return null;
   const v = formatRawvf(lines);
   if (!v.width || !v.height || !v.board || v.board.length !== v.width * v.height) return null;
-  const evs: ReplayEv[] = [];
+  const rows0: (ReplayEv & { norm: NormEvent })[] = [];
   let lastCsec = 0;
   let lastMs = 0;
   for (const line of v.events) {
@@ -62,18 +92,33 @@ export function parseReplayData(buf: Uint8Array, ext: string, timeCsecOverride?:
     if (!m) continue;
     const ms = Math.max(0, Math.round(parseFloat(m[1]) * 1000));
     const csec = Math.round(ms / 10);
-    evs.push({ csec, ms, ev: m[2], px: +m[5], py: +m[6] });
+    rows0.push({
+      csec,
+      ms,
+      ev: m[2],
+      px: +m[5],
+      py: +m[6],
+      // 0-based 格坐标并行副本：findWinIdx 的 replayCounts 用（evs 本体不带格坐标）
+      norm: { ev: m[2] as NormEvent["ev"], x: +m[3] - 1, y: +m[4] - 1, px: +m[5], py: +m[6] },
+    });
     if (csec > lastCsec) lastCsec = csec;
     if (ms > lastMs) lastMs = ms;
   }
-  if (!evs.length) return null;
-  evs.sort((a, b) => a.csec - b.csec); // 保险：解析器本就时序输出，稳定排序不破坏同刻顺序
-  // 终点取「最后事件」与「权威用时」的较大者：最后开格后计时器还走着，
-  // 停在 totalCsec 与真实对局节奏一致（练习页引擎用 s.csec 同理）。
-  // totalMs 是同一取大逻辑的毫秒域镜像——毫秒权威值优先（timeMsOverride），
-  // 缺省回文件内 timeMs；绝不经 csec 域往返（round 丢 5ms，367056 案）。
-  const totalCsec = Math.max(lastCsec, timeCsecOverride ?? Math.round(v.timeMs / 10));
-  const totalMs = Math.max(lastMs, timeMsOverride ?? v.timeMs);
+  if (!rows0.length) return null;
+  rows0.sort((a, b) => a.csec - b.csec); // 保险：解析器本就时序输出，稳定排序不破坏同刻顺序
+  const evs: ReplayEv[] = rows0;
+  const normEvs = rows0.map((r) => r.norm);
+  /* 2026-12-22 张老师定「成绩＝胜局事件毫秒」：播放终点/RTime 以胜局事件封顶——
+     胜局后残余事件（Arbiter 余波）不推时钟。败局/回放异常回退旧逻辑：
+     终点取「最后事件」与「权威用时」的较大者（最后开格后计时器还走着）。 */
+  const winIdx = findWinIdx(v.width, v.height, v.board, v.marks, normEvs);
+  /* winIdx 为 0 基事件下标（replayCounts 口径），直接对位 rows0 */
+  const totalCsec = winIdx >= 0
+    ? rows0[winIdx].csec
+    : Math.max(lastCsec, timeCsecOverride ?? Math.round(v.timeMs / 10));
+  const totalMs = winIdx >= 0
+    ? rows0[winIdx].ms
+    : Math.max(lastMs, timeMsOverride ?? v.timeMs);
   return {
     w: v.width,
     h: v.height,

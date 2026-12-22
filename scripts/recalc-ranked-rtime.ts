@@ -1,8 +1,11 @@
-// 排行录像成绩口径修正（2026-10-30 张老师定：落库成绩 ＝ flop 播放器显示 ＝ 事件流末端毫秒）
-// 配套 EVF 头部重写脚本（服务器 /tmp/evf-rewrite.mjs）的库内定点重算：
-//   ① video_info.real_time → 事件流末端毫秒（清单给定）
+// 排行录像成绩口径修正（2026-12-22 张老师定：落库成绩＝flop 播放器显示＝胜局事件毫秒，
+// 取代 2026-10-30 的「事件流末端」口径——Arbiter 胜局后仍录鼠标余波，判例 270417
+// 胜局 77.07/文件尾 80.30；119764/134808 旧站 score 与胜局事件错位 50ms/270ms）。
+// 配套扫描脚本 scripts/win-time-scan.ts（--out TSV 即本清单）；库内定点重算：
+//   ① video_info.real_time → 胜局事件毫秒（清单给定）
 //   ② video_scores_{level}(_nf) 的 score_time / score_3bvs 重算
 //   ③ 受影响用户 user_scores(_nf) 聚合重算（best time/3bvs + sum，口径与 lib/review.ts 一致）
+//   ④ Redis 详情缓存 vd:{id} 批量失效（2026-12-18 铁律：改 real_time 的写路径必挂）
 // ⚠️ 跑完后仍需手工执行（见尾部输出提示）：
 //    video-metrics --ids-file=...（video_metrics 全指标 + 分位 + 排名重排）
 //    scripts/sync/rebuild-user-stnb.ts（STNB 榜全量重建）
@@ -13,6 +16,7 @@
 //   清单格式：每行 `id<TAB>tailMs`（dry-run 缺省只打印，--apply 才写库）
 import { readFileSync } from "fs";
 import { prisma } from "../src/lib/db";
+import { invalidateVideoDetailCache } from "../src/lib/videocache";
 import { MIN_3BV_FOR_3BVS, VIDEO_LEVELS, type VideoLevel } from "../src/lib/config";
 
 const listArg = process.argv.find((a) => a.startsWith("--list="));
@@ -44,6 +48,7 @@ const tailMap = new Map(items);
 
 if (!apply) console.log("== dry-run（--apply 才写库）==");
 const affected = new Set<string>(); // `${user}:${nf}`
+const touchedIds: number[] = []; // real_time 实际变化的录像 id（缓存失效面）
 for (const [id, tailMs] of items) {
   const r = rowMap.get(id);
   if (!r) { console.log(`跳过 ${id}：video 行不存在`); continue; }
@@ -58,6 +63,7 @@ for (const [id, tailMs] of items) {
      nf 归属以表为准而非录像 noflag —— 免疫脏数据错位。两张表都尝试更新，
      行在哪个表就更新哪个（返回行数应恰为 1，双非 0 告警） */
   affected.add(`${r.user}:${r.noflag}`);
+  if (r.real_time !== tailMs) touchedIds.push(id);
   await prisma.$executeRawUnsafe(`UPDATE video_info SET real_time = ? WHERE id = ?`, tailMs, id);
   for (const table of [`video_scores_${level}`, `video_scores_${level}_nf`]) {
     const n = await prisma.$executeRawUnsafe(
@@ -130,6 +136,14 @@ for (const key of affected) {
     ...vals, BigInt(userS),
   );
   console.log(`user_scores${nf ? "_nf" : ""} user=${userS} 更新 ${res} 行（sum_time=${merged.sumTime}）`);
+}
+
+/* ---- Redis 详情缓存失效（2026-12-18 铁律：改 real_time 的写路径必挂 vd:{id}）---- */
+if (touchedIds.length) {
+  for (let i = 0; i < touchedIds.length; i += 500) {
+    await invalidateVideoDetailCache(...touchedIds.slice(i, i + 500));
+  }
+  console.log(`Redis 详情缓存失效 ${touchedIds.length} 条`);
 }
 
 console.log("\n✅ 定点重算完成。后续手工步骤：");

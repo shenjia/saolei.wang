@@ -6,7 +6,7 @@
 // 用法: env -u NODE_OPTIONS node --experimental-transform-types \
 //         --import ./scripts/sync/ts-extension-loader.mjs scripts/sync/parse-videos.ts ...
 import { registerHooks } from "node:module";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -16,6 +16,15 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const SRC_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../src");
 
 registerHooks({
+  // .tsx 剥类型（2026-12-22）：--experimental-transform-types 只认 .ts，脚本链引到
+  // replay-shared.tsx 这类无 JSX 共享件时需手动按 module-typescript 交给内置剥类型
+  load(url, context, nextLoad) {
+    if (url.endsWith(".tsx")) {
+      const src = readFileSync(fileURLToPath(url), "utf8");
+      return { format: "module-typescript", source: src, shortCircuit: true };
+    }
+    return nextLoad(url, context);
+  },
   resolve(specifier, context, nextResolve) {
     if (specifier.startsWith("@/")) {
       const base = path.join(SRC_ROOT, specifier.slice(2));
@@ -24,10 +33,12 @@ registerHooks({
       }
     }
     if (specifier.startsWith(".") && !/\.[cm]?[jt]s$/.test(specifier)) {
-      try {
-        return nextResolve(specifier + ".ts", context);
-      } catch {
-        /* 落回原样 */
+      for (const ext of [".ts", ".tsx"]) {
+        try {
+          return nextResolve(specifier + ext, context); // .tsx 回退（2026-12-22）：replay-engine.ts 引 ./replay-shared 实证
+        } catch {
+          /* 落回下个候选 */
+        }
       }
     }
     // Node ESM 要求显式扩展名：裸包名子路径（如 next/cache）补 .js

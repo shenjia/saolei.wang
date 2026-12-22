@@ -77,6 +77,10 @@ export interface ReplayCounts {
    * 胜局恒等于全盘 3BV，未完成局只算真实开到的部分
    */
   solvedBv: number;
+  /** 胜局事件序号（2026-12-22 张老师定「成绩＝胜局事件毫秒」）：openedSafe 首次
+   *  ≥ safeTotal 的事件下标；-1＝败局/未胜。调用方用它取该事件的毫秒作成绩，
+   *  代替事件流末端/头部 Time（Arbiter 胜局后仍录鼠标余波，判例 270417） */
+  winIdx: number;
 }
 
 /** AVF 鼠标字节码 → 事件名（与 avf.ts 解析器 / avfwrite.ts 生成器同一约定） */
@@ -235,9 +239,16 @@ export function replayCounts(
   let marks = opts?.marks ?? false;
   const noflag = opts?.noflag ?? false;
   let over = false; // Win/Lose 后事件无效（flop performEvent 守卫）
+  /* 胜局事件序号（2026-12-22 张老师定「成绩＝胜局事件毫秒」）：openedSafe 首次
+     ≥ safeTotal 的事件下标，-1＝败局/未胜。胜局后残余事件（Arbiter 鼠标余波，
+     判例 270417 胜局 77.07 文件尾 80.30）不改变本值——成绩取该事件毫秒而非
+     事件流末端或头部 Time（录制停止点）。 */
+  let winIdx = -1;
+  let evIdx = -1;
   const safeTotal = N - board.mines;
 
   for (const e of events) {
+    evIdx++;
     if (over) break;
     // 哨兵事件（盘外统一收敛点，语义同 VideoReplay.tsx isSentinelPx）：行程/跨格
     // **彻底透明**——不计、不跨、锚点保留（411177 案，2026-11-22 张老师报 crossings
@@ -360,7 +371,10 @@ export function replayCounts(
         lp = lv = sv = true;
         break;
     }
-    if (openedSafe >= safeTotal) over = true; // Win
+    if (openedSafe >= safeTotal) {
+      over = true; // Win
+      winIdx = evIdx;
+    }
     if (dead) over = true; // Blast → Lose
   }
 
@@ -431,6 +445,7 @@ export function replayCounts(
     flags,
     flagged,
     solvedBv,
+    winIdx,
   };
 }
 

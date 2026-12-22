@@ -13,7 +13,10 @@ export interface ParsedVideo {
   width: number;
   height: number;
   mines: number;
-  timeMs: number; // real_time（毫秒）
+  timeMs: number; // real_time（毫秒）＝胜局事件毫秒（2026-12-22 张老师定；败局/回放异常回退头部 Time）
+  /** 胜局事件毫秒原值（winIdx 对应事件；败局/回放异常＝null）——扫描/重算工具需要
+   *  显式区分「胜局毫秒」与「头部 Time 兜底」，不能吃 timeMs 的合并结果 */
+  winMs: number | null;
   bbbv: number | null; // 3BV（pre-0.97 录像没有该信息时为 null）
   solved3bv: number | null;
   noflag: boolean;
@@ -169,7 +172,11 @@ export function formatRawvf(result: string[]): ParsedVideo {
   // chord/双击中落在已开格上的废右键：右键计数先涨后随双击回落，全程未插旗仍被判 FL
   // （Winston2 2026-12-22 全站核验 1,816 条假 FL，判例 492020）。
   // 回放异常时保守回退旧口径（出现 rc 行即 FL），绝不因判定挂掉解析。
+  // 同一次回放顺带定位胜局事件（2026-12-22 张老师定「成绩＝胜局事件毫秒」）：
+  // 头部 Time 是录制停止点（Arbiter 胜局后仍录鼠标余波，判例 270417 头 80.30 /
+  // 胜局 77.07），timeMs 取胜局事件毫秒；败局/回放异常回退头部 Time。
   let noflag: boolean;
+  let winMs: number | null = null;
   try {
     const width = Number(formatted.width);
     const height = Number(formatted.height);
@@ -180,12 +187,16 @@ export function formatRawvf(result: string[]): ParsedVideo {
       if (mines[i]) mineCount++;
     }
     const evs: NormEvent[] = [];
+    const evMs: number[] = [];
     for (const line of events) {
       const m = /^(-?[\d.]+) (mv|lc|lr|rc|rr|mc|mr|sc|mt) (\d+) (\d+) \((\d+) (\d+)\)/.exec(line);
       if (!m) continue;
       evs.push({ ev: m[2] as NormEvent["ev"], x: +m[3] - 1, y: +m[4] - 1, px: +m[5], py: +m[6] });
+      evMs.push(Math.max(0, Math.round(parseFloat(m[1]) * 1000)));
     }
-    noflag = replayCounts({ width, height, mines: mineCount, board: mines }, evs, { marks }).clRight === 0;
+    const counts = replayCounts({ width, height, mines: mineCount, board: mines }, evs, { marks });
+    noflag = counts.clRight === 0;
+    if (counts.winIdx >= 0 && counts.winIdx < evMs.length) winMs = evMs[counts.winIdx];
   } catch {
     noflag = !events.some((e) => e.indexOf("rc") > 0);
   }
@@ -209,7 +220,8 @@ export function formatRawvf(result: string[]): ParsedVideo {
     width: Number(formatted.width),
     height,
     mines: Number(formatted.mines),
-    timeMs,
+    timeMs: winMs ?? timeMs,
+    winMs,
     bbbv: formatted["3bv"] !== undefined ? Number(formatted["3bv"]) : null,
     solved3bv: formatted["solved3bv"] !== undefined ? Number(formatted["solved3bv"]) : null,
     noflag,
