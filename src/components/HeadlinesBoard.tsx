@@ -200,7 +200,6 @@ export async function HeadlinesBoard({
         title={metaOf(metas, i).title}
         classic={metaOf(metas, i).classic}
         rank={i + 1}
-        topTag={row.kind === "news" ? row.top : undefined}
       />
     ) : (
       tourRowNode(row, metaOf(metas, i), i + 1)
@@ -217,7 +216,6 @@ export async function HeadlinesBoard({
         title={meta.title}
         classic={meta.classic}
         rank={i + 1}
-        topTag={row.top}
       />
     ) : null;
   });
@@ -229,7 +227,7 @@ export async function HeadlinesBoard({
       <span
         className="star_help"
         data-tip={t(
-          "从首页新闻与比赛中精选四类内容：①中级 / 高级时间、各级别 3BV/s 进入全站 TOP200（初级时间纪录不上头条）、STNB 进入全站 TOP50 的新纪录；②各级别刷新全站 3BV 最大或最小界限的录像；③比赛动态与最佳成绩：报名、开赛、结束（含冠军）以及各比赛最近三条第一名成绩刷新；④刷出 SUB 标签（SUB100~SUB30）的高级时间纪录。同人同级别只留综合分最高的一条，同比赛只留最好成绩一条，按“TOP质量系数（1.4 − 0.2·lg(TOP排名)，限 0.7~1.4）÷ 动态天数^1.2”排序取前 9 条：质量越高，停留时间越长；带 TOP 金标的行另按名次加权（×(1+1/名次)），排名越高留得越久。"
+          "从首页新闻与比赛中精选四类内容：①中级 / 高级时间、各级别 3BV/s 进入全站 TOP200（初级时间纪录不上头条）、STNB 进入全站 TOP50 的新纪录；②各级别刷新全站 3BV 最大或最小界限的录像；③比赛动态与最佳成绩：报名、开赛、结束（含冠军）以及各比赛最近三条第一名成绩刷新；④刷出 SUB 标签（SUB100~SUB30）的高级时间纪录。同人同级别只留综合分最高的一条，同比赛只留最好成绩一条，按“TOP质量系数（1.4 − 0.2·lg(TOP排名)，限 0.7~1.4）÷ 动态天数^1.2”排序取前 9 条：质量越高，停留时间越长。"
         )}
       >
         <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">

@@ -53,7 +53,7 @@ function ordinalEn(n: number): string {
   return `${n}${(["th", "st", "nd", "rd"] as const)[n % 10] ?? "th"}`;
 }
 
-export function NewsCellView({ news, title, classic, rank, topTag }: { news: NewsItem; title: string; classic?: { name: string; color: string } | null; rank?: number; /** 单项 TOP10 金标（2026-12-23 张老师需求）：仅头条板块由查询层算好传入，新闻流不传不显示 */ topTag?: { rank: number; metric: "time" | "3bvs" | "stnb" } }) {
+export function NewsCellView({ news, title, classic, rank }: { news: NewsItem; title: string; classic?: { name: string; color: string } | null; rank?: number; /** 头条行首编号，仅头条板块传 */ }) {
                                                                                                                                              const tr = useTR();
   const locale = useLocale();
   const d = news.details as {
@@ -277,32 +277,16 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
                 </span>
               </span>
             )}
-            {/* 单项 TOP10 金标（2026-12-23 张老师需求）：Time/3BV/s/STNB 单项进全站前 10 的
-                头条行尾金色「TOPN」徽标，hover 上方 DOM 气泡「全站X级XXXX第N位」
-                （xn_tip 同款——data-tip 伪元素在 td 环境计算样式正常但不画，2026-12-12 判例）。
-                topTag 仅头条板块由查询层 rankInDesc 算好传入，新闻流不传不显示；
-                ②BV 界限合成行走上方 bvExtreme 分支，天然无此标 */}
-            {topTag && (
-              <span className="topn_tag">
-                TOP {topTag.rank}
-                <span className="topn_tag_tip" aria-hidden="true">
-                  {tr("全站{lv}{metric}第{n}位", {
-                    lv: tr(LEVEL_NAMES[(d.lv ?? "exp") as VideoLevel] ?? d.lv ?? ""),
-                    // metric 名随语言：zh「时间」en「Time」；3BV/s、STNB 中英同形
-                    metric: topTag.metric === "time" ? (locale === "en" ? "Time" : "时间") : topTag.metric === "3bvs" ? "3BV/s" : "STNB",
-                    n: locale === "en" ? ordinalEn(topTag.rank) : topTag.rank,
-                  })}
-                </span>
-              </span>
-            )}
+            {/* 单项 TOP10 金标已于 2026-12-24 张老师要求整体下线（topTag prop 与
+                type=60 行的快照 top 徽标一并移除——首页新闻不应出现任何 TOP 标签），
+                查询层 top 名次数据保留（仍参与头条综合分加权，只影响排序不影响显示） */}
           </>
         )}
         {/* STNB 纪录新闻（type=60，2026-12-23 张老师需求）：个人 STNB 纪录且进该级别
             全站 TOP200（rating 页同源池，写入点 stnbnews.ts 定名次）才发——「额外」于
             时间/3BV/s 纪录动态，不参与同人合并（recordTimes24h 恒 0）。
             渲染同破纪录行形态：STNB 原值一位小数（全站 fmtMetric 口径）、
-            提升值 ▲（STNB 越高越强）、行尾金色 TOP{n} 徽标（topn_tag 同款，
-            hover 上方 DOM 气泡——data-tip 伪元素在 td 环境不画，2026-12-12 判例） */}
+            提升值 ▲（STNB 越高越强）；行尾 TOP{n} 徽标已于 2026-12-24 张老师要求移除 */}
         {news.type === NEWS_TYPE.STNB_RECORD && news.author && (
           <>
             {authorCells}
@@ -320,20 +304,6 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
                 <span className="delta">
                   <DeltaArrow dir="up" />
                   {Math.abs((d.cr ?? 0) - (d.or ?? 0)).toFixed(1)}
-                </span>
-              </span>
-            )}
-            {/* 快照 top 是收录闸名次（stnbnews.ts TOP200 口径，TOP35 也会写）——
-                金标只认全站前 10（2026-12-23 张老师指正），>10 不挂标 */}
-            {typeof d.top === "number" && d.top > 0 && d.top <= 10 && (
-              <span className="topn_tag">
-                TOP {d.top}
-                <span className="topn_tag_tip" aria-hidden="true">
-                  {tr("全站{lv}{metric}第{n}位", {
-                    lv: tr(LEVEL_NAMES[(d.lv ?? "exp") as VideoLevel] ?? d.lv ?? ""),
-                    metric: "STNB",
-                    n: locale === "en" ? ordinalEn(d.top) : d.top,
-                  })}
                 </span>
               </span>
             )}
