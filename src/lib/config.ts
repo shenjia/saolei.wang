@@ -433,6 +433,12 @@ export const VIDEO_STATUS_NAMES: Record<number, string> = {
 // （上传下限 30/100 本就高于 4，该值对中/高级实际不约束）。
 export const MIN_3BV_FOR_3BVS: Record<VideoLevel, number> = { beg: 10, int: 4, exp: 4 };
 
+// STNB 成绩参与门槛（2026-12-23 张老师定）：3BV<10 的图 STNB 不算（不分级别统一 10）——
+// STNB 榜 user_stnb_best 池、STNB 纪录新闻发布闸、列表 STNB 排序限界、头条跨项 STNB
+// 名次资格统一用此值。中/高级上传下限 30/100 本就高于 10，生产无 3BV 4~9 的过审盘，
+// 对存量池零行为变化（纯口径显式化）。
+export const MIN_3BV_FOR_STNB = 10;
+
 // 无效 3BV/s 的 hover 气泡文案（2026-10-13 张老师要求：hover 删除线成绩弹气泡说明无效原因）。
 // 录像详情页与排行表共用同一条文案，改文案只改这里。
 export const INVALID_3BVS_TIP = "因为3BV太小，运气成分过高，该3BV/s成绩不被承认";

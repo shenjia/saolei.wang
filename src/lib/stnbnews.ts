@@ -26,7 +26,7 @@
 // 绝不能把审核事务 / 指标补算带崩。
 
 import { prisma } from "./db";
-import { NEWS_TYPE, MIN_3BV_FOR_3BVS, VIDEO_STATUS } from "./config";
+import { NEWS_TYPE, MIN_3BV_FOR_STNB, VIDEO_STATUS } from "./config";
 import { publishNews } from "./news";
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -53,9 +53,7 @@ export async function publishStnbRecordNewsIfNeeded(db: Db, videoId: number): Pr
     const level = v.level;
     // ① 胜局入池口径（运气盘 noRecord 整个跳过，同审核 REVIEWED 分支）
     if (v.status !== VIDEO_STATUS.REVIEWED || !level || info.noRecord || m.stnb <= 0) return;
-    const lim =
-      level === "beg" ? MIN_3BV_FOR_3BVS.beg : level === "int" ? MIN_3BV_FOR_3BVS.int : MIN_3BV_FOR_3BVS.exp;
-    if (info.board3bv < lim) return;
+    if (info.board3bv < MIN_3BV_FOR_STNB) return; // 2026-12-23 张老师定：3BV<10 的图 STNB 不算
     const uid = BigInt(v.user);
     // ② 个人纪录（严格更优）：本人该级别其余过审胜局的最好 STNB
     const prevRows = await db.$queryRaw<{ best: number | null }[]>`
@@ -65,7 +63,7 @@ export async function publishStnbRecordNewsIfNeeded(db: Db, videoId: number): Pr
       JOIN video_info vi2 ON vi2.id = v2.id
       WHERE v2.\`user\` = ${uid} AND v2.level = ${level} AND v2.id <> ${id}
         AND v2.status = ${VIDEO_STATUS.REVIEWED} AND m2.stnb > 0
-        AND vi2.board_3bv >= ${lim} AND vi2.no_record = 0
+        AND vi2.board_3bv >= ${MIN_3BV_FOR_STNB} AND vi2.no_record = 0
     `;
     const prev = prevRows[0]?.best ?? 0;
     if (!(m.stnb > prev)) return;

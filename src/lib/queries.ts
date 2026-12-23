@@ -23,6 +23,7 @@ import {
   LEVEL_MIN_3BV,
   LEVEL_NAMES,
   MIN_3BV_FOR_3BVS,
+  MIN_3BV_FOR_STNB,
   UNREACHABLE_3BV,
   NEWS_FEED_EXCLUDED,
   NEWS_HOME_TYPES,
@@ -1421,9 +1422,10 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
   const orv = newsOrNumSql("n");
   const newsSql =
     `SELECT n.id AS id, n.\`user\` AS uid, n.create_time AS ct, v.level AS lv,` +
-    ` vm.stnb AS sn, ${od} AS od, ${cr} AS cr, ${orv} AS orv, ${newsTopSql("n")} AS tp` +
+    ` vm.stnb AS sn, vi.board_3bv AS b3bv, ${od} AS od, ${cr} AS cr, ${orv} AS orv, ${newsTopSql("n")} AS tp` +
     ` FROM news n LEFT JOIN video v ON v.id = n.reference` +
     ` LEFT JOIN video_metrics vm ON vm.id = n.reference` +
+    ` LEFT JOIN video_info vi ON vi.id = n.reference` +
     ` WHERE (${base.conds.join(" AND ")}) AND ${hc.cond}` +
     ` ORDER BY n.create_time DESC, n.id DESC LIMIT 400`;
   // ② BV 界限独立 video 路（2026-12-13 张老师定；2026-12-18 改「只允许严格更优」）：
@@ -1437,7 +1439,7 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
   const [newsRows, ranks, bvHolders] = await Promise.all([
     prisma.$queryRawUnsafe<{
       id: bigint; uid: bigint; ct: bigint; lv: string | null;
-      sn: number | null; od: string | null; cr: number | null; orv: number | null; tp: number | null;
+      sn: number | null; b3bv: number | null; od: string | null; cr: number | null; orv: number | null; tp: number | null;
     }[]>(newsSql, ...base.params, ...hc.params),
     loadRankTables(),
     prisma.$queryRawUnsafe<{
@@ -1504,8 +1506,16 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
       topRank = rk;
     }
     const snV = r.sn ?? 0;
-    // STNB 维度只参与综合分（rank），不进 topMetric/topRank（张老师 2026-12-23 指正）
-    if (snV > 0 && validLv && gate.stnb200[validLv] > 0 && snV >= gate.stnb200[validLv]) {
+    // STNB 维度只参与综合分（rank），不进 topMetric/topRank（张老师 2026-12-23 指正）。
+    // 且须先过 STNB 参与资格：3BV<10 的图 STNB 不算（张老师同日定）——ranks.stnb
+    // 来自 user_stnb_best 池（已按 MIN_3BV_FOR_STNB 过滤），本盘若不入池资格
+    // （如 3BV=2 的 0.335s 初级盘）在池数组里算出的名次是「虚名次」，
+    // 既不给金标也不能让它抬综合分。
+    const b3v = r.b3bv == null ? 0 : Number(r.b3bv);
+    if (
+      snV > 0 && validLv && gate.stnb200[validLv] > 0 && snV >= gate.stnb200[validLv] &&
+      b3v >= MIN_3BV_FOR_STNB
+    ) {
       rank = Math.min(rank, rankInDesc(ranks.stnb[validLv], snV));
     }
     const subG = subMilestone(odV, r.lv ?? undefined, orvV, crV);
@@ -1693,11 +1703,13 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
 //        行 TOP50 闸（撤 PERSON_RECORD 泛化 stnb200 分支），行集变升键。
 //    v23：2026-12-23 张老师定「带金标行加权，排名越高留得越久」——综合分 ×(1+1/名次)，
 //        且金标只认本行 od 单项名次（type=60 行用 details.top 快照），分值变升键。
+//    v24：2026-12-23 张老师定「3BV<10 的图 STNB 不算」——跨项 STNB 名次加池资格判断
+//        （不入池盘不再虚抬综合分，/video/495979 判例），分值变升键。
 /** 首页头条板块（2026-12-12 四类口径）：rows=全部档统一动态排序前 9；
  *  subRows=晋升档独立列表（SUB 候选同算法重排前 9，12-12 五轮定）；
  *  compRows=比赛档独立列表（③⑤⑥按动态时刻倒序前 9，不与新闻抢席位） */
 export async function getHomeHeadlines(salt = ""): Promise<{ rows: HeadlineRow[]; subRows: HeadlineRow[]; compRows: HeadlineRow[] }> {
-  return readBoard("home-headlines-v23", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
+  return readBoard("home-headlines-v24", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
 }
 registerPreheat("home-headlines", REVALIDATE_HOME_CACHE, () => getHomeHeadlines());
 
@@ -2854,16 +2866,19 @@ function videoListConds(opts: {
   if (win) conds.push(`vi.real_time >= ${win[0]} AND vi.real_time < ${win[1]}`);
   if (bv !== null) conds.push(`vi.board_3bv = ${bv}`);
   if (order === "time" || order === "3bvs" || order === "stnb") conds.push(`vi.real_time > 0`);
-  // 运气盘限界（2026-10-20 张老师定：STNB 与 3BV/s 同口径，初级 3BV<10 不参与排行）：
-  // 3bvs 与 stnb 共用 MIN_3BV_FOR_3BVS（初 10 / 中 4 / 高 4）——不限则初级 3BV=2 的
-  // 0.09s 秒开盘 STNB 4316 会霸榜（STNB 榜同理，见 fetchStnbCollection）。
+  // 运气盘限界（2026-10-20 张老师定：初级 3BV<10 不参与排行；2026-12-23 张老师定
+  // STNB 独立下限统一 10——3BV<10 的图 STNB 不算，见 MIN_3BV_FOR_STNB）：
+  // 3bvs 用 MIN_3BV_FOR_3BVS（初 10 / 中 4 / 高 4）、stnb 用 MIN_3BV_FOR_STNB（统一 10）——
+  // 不限则初级 3BV=2 的 0.09s 秒开盘 STNB 4316 会霸榜（STNB 榜同理，见 fetchStnbCollection）。
   // 2026-10-20 修复：bv 精确筛选时跳过限界——用户已锁定 3BV 集合（如初级 3BV=5 的
   // 定向列表），限界与筛选矛盾会把行全部滤空（线上点 3BVS/STNB「录像消失」根因）；
   // 无效成绩由渲染层处理（videoScores 低于限界记负值显示删除线，口径一致）
-  if ((order === "3bvs" || order === "stnb") && bv === null)
+  if (order === "3bvs" && bv === null)
     conds.push(
       `vi.board_3bv >= CASE v.level WHEN 'beg' THEN ${MIN_3BV_FOR_3BVS.beg} WHEN 'int' THEN ${MIN_3BV_FOR_3BVS.int} ELSE ${MIN_3BV_FOR_3BVS.exp} END`
     );
+  if (order === "stnb" && bv === null)
+    conds.push(`vi.board_3bv >= ${MIN_3BV_FOR_STNB}`);
   if (order === "comments") conds.push(`vs.comments > 0`);
   if (order === "clicks") conds.push(`vs.clicks > 0`);
   // 运气盘不按成绩排序（2026-11-02 张老师定）：no_record=1 的盘所有成绩划线无效，
@@ -5762,9 +5777,10 @@ export interface StnbRankingResult {
 // 口径（2026-10-20）：
 //   · 录像须已通过审核（v.status=20 胜局）+ 用户正常（u.status=0），与 BV 榜同口径
 //   · 每级取历史最高 STNB（video_metrics.stnb，与录像评级「判雷」轴同源）
-//   · 运气盘限界与 3BV/s 成绩同款（MIN_3BV_FOR_3BVS：初 10 / 中 4 / 高 4；
-//     中高级上传下限 30/100 本就高于 4，实际只约束初级——不限则 3BV=2 的 0.09s
-//     秒开盘 STNB 4316 会霸榜，实测限界内 top 为 473.7）
+//   · 运气盘限界 MIN_3BV_FOR_STNB（2026-12-23 张老师定统一 10——3BV<10 的图 STNB
+//     不算；原与 3BV/s 同款初 10/中 4/高 4，中高级上传下限 30/100 本就高于限界，
+//     生产无 3BV 4~9 过审盘，改 10 零行为变化。不限则 3BV=2 的 0.09s 秒开盘
+//     STNB 4316 会霸榜，实测限界内 top 为 473.7）
 //   · 默认混合统计；nf=true 时仅取 noflag=1，并使用独立缓存/落盘表
 //   · 每级最优盘（成绩点击跳对应录像 + hover 气泡）：GROUP_CONCAT 组内按
 //     stnb DESC, id ASC 排序取第一个（同分取注册序影像 id 较小者，与排序口径一致）。
@@ -5823,9 +5839,10 @@ function inflateStnbRow(c: StnbCompactRow): StnbRankingEntry {
 // 口径不变（与落盘表写入完全同源）：
 //   · 录像须已通过审核（v.status=20 胜局）+ 用户正常（u.status=0），与 BV 榜同口径
 //   · 每级取历史最高 STNB（video_metrics.stnb，与录像评级「判雷」轴同源）
-//   · 运气盘限界与 3BV/s 成绩同款（MIN_3BV_FOR_3BVS：初 10 / 中 4 / 高 4；
-//     中高级上传下限 30/100 本就高于 4，实际只约束初级——不限则 3BV=2 的 0.09s
-//     秒开盘 STNB 4316 会霸榜，实测限界内 top 为 473.7）
+//   · 运气盘限界 MIN_3BV_FOR_STNB（2026-12-23 张老师定统一 10——3BV<10 的图 STNB
+//     不算；原与 3BV/s 同款初 10/中 4/高 4，中高级上传下限 30/100 本就高于限界，
+//     生产无 3BV 4~9 过审盘，改 10 零行为变化。不限则 3BV=2 的 0.09s 秒开盘
+//     STNB 4316 会霸榜，实测限界内 top 为 473.7）
 //   · 默认混合统计；nf=true 时仅取 noflag=1，并使用独立缓存/落盘表
 //   · 每级最优盘（成绩点击跳对应录像 + hover 气泡）：组内 stnb DESC, id ASC
 //     排序取第一个（同分取注册序影像 id 较小者，与排序口径一致）。
@@ -5921,10 +5938,7 @@ const fetchStnbCompact = unstable_cache(
           JOIN video_info vi ON vi.id = m.id
         WHERE v.status = ${VIDEO_STATUS.REVIEWED} AND m.stnb > 0 AND vi.no_record = 0
           ${nf ? Prisma.sql`AND vi.noflag = 1` : Prisma.empty}
-          AND vi.board_3bv >= CASE v.level
-            WHEN 'beg' THEN ${MIN_3BV_FOR_3BVS.beg}
-            WHEN 'int' THEN ${MIN_3BV_FOR_3BVS.int}
-            ELSE ${MIN_3BV_FOR_3BVS.exp} END
+          AND vi.board_3bv >= ${MIN_3BV_FOR_STNB}
         GROUP BY v.user, v.level
       ) t
       JOIN user u ON u.id = t.user AND u.status = 0
@@ -6132,10 +6146,7 @@ const fetchIoeCompact = unstable_cache(
           JOIN video_info vi ON vi.id = m.id
         WHERE v.status = ${VIDEO_STATUS.REVIEWED} AND m.ioe > 0 AND vi.no_record = 0
           ${nf ? Prisma.sql`AND vi.noflag = 1` : Prisma.empty}
-          AND vi.board_3bv >= CASE v.level
-            WHEN 'beg' THEN ${MIN_3BV_FOR_3BVS.beg}
-            WHEN 'int' THEN ${MIN_3BV_FOR_3BVS.int}
-            ELSE ${MIN_3BV_FOR_3BVS.exp} END
+          AND vi.board_3bv >= ${MIN_3BV_FOR_STNB}
         GROUP BY v.user, v.level
       ) t
       JOIN user u ON u.id = t.user AND u.status = 0

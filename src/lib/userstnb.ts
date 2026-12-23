@@ -5,7 +5,7 @@
 // 落盘后榜查询全表 ~2.4 万行 ~0.1s，且新录像过审即时上榜（原来最迟滞后 1h）。
 //
 // 口径与原实时聚合（fetchStnbCollection，2026-10-20 前形态）完全同源：
-//   · 参与条件：v.status=20（过审胜局）+ m.stnb>0 + board_3bv ≥ MIN_3BV_FOR_3BVS（初10/中4/高4）
+//   · 参与条件：v.status=20（过审胜局）+ m.stnb>0 + board_3bv ≥ MIN_3BV_FOR_STNB（2026-12-23 张老师定统一 10）
 //     + vi.no_record=0（运气盘不记成绩，2026-11-02 张老师定）
 //   · 组内排序：stnb DESC, id ASC（同分取 id 小者——注册序影像）
 //   · 用户须正常（u.status=0，重算时 JOIN 过滤）
@@ -21,7 +21,7 @@
 // 首次部署空表窗口期页面不空。
 
 import { prisma } from "./db";
-import { VIDEO_STATUS, MIN_3BV_FOR_3BVS, VIDEO_LEVELS } from "./config";
+import { VIDEO_STATUS, MIN_3BV_FOR_STNB, VIDEO_LEVELS } from "./config";
 
 /** Prisma 事务类型（与 review.ts 同款引用方式） */
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -34,7 +34,7 @@ type Db = typeof prisma | Tx;
 export async function refreshUserStnb(user: number, level: string, db: Db = prisma): Promise<void> {
   const uid = BigInt(user);
   const lim =
-    level === "beg" ? MIN_3BV_FOR_3BVS.beg : level === "int" ? MIN_3BV_FOR_3BVS.int : MIN_3BV_FOR_3BVS.exp;
+    MIN_3BV_FOR_STNB;
   await db.$executeRaw`
     DELETE FROM user_stnb_best WHERE user = ${uid} AND level = ${level}
   `;
@@ -59,7 +59,7 @@ export async function refreshUserStnb(user: number, level: string, db: Db = pris
 export async function refreshUserStnbNf(user: number, level: string, db: Db = prisma): Promise<void> {
   const uid = BigInt(user);
   const lim =
-    level === "beg" ? MIN_3BV_FOR_3BVS.beg : level === "int" ? MIN_3BV_FOR_3BVS.int : MIN_3BV_FOR_3BVS.exp;
+    MIN_3BV_FOR_STNB;
   await db.$executeRaw`
     DELETE FROM user_stnb_best_nf WHERE user = ${uid} AND level = ${level}
   `;
@@ -83,8 +83,6 @@ export async function refreshUserStnbNf(user: number, level: string, db: Db = pr
 /** 全量重建（幂等）：跑批/对账用。重建窗口内有读请求会看到部分新部分旧
  *  （无事务包裹的万行级写不现实）——对账请选低峰期，或接受窗口内毫秒级不一致。 */
 export async function rebuildUserStnbBest(db: Db = prisma): Promise<{ rows: number }> {
-  const lim = (lv: string) =>
-    lv === "beg" ? MIN_3BV_FOR_3BVS.beg : lv === "int" ? MIN_3BV_FOR_3BVS.int : MIN_3BV_FOR_3BVS.exp;
   // 每级一条 INSERT…SELECT（CASE 限界直接内联，与 fetchStnbCollection 同款）
   await db.$executeRaw`
     DELETE FROM user_stnb_best
@@ -93,10 +91,7 @@ export async function rebuildUserStnbBest(db: Db = prisma): Promise<{ rows: numb
         JOIN video_metrics m ON m.id = v.id
         JOIN video_info vi ON vi.id = v.id
       WHERE v.status = ${VIDEO_STATUS.REVIEWED} AND m.stnb > 0
-        AND vi.board_3bv >= CASE v.level
-          WHEN 'beg' THEN ${MIN_3BV_FOR_3BVS.beg}
-          WHEN 'int' THEN ${MIN_3BV_FOR_3BVS.int}
-          ELSE ${MIN_3BV_FOR_3BVS.exp} END
+        AND vi.board_3bv >= ${MIN_3BV_FOR_STNB}
         AND vi.no_record = 0
       GROUP BY v.user, v.level
     )
@@ -115,7 +110,7 @@ export async function rebuildUserStnbBest(db: Db = prisma): Promise<{ rows: numb
           JOIN video_info vi ON vi.id = m.id
         WHERE v.level = ${lv}
           AND v.status = ${VIDEO_STATUS.REVIEWED} AND m.stnb > 0
-          AND vi.board_3bv >= ${lim(lv)} AND vi.no_record = 0
+          AND vi.board_3bv >= ${MIN_3BV_FOR_STNB} AND vi.no_record = 0
       ) t
       JOIN user u ON u.id = t.user AND u.status = 0
       WHERE t.rn = 1
@@ -130,8 +125,6 @@ export async function rebuildUserStnbBest(db: Db = prisma): Promise<{ rows: numb
 
 /** NF 全量重建（幂等）：口径同 rebuildUserStnbBest，仅统计 noflag=1 的录像。 */
 export async function rebuildUserStnbBestNf(db: Db = prisma): Promise<{ rows: number }> {
-  const lim = (lv: string) =>
-    lv === "beg" ? MIN_3BV_FOR_3BVS.beg : lv === "int" ? MIN_3BV_FOR_3BVS.int : MIN_3BV_FOR_3BVS.exp;
   await db.$executeRaw`
     DELETE FROM user_stnb_best_nf
     WHERE (user, level) NOT IN (
@@ -139,10 +132,7 @@ export async function rebuildUserStnbBestNf(db: Db = prisma): Promise<{ rows: nu
         JOIN video_metrics m ON m.id = v.id
         JOIN video_info vi ON vi.id = v.id
       WHERE v.status = ${VIDEO_STATUS.REVIEWED} AND m.stnb > 0
-        AND vi.board_3bv >= CASE v.level
-          WHEN 'beg' THEN ${MIN_3BV_FOR_3BVS.beg}
-          WHEN 'int' THEN ${MIN_3BV_FOR_3BVS.int}
-          ELSE ${MIN_3BV_FOR_3BVS.exp} END
+        AND vi.board_3bv >= ${MIN_3BV_FOR_STNB}
         AND vi.no_record = 0 AND vi.noflag = 1
       GROUP BY v.user, v.level
     )
@@ -159,7 +149,7 @@ export async function rebuildUserStnbBestNf(db: Db = prisma): Promise<{ rows: nu
           JOIN video_info vi ON vi.id = m.id
         WHERE v.level = ${lv}
           AND v.status = ${VIDEO_STATUS.REVIEWED} AND m.stnb > 0
-          AND vi.board_3bv >= ${lim(lv)} AND vi.no_record = 0 AND vi.noflag = 1
+          AND vi.board_3bv >= ${MIN_3BV_FOR_STNB} AND vi.no_record = 0 AND vi.noflag = 1
       ) t
       JOIN user u ON u.id = t.user AND u.status = 0
       WHERE t.rn = 1
