@@ -200,6 +200,7 @@ export async function HeadlinesBoard({
         title={metaOf(metas, i).title}
         classic={metaOf(metas, i).classic}
         rank={i + 1}
+        topTag={row.kind === "news" ? row.top : undefined}
       />
     ) : (
       tourRowNode(row, metaOf(metas, i), i + 1)
@@ -216,6 +217,7 @@ export async function HeadlinesBoard({
         title={meta.title}
         classic={meta.classic}
         rank={i + 1}
+        topTag={row.top}
       />
     ) : null;
   });

@@ -1180,11 +1180,16 @@ export interface HeadlineBvRow {
 }
 
 export type HeadlineRow =
-  | { kind: "news"; score: number; news: NewsItem }
+  | { kind: "news"; score: number; news: NewsItem; top?: HeadlineTopTag }
   | { kind: "bv"; score: number; bv: HeadlineBvRow }
   | { kind: "tour"; score: number; tour: HeadlineTourRow }
   | { kind: "tourStart"; score: number; tour: HeadlineTourStartRow }
   | { kind: "tourEnd"; score: number; tour: HeadlineTourEndRow };
+
+/** 单项 TOP10 金标（2026-12-23 张老师需求）：Time/3BV/s/STNB 单项进全站前 10 的头条 news 行
+ *  加金色「TOPN」徽标（hover 气泡「全站X级XXXX第N位」）；rank=rankInDesc 全站排名，
+ *  metric=取得该排名的单项（多单项命中取排名最小者，同综合分口径） */
+type HeadlineTopTag = { rank: number; metric: "time" | "3bvs" | "stnb" };
 
 /** TOP 质量系数（张老师 2026-12-12 定）：1.4 − 0.2·lg(TOP排名)，限 0.7~1.4 */
 function headlineCoef(rank: number): number {
@@ -1443,11 +1448,21 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
     const odV = (r.od ?? "").replace(/"/g, "");
     // 多条件命中取 TOP 排名最小者；BV 界限刷新顶格 1.4（rank=1）
     let rank = Number.POSITIVE_INFINITY;
-    if (odV === "time" && validLv) rank = Math.min(rank, rankInDesc(ranks.time[validLv], crV));
-    if (odV === "3bvs" && validLv) rank = Math.min(rank, rankInDesc(ranks.bvs[validLv], crV));
+    // 单项 TOP10 金标（2026-12-23 张老师需求）：记录 min 排名来自哪个单项——
+    // ④SUB 档秒值当排名只参与综合分（值域 30~100 也不会 ≤10），不进 topMetric
+    let topMetric: "time" | "3bvs" | "stnb" | null = null;
+    if (odV === "time" && validLv) {
+      const rk = rankInDesc(ranks.time[validLv], crV);
+      if (rk < rank) { rank = rk; topMetric = "time"; }
+    }
+    if (odV === "3bvs" && validLv) {
+      const rk = rankInDesc(ranks.bvs[validLv], crV);
+      if (rk < rank) { rank = rk; topMetric = "3bvs"; }
+    }
     const snV = r.sn ?? 0;
     if (snV > 0 && validLv && gate.stnb200[validLv] > 0 && snV >= gate.stnb200[validLv]) {
-      rank = Math.min(rank, rankInDesc(ranks.stnb[validLv], snV));
+      const rk = rankInDesc(ranks.stnb[validLv], snV);
+      if (rk < rank) { rank = rk; topMetric = "stnb"; }
     }
     const subG = subMilestone(odV, r.lv ?? undefined, orvV, crV);
     if (subG) rank = Math.min(rank, subG); // ④SUB 档秒值当排名（张老师定）
@@ -1457,6 +1472,7 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
       kind: "news",
       score: 0,
       news: { id: N(r.id) } as unknown as NewsItem, // 占位，getNews 后回填
+      top: topMetric && rank <= 10 ? { rank, metric: topMetric } : undefined,
     });
     // ④SUB 档行同步进晋升档独立池（12-12 五轮张老师定：晋升档从候选池重排 9 条，
     // 非全部档 9 席的子集过滤——SUB 行综合分低于全档第 9 时也能进晋升档）
@@ -1465,6 +1481,7 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
         kind: "news",
         score: 0,
         news: { id: N(r.id) } as unknown as NewsItem,
+        top: topMetric && rank <= 10 ? { rank, metric: topMetric } : undefined,
       });
     }
   }
@@ -1547,7 +1564,7 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
       const nid = s.row.news.id;
       const it = byId.get(nid);
       if (!it) continue;
-      s.row = { kind: "news", score: s.score, news: it };
+      s.row = { kind: "news", score: s.score, news: it, top: s.row.top }; // top 随回填保留（重建行对象，漏了会丢金标）
     }
   }
   // getNews 空回填防御（脏 id）：没拿到完整 NewsItem 的 news 行丢弃
@@ -1607,11 +1624,13 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
 // 演进史（口径变更升键）：v13/v16/v17/v18 见上（12-12~12-15 各轮张老师定稿）；
 //    v20：2026-12-18 张老师定「②BV 界限头条只允许严格更优」——holder 改扩边时落库直出、
 //        平极值不再生成头条行（撤销「达极值最新一盘」反查口径），行集变必须升键。
+//    v21：2026-12-23 张老师需求「单项 TOP10 金标」——news 行带 top={rank,metric}，
+//        行结构变升键。
 /** 首页头条板块（2026-12-12 四类口径）：rows=全部档统一动态排序前 9；
  *  subRows=晋升档独立列表（SUB 候选同算法重排前 9，12-12 五轮定）；
  *  compRows=比赛档独立列表（③⑤⑥按动态时刻倒序前 9，不与新闻抢席位） */
 export async function getHomeHeadlines(salt = ""): Promise<{ rows: HeadlineRow[]; subRows: HeadlineRow[]; compRows: HeadlineRow[] }> {
-  return readBoard("home-headlines-v20", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
+  return readBoard("home-headlines-v21", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
 }
 registerPreheat("home-headlines", REVALIDATE_HOME_CACHE, () => getHomeHeadlines());
 

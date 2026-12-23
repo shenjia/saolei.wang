@@ -5993,6 +5993,83 @@ body #page.ranking_old .ranking_box {
   }
 }
 
+/* 单项 TOP10 金标（2026-12-23 张老师需求）：头条 Time/3BV/s/STNB 单项进全站前 10 的
+   news 行尾金色「TOPN」徽标（TOP 后接实际名次 1~10），hover 上方出标准带三角气泡
+   「全站X级XXXX第N位」（X=初中高级、XXXX=Time/3BV/s/STNB）。
+   · 金色＝#fdc61a（同提升值 .delta 金）；徽章形态照 .sub_tag（灰底圆角描边加粗）。
+   · 放在 record_extra **之外**：窄屏自适应隐藏提升值/SUB 标签时金标照常保留。
+   · 气泡＝.xn_tip 同款 DOM 气泡（data-tip 伪元素在 td 环境不画，2026-12-12 判例）：
+     隐藏态 display:none、hover 原位弹出、触屏不渲染气泡（徽标照常显示）。
+   · 仅头条板块渲染（topTag 由查询层传入），新闻流同组件不传不显示 */
+:is(#news,#headlines) .topn_tag {
+  position: relative;
+  display: inline-block;
+  padding: 0 6px;
+  margin-left: 6px;
+  border: 1px solid #656355;
+  border-radius: 3px;
+  background: #49483e;
+  color: #fdc61a;
+  font-size: 12px;
+  font-weight: bold;
+  line-height: 18px;
+  vertical-align: middle;
+  top: -1px;
+  cursor: default;
+  user-select: none;
+}
+:is(#news,#headlines) .topn_tag .topn_tag_tip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: none;
+  padding: 1px 7px;
+  background: #1e1f1c;
+  border: 1px solid #656355;
+  border-radius: 3px;
+  color: #f8f8f2;
+  font-size: 12px;
+  font-weight: normal;
+  line-height: 1.6;
+  letter-spacing: normal;
+  text-shadow: none;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  z-index: 9999;
+}
+:is(#news,#headlines) .topn_tag:hover > .topn_tag_tip {
+  display: block;
+}
+/* 下指小三角（双层实心 + 描边，几何照 .xn_tip / .pt_bubble） */
+:is(#news,#headlines) .topn_tag .topn_tag_tip::before,
+:is(#news,#headlines) .topn_tag .topn_tag_tip::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+  border-bottom: 0;
+  pointer-events: none;
+}
+:is(#news,#headlines) .topn_tag .topn_tag_tip::before {
+  top: calc(100% + 1px);
+  border-top: 7px solid #656355; /* 外层：边框色描边 */
+}
+:is(#news,#headlines) .topn_tag .topn_tag_tip::after {
+  top: 100%;
+  border-left-width: 5px;
+  border-right-width: 5px;
+  border-top: 7px solid #1e1f1c; /* 内层：气泡底色，填满三角（上 1px 盖底边框） */
+}
+@media (hover: none) {
+  :is(#news,#headlines) .topn_tag .topn_tag_tip {
+    display: none;
+  }
+}
+
 /* 动态中的文章标题《…》（2026-10-13 张老师要求）：不用金色，改亮灰 #bbbbbb
    ——与论坛列表标题灰同源，动态与论坛两处文章标题配色一致。
    注意 .score 同时被成绩数字复用（legacy #news .score{color:#fdc61a} 为金），

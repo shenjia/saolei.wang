@@ -53,7 +53,7 @@ function ordinalEn(n: number): string {
   return `${n}${(["th", "st", "nd", "rd"] as const)[n % 10] ?? "th"}`;
 }
 
-export function NewsCellView({ news, title, classic, rank }: { news: NewsItem; title: string; classic?: { name: string; color: string } | null; rank?: number }) {
+export function NewsCellView({ news, title, classic, rank, topTag }: { news: NewsItem; title: string; classic?: { name: string; color: string } | null; rank?: number; /** 单项 TOP10 金标（2026-12-23 张老师需求）：仅头条板块由查询层算好传入，新闻流不传不显示 */ topTag?: { rank: number; metric: "time" | "3bvs" | "stnb" } }) {
                                                                                                                                              const tr = useTR();
   const locale = useLocale();
   const d = news.details as {
@@ -272,6 +272,23 @@ export function NewsCellView({ news, title, classic, rank }: { news: NewsItem; t
                 x{news.recordTimes24h}
                 <span className="xn_tip" aria-hidden="true">
                   {tr("24小时内第{n}次", { n: locale === "en" ? ordinalEn(news.recordTimes24h) : news.recordTimes24h })}
+                </span>
+              </span>
+            )}
+            {/* 单项 TOP10 金标（2026-12-23 张老师需求）：Time/3BV/s/STNB 单项进全站前 10 的
+                头条行尾金色「TOPN」徽标，hover 上方 DOM 气泡「全站X级XXXX第N位」
+                （xn_tip 同款——data-tip 伪元素在 td 环境计算样式正常但不画，2026-12-12 判例）。
+                topTag 仅头条板块由查询层 rankInDesc 算好传入，新闻流不传不显示；
+                ②BV 界限合成行走上方 bvExtreme 分支，天然无此标 */}
+            {topTag && (
+              <span className="topn_tag">
+                TOP{topTag.rank}
+                <span className="topn_tag_tip" aria-hidden="true">
+                  {tr("全站{lv}{metric}第{n}位", {
+                    lv: tr(LEVEL_NAMES[(d.lv ?? "exp") as VideoLevel] ?? d.lv ?? ""),
+                    metric: topTag.metric === "time" ? "Time" : topTag.metric === "3bvs" ? "3BV/s" : "STNB",
+                    n: locale === "en" ? ordinalEn(topTag.rank) : topTag.rank,
+                  })}
                 </span>
               </span>
             )}
