@@ -1057,10 +1057,12 @@ function headlineCondSql(g: HeadlineGate): { cond: string; params: number[] } {
   // 只要有一档命中即入选（限 100 以内=档位表本身就是 30~100）。
   const subCrossed = HEADLINE_SUB_GATES.map((gt) => `(${cr} < ${gt * 1000} AND ${orv} >= ${gt * 1000})`).join(" OR ");
   const cond =
-    // ① 各级别时间 / 3BV/s 进全站 TOP200 的新纪录 + STNB 纪录新闻（type=60）进全站 TOP50
+    // ① 各级别时间 / 3BV/s 进全站 TOP200 的新纪录（初级时间纪录不上头条，2026-12-23 张老师定——
+    //   初级时间含金量低，规则气泡已同步注明；3BV/s/STNB 初级不受影响）
+    //   + STNB 纪录新闻（type=60）进全站 TOP50
     //   （12-23 改：原「任意纪录行 vm.stnb >= stnb200」泛化分支撤下——STNB 类别自此由
     //    type=60 行代表，阈值 TOP50；type=60 行不在本条 OR 之外重复计数）
-    `(${t20} AND ${od} = '"time"' AND ${perLvCr("<=", g.time200)}` +
+    `(${t20} AND ${od} = '"time"' AND ${lv} <> '"beg"' AND ${perLvCr("<=", g.time200)}` +
     ` OR ${t20} AND ${od} = '"3bvs"' AND ${perLvCr(">=", g.bvs200)}` +
     ` OR ${t60} AND ${perLv(() => "vm.stnb >= ?")}` +
     // ② BV 界限改独立 video 路（见 getHomeHeadlinesImpl 的 bvHolders），news 路不再挑
@@ -1731,7 +1733,7 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
  *  subRows=晋升档独立列表（SUB 候选同算法重排前 9，12-12 五轮定）；
  *  compRows=比赛档独立列表（③⑤⑥按动态时刻倒序前 9，不与新闻抢席位） */
 export async function getHomeHeadlines(salt = ""): Promise<{ rows: HeadlineRow[]; subRows: HeadlineRow[]; compRows: HeadlineRow[] }> {
-  return readBoard("home-headlines-v25", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
+  return readBoard("home-headlines-v26", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
 }
 registerPreheat("home-headlines", REVALIDATE_HOME_CACHE, () => getHomeHeadlines());
 
