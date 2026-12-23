@@ -282,7 +282,7 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
                 ②BV 界限合成行走上方 bvExtreme 分支，天然无此标 */}
             {topTag && (
               <span className="topn_tag">
-                TOP{topTag.rank}
+                TOP {topTag.rank}
                 <span className="topn_tag_tip" aria-hidden="true">
                   {tr("全站{lv}{metric}第{n}位", {
                     lv: tr(LEVEL_NAMES[(d.lv ?? "exp") as VideoLevel] ?? d.lv ?? ""),
