@@ -71,6 +71,8 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
     nf?: number;
     /** 录像评论动态：楼主名快照（2026-10-22 写入点起有） */
     vn?: string;
+    /** STNB 纪录新闻（type=60）：写入时刻的全站名次（严格更优数+1，lib/stnbnews.ts 快照） */
+    top?: number;
   };
   // BV 收集动态（type=57，2026-11-19）：kind=first 首收（绿✓下标）/ kind=pb 破本BV最好成绩
   const isBv = news.type === NEWS_TYPE.BV_RECORD;
@@ -294,6 +296,46 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
             )}
           </>
         )}
+        {/* STNB 纪录新闻（type=60，2026-12-23 张老师需求）：个人 STNB 纪录且进该级别
+            全站 TOP200（rating 页同源池，写入点 stnbnews.ts 定名次）才发——「额外」于
+            时间/3BV/s 纪录动态，不参与同人合并（recordTimes24h 恒 0）。
+            渲染同破纪录行形态：STNB 原值一位小数（全站 fmtMetric 口径）、
+            提升值 ▲（STNB 越高越强）、行尾金色 TOP{n} 徽标（topn_tag 同款，
+            hover 上方 DOM 气泡——data-tip 伪元素在 td 环境不画，2026-12-12 判例） */}
+        {news.type === NEWS_TYPE.STNB_RECORD && news.author && (
+          <>
+            {authorCells}
+            {(d.or ?? 0) > 0 ? tr("刷新了") : tr("创造了")}
+            <span className="record person">
+              {locale === "en" ? (LEVEL_SHORT[(d.lv ?? "sum") as Level] ?? d.lv) : (LEVEL_NAMES[(d.lv ?? "sum") as Level] ?? d.lv)}
+              {locale === "en" ? " " : ""}
+              {tr("STNB纪录")}
+            </span>
+            <Link href={`/video/${news.reference}`} target="_blank" prefetch={false} className="score record_score">
+              {(d.cr ?? 0).toFixed(1)}
+            </Link>
+            {(d.or ?? 0) > 0 && (
+              <span className="record_extra" ref={extraRef}>
+                <span className="delta">
+                  <DeltaArrow dir="up" />
+                  {Math.abs((d.cr ?? 0) - (d.or ?? 0)).toFixed(1)}
+                </span>
+              </span>
+            )}
+            {typeof d.top === "number" && d.top > 0 && (
+              <span className="topn_tag">
+                TOP {d.top}
+                <span className="topn_tag_tip" aria-hidden="true">
+                  {tr("全站{lv}{metric}第{n}位", {
+                    lv: tr(LEVEL_NAMES[(d.lv ?? "exp") as VideoLevel] ?? d.lv ?? ""),
+                    metric: "STNB",
+                    n: locale === "en" ? ordinalEn(d.top) : d.top,
+                  })}
+                </span>
+              </span>
+            )}
+          </>
+        )}
         {news.type === NEWS_TYPE.VIDEO && news.author && (
           <>
             {authorCells}
@@ -498,7 +540,7 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
         )}
         {/* 晋升动态（type=53）已于 2026-10-17 张老师要求整体下线（存量已删、不再产生）；
             渲染块移除——details 的 ti/cond 字段随存量行一并消失 */}
-        {![0, 10, 20, 21, 22, 30, 40, 50, 51, 52, 54, 55, 56, 57, 58, 59].includes(news.type) && (
+        {![0, 10, 20, 21, 22, 30, 40, 50, 51, 52, 54, 55, 56, 57, 58, 59, 60].includes(news.type) && (
           <em>{JSON.stringify(news.details)}</em>
         )}
       </td>

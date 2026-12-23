@@ -542,6 +542,14 @@ export const NEWS_TYPE = {
                  // 渲染按比赛 metric 格式化；个人窗口结束惰性补写，createTime=窗口结束时刻；
                  // 2026-11-22 张老师再定：进首页新闻流（NEWS_HOME_TYPES），
                  // 个人主页「动态」+关注流照旧）
+  STNB_RECORD: 60, // STNB 纪录新闻（2026-12-23 张老师需求）：个人 STNB 纪录（严格更优于本人
+                 // 该级别 STNB 榜最好成绩）且新成绩进该级别全站 TOP200（user_stnb_best 池
+                 // =rating 页同源，写入点按「严格更优数+1」定 rank）才发——STNB 纪录本身
+                 // 不像 time/3bvs 走 PERSON_RECORD 链，本类型是「额外」一条新闻；
+                 // reference=录像 id，details {lv, od:"stnb", or, cr, top, nf:0}；
+                 // 写入点 lib/stnbnews.ts（review.ts 事务内 + videometrics.compute 双路径），
+                 // createTime=录像上传时刻（同破纪录动态口径）；进首页新闻流（NEWS_HOME_TYPES）
+                 // 与个人主页级别筛选（NEWS_LEVEL_TYPES），不参与首页同人合并（recordTimes24h 恒 0）
 } as const;
 
 /** 首页「新闻」流可见的动态类型（2026-09-24 张老师定：注册/头像/发帖/评论动态只上个人主页，不进首页新闻）
@@ -562,6 +570,9 @@ export const NEWS_HOME_TYPES: number[] = [
   NEWS_TYPE.NATION_RECORD,
   NEWS_TYPE.TOUR_FINISH, // 窗赛完赛（2026-11-22 张老师定：应进首页新闻流——
   // 比赛成绩与破纪录同属「战报」性质；报名动态（58）仍只进个人主页+关注流）
+  NEWS_TYPE.STNB_RECORD, // STNB 纪录新闻（2026-12-23 张老师需求）：写入点已按
+  // 「个人纪录 + 全站 TOP200」双重闸过滤（含金量闸替代 type=20 的 or=0/exp_time/ranked
+  // 首页闸——本类型不做首创行排除，首次有该级别 STNB 且直进 TOP200 同样上首页）
   // 每日一星（54）不进首页（2026-12-12 张老师定：只进关注流+个人主页，10-25「上首页」口径推翻）
   // 入伍（10）不进首页「全部」（2026-12-12 张老师定：只进「士兵」档+个人主页，sol 档 raw 路径 OR 回）
   // BV 收集动态（57）不进首页（2026-11-19 张老师修正：原定「破PB进/首收不进」

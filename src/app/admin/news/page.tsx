@@ -29,6 +29,7 @@ const TYPE_NAMES: Record<number, string> = {
   [NEWS_TYPE.COMMENT]: "评论",
   [NEWS_TYPE.STAR]: "每日一星",
   [NEWS_TYPE.BV_RECORD]: "BV收集",
+  [NEWS_TYPE.STNB_RECORD]: "STNB纪录",
 };
 
 const TYPE_OPTIONS: [string, string][] = [
@@ -42,8 +43,17 @@ function summarize(raw: string): string {
     const d = JSON.parse(raw) as Record<string, unknown>;
     if (d && typeof d === "object" && "lv" in d) {
       const lv: Record<string, string> = { beg: "初级", int: "中级", exp: "高级" };
-      const fmt = (v: unknown) => (Number(v) ? (Number(v) / 1000).toFixed(3) : "—");
-      return `${lv[String(d.lv)] ?? d.lv} ${String(d.od) === "3bvs" ? "3BV/s" : "时间"}：${fmt(d.or)} → ${fmt(d.cr)}${Number(d.nf) ? "（NF）" : ""}`;
+      const od = String(d.od);
+      // STNB 纪录新闻（type=60）的 or/cr 是原值浮点（一位小数），不除 1000
+      const fmt = (v: unknown) =>
+        od === "stnb"
+          ? Number(v || 0).toFixed(1)
+          : Number(v)
+            ? (Number(v) / 1000).toFixed(3)
+            : "—";
+      const odName = od === "stnb" ? "STNB" : od === "3bvs" ? "3BV/s" : "时间";
+      const topSeg = od === "stnb" && Number(d.top) > 0 ? ` TOP${Number(d.top)}` : "";
+      return `${lv[String(d.lv)] ?? d.lv} ${odName}：${fmt(d.or)} → ${fmt(d.cr)}${topSeg}${Number(d.nf) ? "（NF）" : ""}`;
     }
   } catch {
     /* 兼容旧数据非 JSON */

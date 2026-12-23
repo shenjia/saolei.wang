@@ -121,6 +121,19 @@ async function compute(videoId: number): Promise<void> {
     }
   }
 
+  // STNB 纪录新闻（2026-12-23 张老师需求 type=60）：指标行首次落库后判定
+  // 「个人 STNB 纪录 + 全站 TOP200」→ 发新闻。这里兜「过审时指标行还没算出」的
+  // 补算路径（审核事务内已兜过已算行的常规路径，见 review.ts）——只对胜局生效，
+  // 待审落行（status=10）不发。失败静默（后置链路放行原则）。
+  if (m.stnb > 0 && video.level && video.status === VIDEO_STATUS.REVIEWED) {
+    try {
+      const { publishStnbRecordNewsIfNeeded } = await import("./stnbnews");
+      await publishStnbRecordNewsIfNeeded(prisma, videoId);
+    } catch {
+      /* 新闻失败不影响主流程 */
+    }
+  }
+
   // BV 收集榜落盘表（2026-12-15）：指标重放/修数可能改写 board_3bv → 收集数随行变。
   // 审核钩子在事务内刷过一次，这里兜重放路径。失败静默（后置链路放行原则）。
   if (video.level) {

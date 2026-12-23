@@ -28,6 +28,7 @@ import { invalidateVideoDetailCache } from "./videocache";
 import { publishNews } from "./news";
 import { sendSystemMessage } from "./message";
 import { refreshUserStnb, refreshUserStnbNf } from "./userstnb";
+import { publishStnbRecordNewsIfNeeded } from "./stnbnews";
 import { refreshUserBvCollection } from "./userbvcollection";
 import { refreshSiteBvBest } from "./site-bv-best";
 import { applyRankScoreChange } from "./userrank";
@@ -576,6 +577,9 @@ export async function reviewVideo(
               // BV 收集动态（2026-11-19 type=57）一并撤下：屏蔽后不挂空链。
               // 翻案（0→20）走 REVIEWED 分支存在性检查自动补发
               NEWS_TYPE.BV_RECORD,
+              // STNB 纪录新闻（2026-12-23 type=60）一并撤下：屏蔽后不挂空链，
+              // 翻案（0→20）走 publishStnbRecordNewsIfNeeded 幂等重发
+              NEWS_TYPE.STNB_RECORD,
             ],
           },
         },
@@ -615,6 +619,10 @@ export async function reviewVideo(
       //  那里会再刷新一次；此处先刷是兜「已算过行」的重新审核路径）
       await refreshUserStnb(rv.user, rv.level, tx);
       if (rv.noflag) await refreshUserStnbNf(rv.user, rv.level, tx);
+      // STNB 纪录新闻（2026-12-23 张老师需求 type=60）：审核事务内兜「指标行已算出」的
+      // 常规路径（上传时 ensureVideoTriage 已落行）——过审后才补算出的路径由
+      // videometrics.compute 收口。内部整函数吞错（新闻属锦上添花，不影响审核主流程）
+      await publishStnbRecordNewsIfNeeded(tx, rv.id);
       // BV 收集榜落盘表（2026-12-15）：新过审录像可能带来新收集 3BV → 单用户重算（毫秒级）
       await refreshUserBvCollection(rv.user, false, tx);
       if (rv.noflag) await refreshUserBvCollection(rv.user, true, tx);

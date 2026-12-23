@@ -633,11 +633,12 @@ const RANKING_SNAPSHOT_TTL = 600;
 // 任何访客零阻塞（换键 miss 阻塞重建 ~2s 的路径就此消失）。
 // 演进史（口径变更升键）：v3=11-22 home 口径排除完赛纯保底动态（floorOnly）；
 // v4=12-11 首页同人合并；v5=12-12 白名单撤 STAR(54)/NEWBIE(10)；
-// v7=12-15 窗口改「过滤口径产出+渐进翻倍」；v8=12-15 四修窗口 7 天放宽到 30 天。
+// v7=12-15 窗口改「过滤口径产出+渐进翻倍」；v8=12-15 四修窗口 7 天放宽到 30 天；
+// v10=12-23 首页白名单扩入 STNB 纪录新闻（type=60，张老师需求）——行集变必须升键。
 export async function getHomeNews(salt = "", limit = HOME_NEWS_NUMBER): Promise<NewsItem[]> {
   if (limit !== HOME_NEWS_NUMBER) return getNews({ limit, home: true }); // 非默认 limit 无既有调用方，防御性直查
   return readBoard(
-    "home-news-live-v9",
+    "home-news-live-v10",
     () => getNews({ limit, home: true }),
     salt,
     REVALIDATE_HOME_CACHE
@@ -651,7 +652,8 @@ export async function getNewbies(salt = "", limit = HOME_NEWBIE_NUMBER): Promise
 // 首页新闻流**阶段档**行查询（2026-12-11 张老师需求「筛选记忆」二轮：筛选档落 cookie
 // 后 SSR 直出记忆档数据）。键空间 = stage 六档，有界（盐不入键——快照表水位列承载
 // 登录态实时语义，见 home_board 段注释）；「全部」档走 getHomeNews（同人合并口径）。
-// 演进史：v2=12-15 新闻流窗口化；v4=12-15 四修窗口 7 天放宽到 30 天。
+// 演进史：v2=12-15 新闻流窗口化；v4=12-15 四修窗口 7 天放宽到 30 天；
+// v6=12-23 白名单扩入 STNB 纪录新闻（type=60）——阶段档行集同变，必须升键。
 export async function getHomeNewsFeed(
   salt: string,
   stage: FeedStage,
@@ -663,7 +665,7 @@ export async function getHomeNewsFeed(
     return getNews({ limit, home: true, stage });
   }
   return readBoard(
-    `home-news-stage-v5:${stage}`,
+    `home-news-stage-v6:${stage}`,
     () => getNews({ limit, home: true, stage }),
     salt,
     REVALIDATE_HOME_CACHE
@@ -714,11 +716,15 @@ const NEWS_LEVEL_TYPES: number[] = [
   NEWS_TYPE.AREA_RECORD,
   NEWS_TYPE.NATION_RECORD,
   NEWS_TYPE.BV_RECORD,
+  // STNB 纪录新闻（2026-12-23 type=60）：details.lv 即录像级别（stnbnews.ts 写入点），
+  // 属成绩类纪录动态，随级别 tab 正常显示
+  NEWS_TYPE.STNB_RECORD,
 ];
 
 /**
  * 纪录动态行的有效评定高级时间 SQL（2026-10-31，与 assess.recordNewsExpTime 严格同语义）：
- * 纪录类动态（type 20/21/22）且 details lv=exp（LIKE 双形态匹配，同 newsLevelFilter 口径）时
+ * 纪录类动态（type 20/21/22 + STNB 纪录新闻 60，2026-12-23 起）且 details lv=exp
+ * （LIKE 双形态匹配，同 newsLevelFilter 口径）时
  * eff = min(非零快照 exp_time, 关联录像 real_time)；其余行一律维持快照原值。
  * 背景（张老师 2026-10-31 报告）：张子豪 69.89 破高级时间纪录动态（news 1228072，
  * 快照 exp_time=73924 → 士兵档），徽章按本盘 real_time=69889 评少尉——阶段筛选若只看
@@ -728,7 +734,7 @@ const NEWS_LEVEL_TYPES: number[] = [
  * ⚠️ 仅在已 LEFT JOIN video_info vi（ON vi.id = n.reference）的查询里可用。
  * od=time 行 cr 恒等于本盘 real_time，rt 缺席的孤儿动态（脏数据）按快照评定，微差可接受。
  */
-const NEWS_RECORD_TYPE_SQL = `${NEWS_TYPE.PERSON_RECORD},${NEWS_TYPE.AREA_RECORD},${NEWS_TYPE.NATION_RECORD}`;
+const NEWS_RECORD_TYPE_SQL = `${NEWS_TYPE.PERSON_RECORD},${NEWS_TYPE.AREA_RECORD},${NEWS_TYPE.NATION_RECORD},${NEWS_TYPE.STNB_RECORD}`;
 /** 别名参数化（2026-12-11 首页同人合并）：相关子查询里合并同伴要以 n2/vi2 评同一套档 */
 function newsPromotedExpSql(n = "n", vi = "vi"): string {
   return (
@@ -836,6 +842,13 @@ function newsFieldSql(a: string, key: string): string {
 function newsCrSql(a: string): string {
   const raw = `SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING(${a}.details_data, LOCATE('"cr":', ${a}.details_data) + 5), ',', 1), '}', 1)`;
   return `CAST(REPLACE(${raw}, '"', '') AS SIGNED)`;
+}
+
+/** details.top（STNB 纪录新闻 type=60 写入时刻全站名次快照，整数）：形态同 newsCrSql。
+ *  无 "top" 键的行（type 20/21/22 等）IF 守卫返回 0，防 SUBSTRING 位移误切出数字 */
+function newsTopSql(a: string): string {
+  const raw = `SUBSTRING_INDEX(SUBSTRING_INDEX(SUBSTRING(${a}.details_data, LOCATE('"top":', ${a}.details_data) + 6), ',', 1), '}', 1)`;
+  return `IF(LOCATE('"top":', ${a}.details_data) > 0, CAST(REPLACE(${raw}, '"', '') AS SIGNED), 0)`;
 }
 
 /** 3BV/s 闸：本行**通过**闸的条件＝不是 3BV/s 纪录行，或是且新成绩 ≥ 该级别第 500 名成绩。
@@ -951,6 +964,8 @@ function newsTimesMap(rows: { id: bigint; times?: bigint | null }[]): Map<number
 // 阈值/排名底表走 gate 5min 缓存 + JS 二分（替代逐行相关子查询）；改口径必须升 home-headlines 缓存键版本。
 /** 头条收录名次阈值（张老师 2026-12-12 四类口径）：TOP200 新纪录 */
 const HEADLINE_RANK_NEW = 200;
+/** STNB 纪录新闻（type=60）进头条的名次阈值（张老师 2026-12-23 定：Time/3BV/s 是 TOP200，STNB 是 TOP50） */
+const HEADLINE_STNB_NEWS_RANK = 50;
 /** SUB 大关档位（subMilestone 同款：60 以下每 5s、以上每 10s），降序排列 */
 const HEADLINE_SUB_GATES = [100, 90, 80, 70, 60, 55, 50, 45, 40, 35, 30];
 
@@ -967,6 +982,9 @@ interface HeadlineGate {
   bvs200: { beg: number; int: number; exp: number };
   /** 各级别 STNB 第 200 名（user_stnb_best 降序；录像 stnb ≥ 阈值入选） */
   stnb200: { beg: number; int: number; exp: number };
+  /** 各级别 STNB 第 50 名——STNB 纪录新闻（type=60，2026-12-23 张老师定）进头条闸：
+   *  Time/3BV/s 是 TOP200，STNB 是 TOP50（规则文案口径） */
+  stnb50: { beg: number; int: number; exp: number };
 }
 
 type GateTri = { beg: number; int: number; exp: number };
@@ -978,7 +996,8 @@ function gateTriPick(beg: number | null | undefined, int: number | null | undefi
 
 async function headlineGateImpl(): Promise<HeadlineGate> {
   const s200 = HEADLINE_RANK_NEW - 1;
-  const [t2B, t2I, t2E, b2B, b2I, b2E, s2B, s2I, s2E] = await Promise.all([
+  const s50 = HEADLINE_STNB_NEWS_RANK - 1;
+  const [t2B, t2I, t2E, b2B, b2I, b2E, s2B, s2I, s2E, s5B, s5I, s5E] = await Promise.all([
     prisma.userScores.findFirst({ where: { begTime: { gt: 0 } }, orderBy: { begTime: "asc" }, skip: s200, select: { begTime: true } }),
     prisma.userScores.findFirst({ where: { intTime: { gt: 0 } }, orderBy: { intTime: "asc" }, skip: s200, select: { intTime: true } }),
     prisma.userScores.findFirst({ where: { expTime: { gt: 0 } }, orderBy: { expTime: "asc" }, skip: s200, select: { expTime: true } }),
@@ -988,11 +1007,15 @@ async function headlineGateImpl(): Promise<HeadlineGate> {
     prisma.userStnbBest.findFirst({ where: { level: "beg", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s200, select: { stnb: true } }),
     prisma.userStnbBest.findFirst({ where: { level: "int", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s200, select: { stnb: true } }),
     prisma.userStnbBest.findFirst({ where: { level: "exp", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s200, select: { stnb: true } }),
+    prisma.userStnbBest.findFirst({ where: { level: "beg", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s50, select: { stnb: true } }),
+    prisma.userStnbBest.findFirst({ where: { level: "int", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s50, select: { stnb: true } }),
+    prisma.userStnbBest.findFirst({ where: { level: "exp", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s50, select: { stnb: true } }),
   ]);
   return {
     time200: gateTriPick(t2B?.begTime, t2I?.intTime, t2E?.expTime),
     bvs200: gateTriPick(b2B?.beg3bvs, b2I?.int3bvs, b2E?.exp3bvs),
     stnb200: gateTriPick(s2B?.stnb, s2I?.stnb, s2E?.stnb),
+    stnb50: gateTriPick(s5B?.stnb, s5I?.stnb, s5E?.stnb),
   };
 }
 
@@ -1000,9 +1023,10 @@ async function headlineGateImpl(): Promise<HeadlineGate> {
  *  v4（2026-12-11）：下线①TOP20 成绩——gate 结构去掉全部 20 名档与 IOE 阈值，必须换键
  *  v5（2026-12-18）：②BV 界限改保持者直出（headline_bv_extreme.holder_id），gate 撤
  *      bvMax/bvMin（含 getHeadlineBvExtremes 空表自愈播种——极值行改由上传 UPSERT 按级别
- *      惰性创建），结构变必须换键 */
+ *      惰性创建），结构变必须换键
+ *  v6（2026-12-23）：STNB 纪录新闻（type=60）进头条闸 TOP50——gate 增 stnb50 档，必须换键 */
 const fetchHeadlineGate = singleFlight(
-  unstable_cache(headlineGateImpl, ["home-headlines-gate-v5"], {
+  unstable_cache(headlineGateImpl, ["home-headlines-gate-v6"], {
     revalidate: REVALIDATE_HOME_CACHE,
   })
 );
@@ -1010,13 +1034,18 @@ const fetchHeadlineGate = singleFlight(
 const HOME_HEADLINE_NUMBER = 9;
 
 /** 头条 news 路候选条件（①④，一条大 OR）+ 参数：
- *  阈值序 time200(beg/int/exp) → bvs200 → stnb200（各 beg/int/exp）；② 走独立 video 路 */
+ *  阈值序 time200(beg/int/exp) → bvs200 → stnb50（各 beg/int/exp，type=60 STNB 纪录新闻档）；
+ *  ② 走独立 video 路 */
 function headlineCondSql(g: HeadlineGate): { cond: string; params: number[] } {
   const od = newsFieldSql("n", "od");
   const lv = newsFieldSql("n", "lv");
   const cr = newsCrSql("n");
   const orv = newsOrNumSql("n");
   const t20 = `n.type = ${NEWS_TYPE.PERSON_RECORD}`;
+  // STNB 纪录新闻（type=60，2026-12-23 张老师需求）：进头条闸 TOP50（Time/3BV/s 是
+  // TOP200，STNB 是 TOP50——规则文案口径）。⚠️ 必须用 vm.stnb 比阈值：details 的
+  // or/cr 是浮点原值，newsCrSql 的 CAST SIGNED 会截断小数
+  const t60 = `n.type = ${NEWS_TYPE.STNB_RECORD}`;
   const perLvCr = (cmp: ">=" | "<=", vals: GateTri) =>
     `( (${lv} = '"beg"' AND ${cr} ${cmp} ?) OR (${lv} = '"int"' AND ${cr} ${cmp} ?) OR (${lv} = '"exp"' AND ${cr} ${cmp} ?) )`;
   const perLv = (expr: () => string) =>
@@ -1027,10 +1056,12 @@ function headlineCondSql(g: HeadlineGate): { cond: string; params: number[] } {
   // 只要有一档命中即入选（限 100 以内=档位表本身就是 30~100）。
   const subCrossed = HEADLINE_SUB_GATES.map((gt) => `(${cr} < ${gt * 1000} AND ${orv} >= ${gt * 1000})`).join(" OR ");
   const cond =
-    // ① 各级别时间 / 3BV/s / STNB 进全站 TOP200 的新纪录
+    // ① 各级别时间 / 3BV/s 进全站 TOP200 的新纪录 + STNB 纪录新闻（type=60）进全站 TOP50
+    //   （12-23 改：原「任意纪录行 vm.stnb >= stnb200」泛化分支撤下——STNB 类别自此由
+    //    type=60 行代表，阈值 TOP50；type=60 行不在本条 OR 之外重复计数）
     `(${t20} AND ${od} = '"time"' AND ${perLvCr("<=", g.time200)}` +
     ` OR ${t20} AND ${od} = '"3bvs"' AND ${perLvCr(">=", g.bvs200)}` +
-    ` OR ${t20} AND ${perLv(() => "vm.stnb >= ?")}` +
+    ` OR ${t60} AND ${perLv(() => "vm.stnb >= ?")}` +
     // ② BV 界限改独立 video 路（见 getHomeHeadlinesImpl 的 bvHolders），news 路不再挑
     //   board_3bv 极值行——运气盘无 news 行时该档恒空（/video/488191 判例）
     // ④ 整数 SUB 标签的高级时间纪录（限 100 以内）
@@ -1040,7 +1071,7 @@ function headlineCondSql(g: HeadlineGate): { cond: string; params: number[] } {
     params: [
       g.time200.beg, g.time200.int, g.time200.exp,
       g.bvs200.beg, g.bvs200.int, g.bvs200.exp,
-      g.stnb200.beg, g.stnb200.int, g.stnb200.exp,
+      g.stnb50.beg, g.stnb50.int, g.stnb50.exp,
     ],
   };
 }
@@ -1196,10 +1227,16 @@ function headlineCoef(rank: number): number {
   return Math.min(1.4, Math.max(0.7, 1.4 - 0.2 * Math.log10(Math.max(1, rank))));
 }
 
-function headlineScore(rank: number, createTimeSec: number, now: number): number {
+/** 金标行综合分加成（张老师 2026-12-23 定「带 TOP 标签的加些权重，排名越高留得越久」）：
+ *  ×(1 + 1/名次)——TOP1 ×2.0、TOP2 ×1.5、TOP5 ×1.2、TOP10 ×1.1，名次越深越趋近 ×1 */
+function headlineBadgeBonus(badgeRank: number): number {
+  return badgeRank > 0 ? 1 + 1 / badgeRank : 1;
+}
+
+function headlineScore(rank: number, createTimeSec: number, now: number, badgeRank = 0): number {
   // 年龄钳制 ≥0：行时刻在未来（测试数据/钟差）时底数为负，Math.pow(负数,1.2)=NaN 会把行挤出排序
   const age = Math.max(0, (now - createTimeSec) / 86400);
-  return headlineCoef(rank) / Math.pow(age + 1, HOT_VIDEO_GRAVITY);
+  return (headlineCoef(rank) / Math.pow(age + 1, HOT_VIDEO_GRAVITY)) * headlineBadgeBonus(badgeRank);
 }
 
 /** headline_bv_extreme 行取保持者 id（2026-12-18 张老师定「只允许严格更优」口径）：
@@ -1384,7 +1421,7 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
   const orv = newsOrNumSql("n");
   const newsSql =
     `SELECT n.id AS id, n.\`user\` AS uid, n.create_time AS ct, v.level AS lv,` +
-    ` vm.stnb AS sn, ${od} AS od, ${cr} AS cr, ${orv} AS orv` +
+    ` vm.stnb AS sn, ${od} AS od, ${cr} AS cr, ${orv} AS orv, ${newsTopSql("n")} AS tp` +
     ` FROM news n LEFT JOIN video v ON v.id = n.reference` +
     ` LEFT JOIN video_metrics vm ON vm.id = n.reference` +
     ` WHERE (${base.conds.join(" AND ")}) AND ${hc.cond}` +
@@ -1400,7 +1437,7 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
   const [newsRows, ranks, bvHolders] = await Promise.all([
     prisma.$queryRawUnsafe<{
       id: bigint; uid: bigint; ct: bigint; lv: string | null;
-      sn: number | null; od: string | null; cr: number | null; orv: number | null;
+      sn: number | null; od: string | null; cr: number | null; orv: number | null; tp: number | null;
     }[]>(newsSql, ...base.params, ...hc.params),
     loadRankTables(),
     prisma.$queryRawUnsafe<{
@@ -1431,13 +1468,14 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
   // 晋升档独立候选池（12-12 五轮张老师定）：仅收带 SUB 大关标签的 news 行，同人同级别
   // 同规则去重（key 与全部档一致），按同一综合分竞争——晋升档=本池综合分降序前 9
   const subPool = new Map<string, PoolEntry>();
-  const pushTo = (map: Map<string, PoolEntry>, key: string, rank: number, ct: number, row: HeadlineRow, prefer = false) => {
-    const score = headlineScore(rank, ct, now);
+  const pushTo = (map: Map<string, PoolEntry>, key: string, rank: number, ct: number, row: HeadlineRow, prefer = false, badgeRank = 0) => {
+    const score = headlineScore(rank, ct, now, badgeRank);
     const prev = map.get(key);
     // prefer：同人同级别同刻同分时 bv 形态顶掉 news 形态（BV 界限顶格 1.4 的既有口径）
     if (!prev || score > prev.score || (prefer && score === prev.score)) map.set(key, { score, row });
   };
-  const push = (key: string, rank: number, ct: number, row: HeadlineRow) => pushTo(pool, key, rank, ct, row);
+  const push = (key: string, rank: number, ct: number, row: HeadlineRow, badgeRank = 0) =>
+    pushTo(pool, key, rank, ct, row, false, badgeRank);
 
   for (const r of newsRows) {
     const lvKey = (r.lv ?? null) as HeadlineLvKey | null;
@@ -1446,43 +1484,68 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
     const crV = r.cr == null ? 0 : Number(r.cr);
     const orvV = r.orv == null ? 0 : Number(r.orv);
     const odV = (r.od ?? "").replace(/"/g, "");
-    // 多条件命中取 TOP 排名最小者；BV 界限刷新顶格 1.4（rank=1）
+    // 多条件命中取 TOP 排名最小者（rank=综合分口径）；BV 界限刷新顶格 1.4（rank=1）
     let rank = Number.POSITIVE_INFINITY;
-    // 单项 TOP10 金标（2026-12-23 张老师需求）：记录 min 排名来自哪个单项——
-    // ④SUB 档秒值当排名只参与综合分（值域 30~100 也不会 ≤10），不进 topMetric
-    let topMetric: "time" | "3bvs" | "stnb" | null = null;
+    // 单项 TOP10 金标（2026-12-23 张老师需求；同日二轮指正）：金标只认**本行 od** 对应
+    // 单项的名次——一盘破多项纪录时 Time 行挂 Time 排名、3BV/s 行挂 3BV/s 排名，
+    // STNB 排名归 type=60 行自己的 details.top 快照标签；跨单项的 STNB 排名只参与综合分
+    let topMetric: "time" | "3bvs" | null = null;
+    let topRank = Number.POSITIVE_INFINITY;
     if (odV === "time" && validLv) {
       const rk = rankInDesc(ranks.time[validLv], crV);
-      if (rk < rank) { rank = rk; topMetric = "time"; }
+      if (rk < rank) rank = rk;
+      topMetric = "time";
+      topRank = rk;
     }
     if (odV === "3bvs" && validLv) {
       const rk = rankInDesc(ranks.bvs[validLv], crV);
-      if (rk < rank) { rank = rk; topMetric = "3bvs"; }
+      if (rk < rank) rank = rk;
+      topMetric = "3bvs";
+      topRank = rk;
     }
     const snV = r.sn ?? 0;
+    // STNB 维度只参与综合分（rank），不进 topMetric/topRank（张老师 2026-12-23 指正）
     if (snV > 0 && validLv && gate.stnb200[validLv] > 0 && snV >= gate.stnb200[validLv]) {
-      const rk = rankInDesc(ranks.stnb[validLv], snV);
-      if (rk < rank) { rank = rk; topMetric = "stnb"; }
+      rank = Math.min(rank, rankInDesc(ranks.stnb[validLv], snV));
     }
     const subG = subMilestone(odV, r.lv ?? undefined, orvV, crV);
     if (subG) rank = Math.min(rank, subG); // ④SUB 档秒值当排名（张老师定）
     if (!Number.isFinite(rank)) continue;
+    // 金标名次（挂标与加成同口径）：time/3bvs 行=本行单项名次（≤10 挂标）；
+    // type=60 STNB 行=写入快照 details.top（渲染端名次>0 即挂标）
+    const topSnapshot = r.tp == null ? 0 : Number(r.tp);
+    const badgeRank = topMetric && topRank <= 10 ? topRank : odV === "stnb" ? topSnapshot : 0;
+    const top = topMetric && topRank <= 10 ? { rank: topRank, metric: topMetric } : undefined;
     const key = `${N(r.uid)}:${validLv ?? "none"}`;
-    push(key, rank, N(r.ct), {
-      kind: "news",
-      score: 0,
-      news: { id: N(r.id) } as unknown as NewsItem, // 占位，getNews 后回填
-      top: topMetric && rank <= 10 ? { rank, metric: topMetric } : undefined,
-    });
+    push(
+      key,
+      rank,
+      N(r.ct),
+      {
+        kind: "news",
+        score: 0,
+        news: { id: N(r.id) } as unknown as NewsItem, // 占位，getNews 后回填
+        top,
+      },
+      badgeRank
+    );
     // ④SUB 档行同步进晋升档独立池（12-12 五轮张老师定：晋升档从候选池重排 9 条，
     // 非全部档 9 席的子集过滤——SUB 行综合分低于全档第 9 时也能进晋升档）
     if (subG) {
-      pushTo(subPool, key, rank, N(r.ct), {
-        kind: "news",
-        score: 0,
-        news: { id: N(r.id) } as unknown as NewsItem,
-        top: topMetric && rank <= 10 ? { rank, metric: topMetric } : undefined,
-      });
+      pushTo(
+        subPool,
+        key,
+        rank,
+        N(r.ct),
+        {
+          kind: "news",
+          score: 0,
+          news: { id: N(r.id) } as unknown as NewsItem,
+          top,
+        },
+        false,
+        badgeRank
+      );
     }
   }
   // ② BV 界限独立 video 路：合成 NewsItem 复用 NewsCellView 的 BV 极值形态
@@ -1626,11 +1689,15 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
 //        平极值不再生成头条行（撤销「达极值最新一盘」反查口径），行集变必须升键。
 //    v21：2026-12-23 张老师需求「单项 TOP10 金标」——news 行带 top={rank,metric}，
 //        行结构变升键。
+//    v22：2026-12-23 张老师需求「TOP50 的 STNB 纪录也上头条」——①STNB 类别改 type=60
+//        行 TOP50 闸（撤 PERSON_RECORD 泛化 stnb200 分支），行集变升键。
+//    v23：2026-12-23 张老师定「带金标行加权，排名越高留得越久」——综合分 ×(1+1/名次)，
+//        且金标只认本行 od 单项名次（type=60 行用 details.top 快照），分值变升键。
 /** 首页头条板块（2026-12-12 四类口径）：rows=全部档统一动态排序前 9；
  *  subRows=晋升档独立列表（SUB 候选同算法重排前 9，12-12 五轮定）；
  *  compRows=比赛档独立列表（③⑤⑥按动态时刻倒序前 9，不与新闻抢席位） */
 export async function getHomeHeadlines(salt = ""): Promise<{ rows: HeadlineRow[]; subRows: HeadlineRow[]; compRows: HeadlineRow[] }> {
-  return readBoard("home-headlines-v21", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
+  return readBoard("home-headlines-v23", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
 }
 registerPreheat("home-headlines", REVALIDATE_HOME_CACHE, () => getHomeHeadlines());
 
@@ -1915,7 +1982,7 @@ export async function getNews(opts: {
   // details 不带时间成绩，军衔评定需按录像 real_time 判「本盘之后实际最好成绩」
   const recordVideoRt = new Map<number, number>();
   {
-    const recordTypes: number[] = [NEWS_TYPE.PERSON_RECORD, NEWS_TYPE.AREA_RECORD, NEWS_TYPE.NATION_RECORD];
+    const recordTypes: number[] = [NEWS_TYPE.PERSON_RECORD, NEWS_TYPE.AREA_RECORD, NEWS_TYPE.NATION_RECORD, NEWS_TYPE.STNB_RECORD];
     const recordRefs: number[] = [
       ...new Set(
         rows
@@ -2306,7 +2373,8 @@ const fetchNewsCountNoUser = singleFlight(
   // v13：2026-12-12 白名单撤 STAR(54)/NEWBIE(10)——home 计数行集同变（张老师定）
   // v14：2026-12-15 新闻流窗口化——home/stage 计数改「最近 1000 行内 COUNT」（永不扫全表）
   // v16：2026-12-15 四修——新闻流窗口 7 天放宽到 30 天，计数行集同变，升键防旧计数
-  ["news-count-v16"],
+  // v17：2026-12-23 白名单扩入 STNB 纪录新闻（type=60）——home 计数行集同变，升键防旧计数
+  ["news-count-v17"],
     { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
   )
 );
@@ -2317,8 +2385,9 @@ const fetchNewsCountLive = singleFlight(
     async (salt: string, opts: Omit<Parameters<typeof getNewsCountImpl>[0], "userId">) =>
       getNewsCountImpl(opts),
     // v6 与 fetchNewsCountNoUser v14 同步（v5＝白名单撤 STAR/NEWBIE；v4＝首页同人合并；
-    // v6＝2026-12-15 新闻流窗口化；v8＝2026-12-15 四修窗口 7 天放宽到 30 天，计数行集同变）
-    ["news-count-live-v8"],
+    // v6＝2026-12-15 新闻流窗口化；v8＝2026-12-15 四修窗口 7 天放宽到 30 天，计数行集同变；
+    // v9＝2026-12-23 白名单扩入 STNB 纪录新闻 type=60，与 NoUser v17 同步）
+    ["news-count-live-v9"],
     { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
   )
 );
