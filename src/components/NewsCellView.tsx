@@ -323,7 +323,9 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
                 </span>
               </span>
             )}
-            {typeof d.top === "number" && d.top > 0 && (
+            {/* 快照 top 是收录闸名次（stnbnews.ts TOP200 口径，TOP35 也会写）——
+                金标只认全站前 10（2026-12-23 张老师指正），>10 不挂标 */}
+            {typeof d.top === "number" && d.top > 0 && d.top <= 10 && (
               <span className="topn_tag">
                 TOP {d.top}
                 <span className="topn_tag_tip" aria-hidden="true">

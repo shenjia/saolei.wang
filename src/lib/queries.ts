@@ -1543,9 +1543,11 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
     if (subG) rank = Math.min(rank, subG); // ④SUB 档秒值当排名（张老师定）
     if (!Number.isFinite(rank)) continue;
     // 金标名次（挂标与加成同口径）：time/3bvs 行=本行单项名次（≤10 挂标）；
-    // type=60 STNB 行=写入快照 details.top（渲染端名次>0 即挂标）
+    // type=60 STNB 行=写入快照 details.top——快照是收录闸名次（TOP200 口径，
+    // TOP35 也会写），金标同样只认 ≤10（2026-12-23 张老师指正），>10 不挂标不加成
     const topSnapshot = r.tp == null ? 0 : Number(r.tp);
-    const badgeRank = topMetric && topRank <= 10 ? topRank : odV === "stnb" ? topSnapshot : 0;
+    const badgeRank =
+      topMetric && topRank <= 10 ? topRank : odV === "stnb" && topSnapshot >= 1 && topSnapshot <= 10 ? topSnapshot : 0;
     const top = topMetric && topRank <= 10 ? { rank: topRank, metric: topMetric } : undefined;
     const key = `${N(r.uid)}:${validLv ?? "none"}`;
     push(
