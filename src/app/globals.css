@@ -6109,6 +6109,24 @@ body #page.ranking_old .ranking_box {
 #video_view .radar.box h2.vr_h .star_help:hover::after {
   opacity: 1;
 }
+/* 2026-12-23 移动端规则气泡左侧出屏（张老师手机截图指正）：问号紧随短标题、离屏左缘
+   只有几十 px，气泡 240px 居中定位的左半（120px）必出屏。两路 OR：
+   ①≤768 窄屏（viewport meta 生效的真机/窄窗口）改锚问号左缘；②触屏设备（hover:none +
+   pointer:coarse）任意宽度——部分手机浏览器不认 device-width 按 ~980 布局视口渲染，
+   768 断点全部失配（实测判例），触屏与窄屏是同一痛点，直接按输入能力收口。
+   限宽 min(240px, 100vw-32px) 防右侧出屏（zoom 体系下 calc 偏窄是安全方向） */
+@media (max-width: 768px), (hover: none) and (pointer: coarse) {
+  #headlines h2 .star_help::after,
+  #video_rare h2 .star_help::after,
+  #daily_star h2 .star_help::after,
+  #video_hot h2 .star_help::after,
+  #user_view .radar.box h2 .star_help::after,
+  #video_view .radar.box h2.vr_h .star_help::after {
+    left: 0;
+    transform: none;
+    width: min(240px, calc(100vw - 32px));
+  }
+}
 #daily_star .star_body {
   display: flex;
   align-items: flex-start;
