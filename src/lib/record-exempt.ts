@@ -5,6 +5,9 @@
 //   · 只对比个人：FL / NF 分池的当前排行纪录（与排名局 PB 核查
 //     core/src/app/api/online/ranked/pb 同源）——time/3bvs 取 user_scores(_nf)，
 //     stnb 取 user_stnb_best(_nf)。全部单行主键查询，零全表扫描。
+//   · 2026-12-23 张老师报 BUG 修正：基准并入本人同池**待审盘**最优
+//     （lib/pending-best.ts）——待审破纪录盘已事实上将成立为纪录，后续更差盘
+//     不得再按「破纪录」豁免；与 pb 路由结算核查同一基准，被拒/过审自动回落。
 //   · 全站纪录不做对比（2026-11-18 张老师：不应扫全表，当日移除三段全表
 //     MIN/MAX 查询——曾致每次判定三表 JOIN 扫 30 万行、avg 1.2-1.5s）。
 //   · 某 BV 的 PB（同图最快）不算纪录，不在判定内。
@@ -17,6 +20,7 @@ import { prisma } from "./db";
 import { MIN_3BV_FOR_3BVS, type VideoLevel } from "./config";
 import { videoScores } from "./format";
 import { stnbOf } from "./videoradar";
+import { mergeBestMax, mergeBestMin, pendingRecordBests } from "./pending-best";
 
 export type RecordExempt = {
   exempt: boolean;
@@ -77,14 +81,21 @@ export async function checkRecordExempt(
     });
     const bestTime = scores ? scores[`${level}Time`] : null;
     const bestBvs = scores ? scores[`${level}3bvs`] : null;
-    if (time && (bestTime == null || time < Number(bestTime))) personal.push("time");
-    if (bvs && (bestBvs == null || bvs > Number(bestBvs))) personal.push("3bvs");
+    // 待审盘并入基准（2026-12-23 张老师报 BUG，与 pb 路由同修）：待审破纪录盘
+    // 虽未过审，但已是事实上将成立的纪录——此后更差盘不得再按「破纪录」豁免
+    // 额度闸（否则对着同一条待审纪录反复豁免）。被拒/过审后基准自动回落
+    const pend = await pendingRecordBests(uid, level, noflag);
+    const effTime = mergeBestMin(bestTime == null ? null : Number(bestTime), pend.time);
+    const effBvs = mergeBestMax(bestBvs == null ? null : Number(bestBvs), pend.bvs);
+    if (time && (effTime == null || time < effTime)) personal.push("time");
+    if (bvs && (effBvs == null || bvs > effBvs)) personal.push("3bvs");
 
     const stnbBest = await (prisma[`userStnbBest${noflag ? "Nf" : ""}`] as unknown as StnbDelegate).findUnique({
       where: { user_level: { user: id, level } },
       select: { stnb: true },
     });
-    if (stnb && (!stnbBest || stnb > stnbBest.stnb)) personal.push("stnb");
+    const effStnb = mergeBestMax(stnbBest ? stnbBest.stnb : null, pend.stnb);
+    if (stnb && (effStnb == null || stnb > effStnb)) personal.push("stnb");
 
     return { exempt: personal.length > 0, personal };
   } catch {
