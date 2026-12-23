@@ -288,7 +288,8 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
                 <span className="topn_tag_tip" aria-hidden="true">
                   {tr("全站{lv}{metric}第{n}位", {
                     lv: tr(LEVEL_NAMES[(d.lv ?? "exp") as VideoLevel] ?? d.lv ?? ""),
-                    metric: topTag.metric === "time" ? "Time" : topTag.metric === "3bvs" ? "3BV/s" : "STNB",
+                    // metric 名随语言：zh「时间」en「Time」；3BV/s、STNB 中英同形
+                    metric: topTag.metric === "time" ? (locale === "en" ? "Time" : "时间") : topTag.metric === "3bvs" ? "3BV/s" : "STNB",
                     n: locale === "en" ? ordinalEn(topTag.rank) : topTag.rank,
                   })}
                 </span>

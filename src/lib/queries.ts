@@ -1082,7 +1082,7 @@ function headlineCondSql(g: HeadlineGate): { cond: string; params: number[] } {
 /** TOP 排名底表：玩家榜（user_scores / user_stnb_best）行集，各维度降序数组。
  *  排名语义=严格更优计数+1（该成绩能插进榜单的名次） */
 interface RankTables {
-  time: Record<"beg" | "int" | "exp", number[]>; // 毫秒，降序
+  time: Record<"beg" | "int" | "exp", number[]>; // 毫秒，升序（时间越小越好，排名=rankInAsc）
   bvs: Record<"beg" | "int" | "exp", number[]>; // score 域 ×1000，降序
   stnb: Record<"beg" | "int" | "exp", number[]>; // 原值，降序
 }
@@ -1094,6 +1094,20 @@ function rankInDesc(arr: number[], v: number): number {
   while (lo < hi) {
     const mid = (lo + hi) >> 1;
     if (arr[mid] > v) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo + 1;
+}
+
+/** 升序数组中「严格小于 v 的个数」+1 = 排名——时间类（越小越好）专用。
+ *  ⚠️ 2026-12-23 判例：time 池曾错用降序+rankInDesc（数比自己慢的个数），
+ *  高级 31.490 全站第 5 被算成第 7931（/video/龚浩然 判例），金标永不出现。 */
+function rankInAsc(arr: number[], v: number): number {
+  let lo = 0;
+  let hi = arr.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (arr[mid] < v) lo = mid + 1;
     else hi = mid;
   }
   return lo + 1;
@@ -1133,7 +1147,11 @@ async function loadRankTables(): Promise<RankTables> {
     if (k === "beg" || k === "int" || k === "exp") t.stnb[k].push(r.stnb);
   }
   for (const key of ["time", "bvs", "stnb"] as const) {
-    for (const lv of HEADLINE_LEVEL_KEYS) t[key][lv].sort((a, b) => b - a);
+    for (const lv of HEADLINE_LEVEL_KEYS) {
+      // time 升序（越小越好，配 rankInAsc）；bvs/stnb 降序（越大越好，配 rankInDesc）
+      if (key === "time") t[key][lv].sort((a, b) => a - b);
+      else t[key][lv].sort((a, b) => b - a);
+    }
   }
   return t;
 }
@@ -1494,7 +1512,8 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
     let topMetric: "time" | "3bvs" | null = null;
     let topRank = Number.POSITIVE_INFINITY;
     if (odV === "time" && validLv) {
-      const rk = rankInDesc(ranks.time[validLv], crV);
+      // 时间越小越好：升序池 + rankInAsc（2026-12-23 判例：原 rankInDesc 方向反了）
+      const rk = rankInAsc(ranks.time[validLv], crV);
       if (rk < rank) rank = rk;
       topMetric = "time";
       topRank = rk;
@@ -1705,11 +1724,14 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
 //        且金标只认本行 od 单项名次（type=60 行用 details.top 快照），分值变升键。
 //    v24：2026-12-23 张老师定「3BV<10 的图 STNB 不算」——跨项 STNB 名次加池资格判断
 //        （不入池盘不再虚抬综合分，/video/495979 判例），分值变升键。
+//    v25：2026-12-23 张老师指正「龚浩然 31.490 全站第 5 无金标」——time 排名方向反了
+//        （降序池+rankInDesc 数了比自己慢的个数，高级 31.490 第 5 被算成第 7931）：
+//        time 池改升序 + 新增 rankInAsc，time 行金标/综合分双双修复，分值变升键。
 /** 首页头条板块（2026-12-12 四类口径）：rows=全部档统一动态排序前 9；
  *  subRows=晋升档独立列表（SUB 候选同算法重排前 9，12-12 五轮定）；
  *  compRows=比赛档独立列表（③⑤⑥按动态时刻倒序前 9，不与新闻抢席位） */
 export async function getHomeHeadlines(salt = ""): Promise<{ rows: HeadlineRow[]; subRows: HeadlineRow[]; compRows: HeadlineRow[] }> {
-  return readBoard("home-headlines-v24", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
+  return readBoard("home-headlines-v25", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
 }
 registerPreheat("home-headlines", REVALIDATE_HOME_CACHE, () => getHomeHeadlines());
 
