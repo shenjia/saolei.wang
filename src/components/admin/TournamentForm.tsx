@@ -93,9 +93,11 @@ export function TournamentForm() {
   // 计分数据项与方向（张老师 2026-11-21 定：六项可选 + 越大/越小越好）
   const [scoreMetric, setScoreMetric] = useState<TourMetricKey>("time");
   const [scoreDesc, setScoreDesc] = useState(false);
-  // digit_count（2026-12-18 张老师需求）：特定数字 0-9 + 统计项多选
+  // digit_count（2026-12-18 张老师需求）：特定数字 0-9 + 统计项多选；
+  // 每级别最好 N 盘（2026-12-24 张老师定：1-99，默认 1）
   const [digitDigit, setDigitDigit] = useState("0");
   const [digitItems, setDigitItems] = useState<string[]>(["time"]);
+  const [digitTopn, setDigitTopn] = useState({ beg: "1", int: "1", exp: "1" });
   // 计时模式（张老师 2026-11-19 定）：all=统一计时（全员同期开闭）/ per=个人计时
   // （选手在比赛范围内任选窗口手动开赛）；per 需填小时数（默认 2）
   const [timingMode, setTimingMode] = useState<"all" | "per">("all");
@@ -178,14 +180,20 @@ export function TournamentForm() {
         exp: String(Math.round((floorSrc?.exp ?? floorDefaults.exp) / 1000)),
       });
       setTarget(d.scoreConf?.target != null ? String(d.scoreConf.target) : "");
-      // digit_count 回显（2026-12-18）：scoreConf=parseScoreConfig 全量对象（含 digit/digitItems）
-      const dc = d.scoreConf as unknown as { digit?: number; digitItems?: DigitCountItemKey[] } | null;
+      // digit_count 回显（2026-12-18）：scoreConf=parseScoreConfig 全量对象（含 digit/digitItems）；
+      // 每级别取盘数回显（2026-12-24：parseScoreConfig digit 分支带 topn，旧配置回 1）
+      const dc = d.scoreConf as unknown as { digit?: number; digitItems?: DigitCountItemKey[]; topn?: Record<string, number> } | null;
       setDigitDigit(d.scoreMode === "digit_count" && Number.isInteger(dc?.digit) ? String(dc!.digit) : "0");
       setDigitItems(
         d.scoreMode === "digit_count" && dc?.digitItems?.length
           ? DIGIT_COUNT_ITEM_KEYS.filter((k) => dc!.digitItems!.includes(k))
           : ["time"],
       );
+      setDigitTopn({
+        beg: String(dc?.topn?.beg ?? 1),
+        int: String(dc?.topn?.int ?? 1),
+        exp: String(dc?.topn?.exp ?? 1),
+      });
       // 滚动到表单（2026-11-19 张老师定：点编辑后自动跳到表单，表单在上/清单在下的布局里
       // 清单可能很长，不滚用户看不到已进入编辑态）
       document.getElementById("tour_form")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -290,14 +298,26 @@ export function TournamentForm() {
         return toast(`目标成绩应为正数（${TOUR_METRICS[scoreMetric].unit}）`, "error");
       scoreConfig = JSON.stringify({ metric: scoreMetric, desc: scoreDesc, target: n });
     } else if (scoreMode === "digit_count") {
-      // 统计特定数字出现次数（2026-12-18 张老师需求）：数字 0-9 + 统计项多选（至少一项）
+      // 统计特定数字出现次数（2026-12-18 张老师需求）：数字 0-9 + 统计项多选（至少一项）；
+      // 每级别取盘数（2026-12-24 张老师定：1-99，至少一个级别 >0）
       const digit = parseInt(digitDigit, 10);
       if (!Number.isInteger(digit) || digit < 0 || digit > 9) return toast("统计数字应为 0-9 整数", "error");
       if (digitItems.length === 0) return toast("请至少勾选一个统计项", "error");
+      const dtn: Record<string, number> = {};
+      let anyN = false;
+      for (const lv of ALL_LEVELS) {
+        const v = digitTopn[lv].trim();
+        if (!/^\d+$/.test(v) || parseInt(v, 10) < 1 || parseInt(v, 10) > 99)
+          return toast(`${LEVEL_LABELS[lv]}取盘数应为 1-99 整数`, "error");
+        dtn[lv] = parseInt(v, 10);
+        if (dtn[lv] > 0) anyN = true;
+      }
+      if (!anyN) return toast("至少有一个级别取盘数大于 0", "error");
       // 恒按注册表顺序落库；desc 恒越大越好（无方向配置），metric 无单一计分项不落
       scoreConfig = JSON.stringify({
         digit,
         metrics: DIGIT_COUNT_ITEM_KEYS.filter((k) => digitItems.includes(k)),
+        topn: dtn,
       });
     }
 
@@ -604,7 +624,7 @@ export function TournamentForm() {
             <option value="">未配置（暂不计成绩）</option>
             <option value="sum_topn">成绩加总（各级别最好 N 局求和）</option>
             <option value="target_diff">目标成绩求差（与指定目标的最小误差）</option>
-            <option value="digit_count">统计特定数字出现次数（每级别最好一盘）</option>
+            <option value="digit_count">统计特定数字出现次数（每级别最好 N 盘）</option>
           </select>
           {scoreMode && scoreMode !== "digit_count" && (
             <select
@@ -641,8 +661,8 @@ export function TournamentForm() {
         {scoreMode === "digit_count" && (
           <>
             {/* 统计数字 0-9 + 统计项多选（2026-12-18 张老师需求）：
-                每级别只算最好一盘（统一越大越好，time 也取值最大一盘）；
-                地图数字跟随其他项的最好盘统计（仅选地图时取出现最多的一盘） */}
+                每级别取单盘合计最高的 N 盘求和（2026-12-24 张老师定改口径：
+                各统计项在同一盘取值，地图数字每盘只计一次） */}
             <div style={{ display: "flex", gap: 10, marginTop: 4, flexWrap: "wrap", alignItems: "center" }}>
               <span style={{ fontSize: 13, color: "#f8f8f2" }}>统计数字</span>
               <select
@@ -660,7 +680,7 @@ export function TournamentForm() {
               </select>
               <span style={{ fontSize: 13, color: "#f8f8f2" }}>统计项（可多选）</span>
               {DIGIT_COUNT_ITEM_KEYS.map((k) => (
-                <label key={k} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, color: "#f8f8f2" }} title={k === "map" ? "雷图布局中该数字（0-8）出现次数；跟随其他项选出的最好盘统计" : undefined}>
+                <label key={k} style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 13, color: "#f8f8f2" }} title={k === "map" ? "雷图布局中该数字（0-8）出现次数；与各项在同一盘上统计，每盘只计一次" : undefined}>
                   <input
                     type="checkbox"
                     checked={digitItems.includes(k)}
@@ -672,8 +692,25 @@ export function TournamentForm() {
                 </label>
               ))}
             </div>
+            {/* 每级别取盘数（2026-12-24 张老师定：1-99 可配置） */}
+            <div style={{ display: "flex", gap: 12, marginTop: 4, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 13, color: "#f8f8f2", alignSelf: "center" }}>每级别取盘数</span>
+              {ALL_LEVELS.map((lv) => (
+                <span key={lv} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: "#f8f8f2" }}>
+                  {LEVEL_LABELS[lv]}
+                  <input
+                    className="admin_input"
+                    style={{ width: 56 }}
+                    value={digitTopn[lv]}
+                    onChange={(e) => setDigitTopn((s) => ({ ...s, [lv]: e.target.value }))}
+                    title="该级别取单盘合计最高的 N 盘求和（1-99）"
+                  />
+                  盘
+                </span>
+              ))}
+            </div>
             <div style={{ fontSize: 12, color: "#939387", marginTop: 2 }}>
-              每级别只算最好一盘（统一越大越好，time 也取值最大的一盘）；各项成绩按显示格式转字符串后数数字出现次数（time/3BV/s/IOE 保留 3 位小数、STNB 1 位、3BV 整数，小数点不计）
+              每级别按「单盘合计分」取最高的 N 盘求和：单盘合计分 = 该盘各统计项字符串中该数字出现次数之和（各统计项在同一盘取值，地图数字每盘只计一次）；越大越好，并列取先上传者。各项成绩按显示格式转字符串后数数字（time/3BV/s/IOE 保留 3 位小数、STNB 1 位、3BV 整数，小数点不计）
             </div>
           </>
         )}

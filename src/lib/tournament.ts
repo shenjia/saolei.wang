@@ -2434,7 +2434,8 @@ export async function getTourScorePreview(
   if (now < Number(comp.startTime) || now >= Number(comp.endTime)) return null;
   const conf = parseScoreConfig(comp.scoreMode ?? "", comp.scoreConfig ?? "");
   if (!conf) return null;
-  // digit_count（2026-12-18）：预演入参只有单盘单值，无法模拟多统计项的「最好一盘」
+  // digit_count（2026-12-18）：预演入参只有单盘单值，无法模拟多统计项的「单盘合计
+  // 分取最高 N 盘」（2026-12-24 口径）
   // 取盘变化（地图还要雷图串）——恒不弹破纪录气泡，成绩以标题行刷新为准
   if (comp.scoreMode === "digit_count") return null;
   const levels = (comp.includeLevels ?? "beg,int,exp").split(",").map((s) => s.trim()).filter(Boolean);
@@ -2975,13 +2976,16 @@ export async function getTournamentDetail(
 // · target_diff 目标求差：config={"metric":..,"desc":..,"target":8.88}（target
 //   人类单位，内部 ×1000），玩家成绩 = 所有有效局中 |value − target| 最小一局的
 //   误差（score 域），**恒越小越好**（打靶赛；方向只影响「哪局算最好」展示语义）。
-// · digit_count 统计特定数字出现次数（2026-12-18 张老师需求，口径问答确认）：
-//   config={"digit":0-9,"metrics":[...]}，metrics 从 time/3bv/3bvs/ioe/stnb/map
-//   多选（注册表见 lib/tour-metric.ts DIGIT_COUNT_ITEMS）。每收录级别只取「最好一盘」
-//   ——统一越大越好（time 也取值最大一盘，并列取先上传者）；地图数字跟随其他项的
-//   最好盘统计（同一盘被多项中选重复累计；仅选地图回退「出现最多的一盘」）；各项
-//   数值按站内显示惯例转字符串数数字（time/3bvs/ioe 3 位小数、stnb 1 位、3bv 整数、
-//   小数点忽略、末尾 0 计入）。总分=次数之和（原值整数域，非 ×1000），恒越大越好。
+// · digit_count 统计特定数字出现次数（2026-12-18 张老师需求；2026-12-24 张老师定改
+//   两处口径：统计项锁定同一盘取值 + 每级别最好 N 盘可配置）：
+//   config={"digit":0-9,"metrics":[...],"topn":{"beg":n,...}}，metrics 从
+//   time/3bv/3bvs/ioe/stnb/map 多选（注册表见 lib/tour-metric.ts DIGIT_COUNT_ITEMS）。
+//   每盘先算「单盘合计分」=该盘各选中项字符串的数字次数之和（各统计项在**同一盘**
+//   上取值；选中地图时该盘雷图串只计一次，不再跟随多项重复累计）；每收录级别按
+//   单盘合计分取**最高 N 盘**求和（N 按级别配置 1-99，越大越好，并列取先上传 vid 小
+//   者；旧 config 无 topn 回退全 1=旧「最好一盘」行为；无保底语义）。各项数值按站内
+//   显示惯例转字符串数数字（time/3bvs/ioe 3 位小数、stnb 1 位、3bv 整数、小数点忽略、
+//   末尾 0 计入）。总分=次数之和（原值整数域，非 ×1000），恒越大越好。
 //   展示端必须按 scoreMode 分流（fmtTourScoreMode），metric 字段是占位不可直接用。
 // · 成绩只认 status!=0 且 no_record=0 且 value>0 的录像（同前台排名口径；
 //   3bv/crossings 取 0/缺失的行视作无效自动跳过；digit_count 不看 value，
@@ -3007,7 +3011,7 @@ export const SCORE_MODE_LABELS: Record<string, string> = {
   "": "未配置（暂不计成绩）",
   sum_topn: "成绩加总（各级别最好 N 局求和）",
   target_diff: "目标成绩求差（与指定目标的最小误差）",
-  digit_count: "统计特定数字出现次数（每级别最好一盘）",
+  digit_count: "统计特定数字出现次数（每级别最好 N 盘）",
 };
 
 /** sum_topn 各级别保底成绩默认值——score 内部域（×1000）。
@@ -3053,9 +3057,17 @@ export function parseScoreConfig(mode: string, cfg: string): ParsedScoreConfig |
       const rawItems = Array.isArray(o.metrics) ? o.metrics : [];
       const digitItems = [...new Set(rawItems.map(parseDigitCountItem).filter((x): x is DigitCountItemKey => x !== null))];
       if (!digitItems.length) return null;
+      // 每级别最好 N 盘（2026-12-24 张老师定）：1-99；旧 config 无 topn 回退全 1
+      // （=旧「每级别最好一盘」行为）；非法值同样回 1，展示/算分两处口径一致
+      const rawTopn = (o.topn ?? {}) as Record<string, unknown>;
+      const topn: Record<string, number> = {};
+      for (const lv of ["beg", "int", "exp"] as const) {
+        const n = Number(rawTopn[lv]);
+        topn[lv] = Number.isInteger(n) && n >= 1 && n <= 99 ? n : 1;
+      }
       // 按注册表顺序归一（落库顺序无关；metric 占位 time 不参与本模式展示/算分）
       const ordered = DIGIT_COUNT_ITEM_KEYS.filter((k) => digitItems.includes(k));
-      return { metric: "time", desc: true, topn: {}, floor: {}, digit, digitItems: ordered };
+      return { metric: "time", desc: true, topn, floor: {}, digit, digitItems: ordered };
     }
     const metric = parseTourMetric(o.metric);
     const desc = parseTourDesc(metric, o.desc);
@@ -3113,7 +3125,10 @@ export function scoreModeDesc(mode: string, cfg: string): string {
     const items = (c.digitItems ?? [])
       .map((k) => DIGIT_COUNT_ITEMS[k]?.name ?? k)
       .join("、");
-    return `统计特定数字出现次数：数字 ${c.digit}，统计项 ${items}——每级别只算最好一盘（统一越大越好，time 也取值最大一盘；地图数字跟随其他项的最好盘统计）`;
+    const parts = (["beg", "int", "exp"] as const)
+      .map((lv) => `${LEVEL_NAMES[lv]}${c.topn[lv] ?? 1}盘`)
+      .join(" + ");
+    return `统计特定数字出现次数：数字 ${c.digit}，统计项 ${items}——每级别取单盘合计最高的 N 盘求和（${parts}；各统计项在同一盘取值，地图数字每盘只计一次）`;
   }
   return SCORE_MODE_LABELS[mode] ?? "未配置";
 }
@@ -3235,16 +3250,15 @@ export function computePlayerScores(
     return out;
   }
   if (mode === "digit_count") {
-    // 统计特定数字出现次数（2026-12-18 张老师需求，口径问答确认）：
-    // 每收录级别只取「最好一盘」——统一越大越好（time 也取值最大的一盘，
-    // 并列取先上传 vid 小者）；地图数字跟随其他项选出的最好盘统计（同一盘被
-    // 多项中选重复累计）；仅选地图时回退单独取「该数字出现最多的一盘」。
-    // 次数求和恒越大越好；无保底语义（fill 恒 0）。
+    // 统计特定数字出现次数（2026-12-18 张老师需求；2026-12-24 张老师定改口径）：
+    // 各统计项锁定**同一盘**取值——每盘先算「单盘合计分」=该盘各选中项字符串的
+    // 数字次数之和（选中地图时该盘雷图串只计一次，不随多项重复累计）；每收录级别
+    // 按单盘合计分取**最高 N 盘**求和（N 按级别配置，统一越大越好，并列取先上传
+    // vid 小者）。次数求和恒越大越好；无保底语义（fill 恒 0）。
     // ⚠️ 有效性判据与 sum_topn 不同：不看 value>0（digit_count 的 value 恒 0
-    // 占位），只看非运气盘 + 级别收录；各项原始值有效性在选盘时按项判。
+    // 占位），只看非运气盘 + 级别收录；各项原始值缺失的项自然计 0。
     const digit = conf.digit ?? 0;
     const items = conf.digitItems ?? [];
-    const nonMap = items.filter((k) => k !== "map");
     const hasMap = items.includes("map");
     const byUserLevel = new Map<number, Map<string, TourScoreVideo[]>>();
     for (const v of vids) {
@@ -3259,47 +3273,26 @@ export function computePlayerScores(
       let sum = 0;
       const calc: PlayerScore["calc"] = [];
       for (const lv of ["beg", "int", "exp"] as const) {
-        if (!lvOn(lv)) continue;
+        const n = conf.topn[lv] ?? 1;
+        if (n <= 0 || !lvOn(lv)) continue;
         const pool = levels.get(lv) ?? [];
         if (!pool.length) continue;
-        let lvSum = 0;
-        const usedVids = new Set<number>(); // calc 行 n=本级别实际选入的 distinct 盘数
-        for (const item of nonMap) {
-          // 最好一盘：统一越大越好；并列取 vid 小（先上传）者
-          let best: TourScoreVideo | null = null;
-          let bestRaw = 0;
-          for (const v of pool) {
+        // 单盘合计分：同一盘各选中项取值相加；地图每盘只计一次
+        const scored = pool.map((v) => {
+          let s = 0;
+          for (const item of items) {
+            if (item === "map") continue;
             const raw = v.vals?.[item];
-            if (raw === undefined || !(raw > 0)) continue;
-            if (!best || raw > bestRaw || (raw === bestRaw && (v.vid ?? 0) < (best.vid ?? 0))) {
-              best = v;
-              bestRaw = raw;
-            }
+            if (raw !== undefined && raw > 0) s += countDigitInStr(digitCountValueStr(item, raw), digit);
           }
-          if (!best) continue;
-          usedVids.add(best.vid ?? 0);
-          lvSum += countDigitInStr(digitCountValueStr(item, bestRaw), digit);
-          if (hasMap) lvSum += countDigitInStr(best.board ?? "", digit);
-        }
-        if (!nonMap.length && hasMap) {
-          // 仅地图一项（无其他项可跟）：回退单独取盘=该级别该数字出现最多的一盘
-          let bestCnt = -1;
-          let bestVid = 0;
-          for (const v of pool) {
-            const cnt = countDigitInStr(v.board ?? "", digit);
-            if (cnt > bestCnt || (cnt === bestCnt && (v.vid ?? 0) < bestVid)) {
-              bestCnt = cnt;
-              bestVid = v.vid ?? 0;
-            }
-          }
-          if (bestCnt > 0) {
-            lvSum += bestCnt;
-            usedVids.add(bestVid);
-          }
-        }
-        if (!usedVids.size) continue; // 该级别无任何有效选盘（各项原始值全缺失）
+          if (hasMap) s += countDigitInStr(v.board ?? "", digit);
+          return { v, s };
+        });
+        scored.sort((a, b) => b.s - a.s || (a.v.vid ?? 0) - (b.v.vid ?? 0));
+        const picked = scored.slice(0, n);
+        const lvSum = picked.reduce((a, b) => a + b.s, 0);
         sum += lvSum;
-        calc.push({ lv, n: usedVids.size, real: lvSum, fill: 0, floorScore: 0 });
+        calc.push({ lv, n: picked.length, real: lvSum, fill: 0, floorScore: 0 });
       }
       if (calc.length) out.set(uid, { score: sum, parts: {}, filled: {}, calc, detail: [] });
     }
