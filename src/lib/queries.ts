@@ -1544,11 +1544,17 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
     if (!Number.isFinite(rank)) continue;
     // 金标名次（挂标与加成同口径）：time/3bvs 行=本行单项名次（≤10 挂标）；
     // type=60 STNB 行=写入快照 details.top——快照是收录闸名次（TOP200 口径，
-    // TOP35 也会写），金标同样只认 ≤10（2026-12-23 张老师指正），>10 不挂标不加成
+    // TOP35 也会写），金标同样只认 ≤10（2026-12-23 张老师指正），>10 不挂标不加成。
+    // 2026-12-24 张老师定「新闻流不出现任何 TOP 标签，头条保留」：快照名次并入
+    // row.top 统一由 topTag prop 渲染（NewsCellView 快照自渲染已删，新闻流不传不显示）
     const topSnapshot = r.tp == null ? 0 : Number(r.tp);
-    const badgeRank =
-      topMetric && topRank <= 10 ? topRank : odV === "stnb" && topSnapshot >= 1 && topSnapshot <= 10 ? topSnapshot : 0;
-    const top = topMetric && topRank <= 10 ? { rank: topRank, metric: topMetric } : undefined;
+    const top =
+      topMetric && topRank <= 10
+        ? { rank: topRank, metric: topMetric }
+        : odV === "stnb" && topSnapshot >= 1 && topSnapshot <= 10
+          ? { rank: topSnapshot, metric: "stnb" as const }
+          : undefined;
+    const badgeRank = top ? top.rank : 0;
     const key = `${N(r.uid)}:${validLv ?? "none"}`;
     push(
       key,
@@ -1731,11 +1737,14 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
 //    v25：2026-12-23 张老师指正「龚浩然 31.490 全站第 5 无金标」——time 排名方向反了
 //        （降序池+rankInDesc 数了比自己慢的个数，高级 31.490 第 5 被算成第 7931）：
 //        time 池改升序 + 新增 rankInAsc，time 行金标/综合分双双修复，分值变升键。
+//    v27：2026-12-24 张老师定「新闻流不出现任何 TOP 标签，头条保留」——type=60 STNB 行
+//        快照名次并入 row.top（≤10 挂标，由 topTag prop 统一渲染；NewsCellView 快照
+//        自渲染删除），行结构变升键。
 /** 首页头条板块（2026-12-12 四类口径）：rows=全部档统一动态排序前 9；
  *  subRows=晋升档独立列表（SUB 候选同算法重排前 9，12-12 五轮定）；
  *  compRows=比赛档独立列表（③⑤⑥按动态时刻倒序前 9，不与新闻抢席位） */
 export async function getHomeHeadlines(salt = ""): Promise<{ rows: HeadlineRow[]; subRows: HeadlineRow[]; compRows: HeadlineRow[] }> {
-  return readBoard("home-headlines-v26", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
+  return readBoard("home-headlines-v27", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
 }
 registerPreheat("home-headlines", REVALIDATE_HOME_CACHE, () => getHomeHeadlines());
 
