@@ -543,9 +543,17 @@ export function evfToRawvf(buf: Uint8Array): string[] {
   const line = (t: number, name: string, x: number, y: number) =>
     `${t.toFixed(3)} ${name} ${Math.trunc(px(x) / 16) + 1} ${Math.trunc(px(y) / 16) + 1} (${px(x)} ${px(y)})`;
 
-  // —— 负值修正：t0＝第一个 lr 且其位置不是已标雷（计时起点）；开局前事件得负时间 ——
-  // 开局前无已开格，旗状态只需跟踪 pf/rc（rc 开局前＝toggleLabel 插/摘旗）；
-  // lr 点在已标雷上＝无效操作不算开始（flop open() 跳过 flagged，同语义）。
+  // —— 计时起点 t0（2026-12-24 口径升级，366325 判例）：＝**第一个真正开格**的 lr 时刻。
+  // 旧口径「第一个不在旗上的 lr」会把两类不开格的 lr 误当计时起点：①开局前 chord 松开
+  // （cc 双击/rc 按住时 lr=flop 语义 chord，盘面全未开不可能开出格）②孤 lr（无 lc，lv=false）。
+  // 366325 实证：开局前 rc 插旗(0.000)+cc 双击(0.046)+lr chord 松开(0.106)——旧口径取 0.106，
+  // 元扫雷/flop 真计时起点＝首次开格 lr(0.455)，尾事件 15.642−0.455=15.187 与二者完全吻合，
+  // 旧口径却平移出 15.536（差 349ms，标题成绩/回放终点全错）。
+  // 键态机照 flop（与 lib/replay-core.ts 同源）：lc→lp=lv=true；lr→rp||sv=chord 不开格、
+  // 否则 lv=开格，末了复位 lp/lv/rv/sv 不动 rp；rc→lp 时仅视觉不插旗、否则 toggle 旗，rp=true；
+  // rr→lp 时 chord 不开格，复位 rp/lv/rv/sv 不动 lp；sc(cc)→lp=lv=sv=true；mc 仅视觉；
+  // mr=chord 不开格；pf=插旗。开局前盘面全未开 ⇒ chord 必不开格，故「真开格」判据
+  // ＝ lv && !rp && !sv && 盘内 && 未旗（开雷也算开格：踩雷局计时同样从致命点击起）。
   //
   // ⚠️ 本站客户端（Saolei.wang）例外，不平移（2026-10-27，347863 排查结论）：
   // evfwrite 的事件时间直接写服务端权威 csec（authority/server.mjs），0 点已经是
@@ -561,24 +569,57 @@ export function evfToRawvf(buf: Uint8Array): string[] {
      严格 !== 会让新版文件误走 t0 平移（双重扣减，347863 案同型 bug） */
   if (!v.software.startsWith(SITE_SOFTWARE)) {
     const flagged = new Set<number>();
+    let lp = false,
+      lv = false,
+      rp = false,
+      sv = false;
+    let lDown = false,
+      rDown = false,
+      mDown = false; // 转码录像 l/r/m 消歧（与下方转换状态机同款翻转）
     outer: for (const e of v.events) {
       if (!e.mouse) continue;
       const key = Math.trunc(px(e.x ?? 0) / 16) * 1024 + Math.trunc(px(e.y ?? 0) / 16);
-      switch (e.mouse) {
-        case "pf":
-          flagged.add(key);
-          break;
-        case "rc":
-          if (flagged.has(key)) flagged.delete(key);
-          else flagged.add(key);
+      const col = Math.trunc(px(e.x ?? 0) / 16);
+      const row = Math.trunc(px(e.y ?? 0) / 16);
+      const inBoard = col >= 0 && col < v.width && row >= 0 && row < v.height;
+      // l/r/m 消歧：翻转成 lc/lr、rc/rr、mc/mr 再走统一分支
+      let mouse = e.mouse;
+      if (mouse === "l") mouse = (lDown = !lDown) ? "lc" : "lr";
+      else if (mouse === "r") mouse = (rDown = !rDown) ? "rc" : "rr";
+      else if (mouse === "m") mouse = (mDown = !mDown) ? "mc" : "mr";
+      switch (mouse) {
+        case "lc":
+          lp = lv = true;
           break;
         case "lr":
-          if (!flagged.has(key)) {
+          if (rp || sv) {
+            // chord 松开：开局前不可能开格
+          } else if (lv && inBoard && !flagged.has(key)) {
+            // 真开格（单开或 0 号泛洪）＝计时起点
             t0Ms = Math.round(e.time * 1000);
             break outer;
           }
+          lp = lv = sv = false;
           break;
-        // lc/mv/cc/rr：开局前无盘面效果，不影响计时起点
+        case "rc":
+          if (!lp) {
+            if (flagged.has(key)) flagged.delete(key);
+            else flagged.add(key);
+          }
+          rp = true;
+          break;
+        case "rr":
+          // lp 按住时=chord 不开格；复位 rp/lv/rv/sv 不动 lp
+          rp = lv = sv = false;
+          break;
+        case "cc":
+          // 双击按下（按钮未知）→ 转换层折成 sc：lp=lv=sv
+          lp = lv = sv = true;
+          break;
+        case "pf":
+          flagged.add(key);
+          break;
+        // mv/mc/mr：mr=chord 开局前不开格，均不影响计时起点与键态判定所需状态
       }
     }
   }
