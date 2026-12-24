@@ -277,26 +277,9 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
                 </span>
               </span>
             )}
-            {/* 单项 TOP10 金标（2026-12-23 张老师需求）：Time/3BV/s/STNB 单项进全站前 10 的
-                头条行尾金色「TOPN」徽标，hover 上方 DOM 气泡「全站X级XXXX第N位」
-                （xn_tip 同款——data-tip 伪元素在 td 环境计算样式正常但不画，2026-12-12 判例）。
-                topTag 仅头条板块由查询层算好传入，新闻流不传不显示（2026-12-24 张老师定：
-                新闻流不出现任何 TOP 标签，头条保留）；type=60 STNB 行也走本 prop
-                （快照名次 queries 层并入 row.top），详情快照不再自渲染；
-                ②BV 界限合成行走上方 bvExtreme 分支，天然无此标 */}
-            {topTag && (
-              <span className="topn_tag">
-                TOP {topTag.rank}
-                <span className="topn_tag_tip" aria-hidden="true">
-                  {tr("全站{lv}{metric}第{n}位", {
-                    lv: tr(LEVEL_NAMES[(d.lv ?? "exp") as VideoLevel] ?? d.lv ?? ""),
-                    // metric 名随语言：zh「时间」en「Time」；3BV/s、STNB 中英同形
-                    metric: topTag.metric === "time" ? (locale === "en" ? "Time" : "时间") : topTag.metric === "3bvs" ? "3BV/s" : "STNB",
-                    n: locale === "en" ? ordinalEn(topTag.rank) : topTag.rank,
-                  })}
-                </span>
-              </span>
-            )}
+            {/* 单项 TOP10 金标渲染已上提至所有类型分支之后（2026-12-24 判例：原放
+                PERSON_RECORD 分支内，type=60 STNB 行走到不了，topTag 传入也不渲染）；
+                ②BV 界限合成行查询层不带 top，天然无此标 */}
           </>
         )}
         {/* STNB 纪录新闻（type=60，2026-12-23 张老师需求）：个人 STNB 纪录且进该级别
@@ -532,6 +515,27 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
         )}
         {/* 晋升动态（type=53）已于 2026-10-17 张老师要求整体下线（存量已删、不再产生）；
             渲染块移除——details 的 ti/cond 字段随存量行一并消失 */}
+        {/* 单项 TOP10 金标（2026-12-23 张老师需求）：Time/3BV/s/STNB 单项进全站前 10 的
+            头条行尾金色「TOPN」徽标，hover 上方 DOM 气泡「全站X级XXXX第N位」
+            （xn_tip 同款——data-tip 伪元素在 td 环境计算样式正常但不画，2026-12-12 判例）。
+            2026-12-24 张老师定「新闻流不出现任何 TOP 标签，头条保留」：topTag 仅头条板块
+            由查询层算好传入（PERSON_RECORD 行=本行单项名次；type=60 STNB 行=快照名次
+            queries 层并入 row.top，≤10 才挂标），新闻流不传不显示；快照不再自渲染。
+            渲染放在类型分支之外统一处理——只挂 record 系行，BV 界限合成行/其他类型
+            查询层不带 top 天然无标 */}
+        {topTag && (
+          <span className="topn_tag">
+            TOP {topTag.rank}
+            <span className="topn_tag_tip" aria-hidden="true">
+              {tr("全站{lv}{metric}第{n}位", {
+                lv: tr(LEVEL_NAMES[(d.lv ?? "exp") as VideoLevel] ?? d.lv ?? ""),
+                // metric 名随语言：zh「时间」en「Time」；3BV/s、STNB 中英同形
+                metric: topTag.metric === "time" ? (locale === "en" ? "Time" : "时间") : topTag.metric === "3bvs" ? "3BV/s" : "STNB",
+                n: locale === "en" ? ordinalEn(topTag.rank) : topTag.rank,
+              })}
+            </span>
+          </span>
+        )}
         {![0, 10, 20, 21, 22, 30, 40, 50, 51, 52, 54, 55, 56, 57, 58, 59, 60].includes(news.type) && (
           <em>{JSON.stringify(news.details)}</em>
         )}
