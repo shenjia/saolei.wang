@@ -11696,6 +11696,9 @@ html.op-webfs body #page {
   width: 0;
   min-width: 100%;
   box-sizing: border-box;
+  /* 整条计数条＝笑脸热区（2026-12-24 张老师定）：雷数 LED→计时 LED 任意位置
+     按下等同按笑脸——光标整条给手型（原来只有脸钮是 pointer） */
+  cursor: pointer;
 }
 #online_play .ledc {
   display: block;
