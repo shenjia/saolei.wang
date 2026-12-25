@@ -432,6 +432,7 @@ export default async function AdminCompetitionDetailPage({
                 <th>军衔</th>
                 <th className="c">录像数</th>
                 <th className="num">当前成绩</th>
+                <th style={{ width: 110, textAlign: "center" }}>操作</th>
               </tr>
             </thead>
             <tbody>
@@ -452,11 +453,25 @@ export default async function AdminCompetitionDetailPage({
                       <span style={{ color: "#939387" }}>—</span>
                     )}
                   </td>
+                  <td style={{ textAlign: "center" }}>
+                    {/* 重置数据（2026-12-25 张老师需求）：比赛结束前可用——断开该玩家
+                        全部挂接录像+清空参赛态（报名/开赛窗口/成绩），可重新参赛 */}
+                    {stKey !== "ended" ? (
+                      <AdminAction
+                        op="tournament.resetPlayer"
+                        params={{ id: comp.id.toString(), uid: p.uid.toString() }}
+                        label="重置数据"
+                        confirm={`确认重置玩家「${p.name}」本场比赛的数据？将断开其全部挂接录像（${p.videoCount} 条）、清空报名与开赛状态，此后可重新参赛。`}
+                      />
+                    ) : (
+                      <span className="sub">已结束</span>
+                    )}
+                  </td>
                 </tr>
               ))}
               {playerPageRows.length === 0 && (
                 <tr>
-                  <td colSpan={5}>
+                  <td colSpan={6}>
                     <div className="admin_empty">还没有玩家录像</div>
                   </td>
                 </tr>

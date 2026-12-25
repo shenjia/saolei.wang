@@ -2006,7 +2006,7 @@ export async function getNews(opts: {
   // SELECT 别名对齐 Prisma 行形状，下方装配逻辑两路共用。
   // 2026-12-11 首页同人合并：「全部」档（home 无 stage）也走 raw——合并条件是相关子查询，
   // Prisma where 表达不了；同行 SELECT 带出「24 小时内第 N 次」计数（newsRecordTimesSql）
-  const rows = (opts.stage || opts.home) && !opts.ids
+  let rows = (opts.stage || opts.home) && !opts.ids
     ? await (async () => {
         const gate = opts.home ? await getHomeBvsGate() : undefined;
         const { conds, params, winConds } = newsFeedSqlParts({ ...opts, cursorTime, cursor: opts.cursor }, gate);
@@ -2180,9 +2180,18 @@ export async function getNews(opts: {
     if (tourRefs.length) {
       const tours = await prisma.tournament.findMany({
         where: { id: { in: tourRefs.map(BigInt) } },
-        select: { id: true, name: true, shortName: true, nameEn: true, shortNameEn: true, alias: true, startTime: true, endTime: true, scoreMode: true, scoreConfig: true },
+        select: { id: true, name: true, shortName: true, nameEn: true, shortNameEn: true, alias: true, startTime: true, endTime: true, scoreMode: true, scoreConfig: true, isPublic: true },
       });
+      // 公开闸（2026-12-25 张老师需求）：不公开（草稿态）比赛的报名/完赛动态整行不出现
+      // ——动态文本本身含比赛名，光摘主体（tour=null）不够。存量场景=「公开期报名、
+      // 后转不公开」的比赛；新报名动态已由 join/start 闸拦住不会产生。所有 getNews
+      // 调用方（首页新闻流/动态页/关注流/个人主页）统一生效
+      const hiddenTourIds = new Set<number>();
       for (const t of tours) {
+        if (!t.isPublic) {
+          hiddenTourIds.add(N(t.id));
+          continue;
+        }
         const conf = parseScoreConfig(t.scoreMode, t.scoreConfig);
         tourMap.set(N(t.id), {
           name: t.name,
@@ -2195,6 +2204,13 @@ export async function getNews(opts: {
           metric: conf?.metric ?? "time",
           desc: conf?.desc ?? false,
           digit: t.scoreMode === "digit_count",
+        });
+      }
+      if (hiddenTourIds.size) {
+        rows = rows.filter((r) => {
+          if (r.type !== NEWS_TYPE.TOUR_JOIN && r.type !== NEWS_TYPE.TOUR_FINISH) return true;
+          const ref = N(r.reference);
+          return ref <= 0 || !hiddenTourIds.has(ref);
         });
       }
     }

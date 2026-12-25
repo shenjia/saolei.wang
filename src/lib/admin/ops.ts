@@ -326,6 +326,9 @@ export const OP_LEVELS: Record<string, AdminLevel> = {
   "tournament.delete": "manager",
   // 比赛公开开关（2026-12-25 张老师需求）：不公开=草稿态仅后台可见，清单行快速切换
   "tournament.setPublic": "manager",
+  // 重置玩家比赛数据（2026-12-25 张老师需求：玩家列表操作列，比赛结束前可用，
+  // 断开全部挂接录像+清参赛态，玩家可重新参赛）
+  "tournament.resetPlayer": "manager",
   // 随机生成比赛标识（2026-11-18：5 位含大小写字母+数字，服务端查重重抽）
   "tournament.genCode": "manager",
   // 比赛批量收录像（2026-11-13 三期：清单行「收录像」弹窗输入多个录像 ID 一次性挂接）
@@ -2300,9 +2303,12 @@ async function dispatch(
       });
       // 名次快照打脏（2026-11-28）：计分方式/收录级别/窗口/起止时刻任一变化都改排行
       await bumpTourRankRev(id);
-      // 公开开关变化（2026-12-25）：首页比赛列表快照/头条收口换新（同 setPublic 路径）
+      // 公开开关变化（2026-12-25）：首页比赛列表快照/头条/新闻流收口换新（同 setPublic 路径）
       if (p.isPublic !== undefined && p.isPublic !== row.isPublic) {
+        const homeRefreshSeq = refreshHomeNewsCache();
         await markHomeBoardsStale();
+        await refreshStaleBoards("rk-tour");
+        console.log(`[tournament.edit] 比赛 #${id} 公开性变更为 ${p.isPublic}，首页缓存收口 seq=${homeRefreshSeq}`);
       }
       // 比赛归属显示列重扫（2026-12-18 张老师定）：起止日期/标识码/clients 任一变化
       // 都改归属判据——录像落库时已一次性判定 race_tour_id，此处把结果刷回（窗外摘除/
@@ -2347,6 +2353,71 @@ async function dispatch(
       return {
         ok: true,
         message: `比赛 #${id}「${row.name}」已${val ? "公开（前台可见）" : "设为不公开（仅后台可见）"}`,
+      };
+    }
+
+    // 重置玩家比赛数据（2026-12-25 张老师需求）：比赛结束前可用。断开该玩家所有
+    // 本场挂接录像 + 清空参赛态（报名行/窗口会话/名次快照/比赛动态/个人动态），
+    // 让玩家可以重新报名/开赛参赛。窗口会话必须清——start 接口「一人一比赛只能
+    // 开赛一次（含已过期会话一律拒绝）」铁律以本表为判据，不清则永远无法重开。
+    case "tournament.resetPlayer": {
+      const id = toId(p.id);
+      const uid = toId(p.uid);
+      if (!id || !uid) return { ok: false, error: "参数错误：缺少比赛 ID 或玩家 ID" };
+      const comp = await prisma.tournament.findUnique({
+        where: { id: BigInt(id) },
+        select: { id: true, name: true, endTime: true },
+      });
+      if (!comp) return { ok: false, error: "比赛不存在" };
+      if (now() >= Number(comp.endTime)) {
+        return { ok: false, error: "比赛已结束，不能再重置玩家数据" };
+      }
+      const player = await prisma.user.findUnique({
+        where: { id: BigInt(uid) },
+        select: { id: true, chineseName: true, englishName: true },
+      });
+      if (!player) return { ok: false, error: "玩家不存在" };
+      const pname = player.chineseName || player.englishName || `#${uid}`;
+      // 断开该玩家所有本场录像挂接（先取 id 列表做详情缓存失效，再批量断链；
+      // 同 video.tournament 解除口径：tournamentId=null + compManual=false）
+      const hooked = await prisma.video.findMany({
+        where: { tournamentId: BigInt(id), user: BigInt(uid) },
+        select: { id: true },
+      });
+      if (hooked.length) {
+        await prisma.video.updateMany({
+          where: { id: { in: hooked.map((v) => v.id) } },
+          data: { tournamentId: null, compManual: false },
+        });
+        void invalidateVideoDetailCache(...hooked.map((v) => Number(v.id)));
+      }
+      // 清参赛态（玩家可能只报名未传录像，四表无论如何都清）：
+      // 报名行 / 窗口会话 / 名次快照行 / 比赛详情页动态（type=2 报名、4=更新成绩，
+      // 主体=玩家；type 1/3/5 全站事件 userId=0 不受影响）
+      await prisma.$transaction([
+        prisma.tournamentEntry.deleteMany({ where: { tournamentId: BigInt(id), userId: BigInt(uid) } }),
+        prisma.tournamentWindowSession.deleteMany({ where: { tournamentId: BigInt(id), userId: BigInt(uid) } }),
+        prisma.tournamentRankSnapshot.deleteMany({ where: { tournamentId: BigInt(id), userId: BigInt(uid) } }),
+        prisma.tournamentEvent.deleteMany({ where: { tournamentId: BigInt(id), userId: BigInt(uid) } }),
+      ]);
+      // 个人动态撤下（type=58 报名 / 59 完赛，reference=比赛 id）——动态文本含比赛名，
+      // 断链后残留会显示成「已删除比赛」兜底文案，直接撤干净（重置=当没参加过）
+      await prisma.news.deleteMany({
+        where: {
+          type: { in: [NEWS_TYPE.TOUR_JOIN, NEWS_TYPE.TOUR_FINISH] },
+          user: BigInt(uid),
+          reference: BigInt(id),
+        },
+      });
+      // 名次快照打脏 + 首页新闻流/头条缓存收口（动态行已删，tag 失效换新）
+      await bumpTourRankRev(id);
+      const homeRefreshSeq = refreshHomeNewsCache();
+      console.log(`[tournament.resetPlayer] 比赛 #${id} 重置玩家 #${uid}：断开 ${hooked.length} 条录像，首页缓存收口 seq=${homeRefreshSeq}`);
+      return {
+        ok: true,
+        message: hooked.length
+          ? `已重置「${pname}」本场比赛数据：断开 ${hooked.length} 条录像挂接，参赛状态已清空，可重新参赛`
+          : `已重置「${pname}」本场比赛数据：该玩家无挂接录像，报名/开赛状态已清空，可重新参赛`,
       };
     }
 
