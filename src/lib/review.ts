@@ -347,7 +347,7 @@ export async function syncRecordNewsChain(
     .map((r) => ({ id: Number(r.id), t: Number(r.t), b: Number(r.b), b3: Number(r.b3), ct: Number(r.ct) }))
     .sort((a, b) => a.ct - b.ct || a.id - b.id);
   // ② 重放两条链：key=`${od}:${vid}`，与原发布口径一致（严格更优、首点 or=0）
-  const desired = new Map<string, { or: number; cr: number; ct: number }>();
+  const desired = new Map<string, { or: number; cr: number; ct: number; nfm?: number }>();
   let prevT = 0;
   let prevB = 0;
   for (const e of evs) {
@@ -361,12 +361,48 @@ export async function syncRecordNewsChain(
       prevB = e.b;
     }
   }
-  // ③ 现存本玩家纪录动态（行数=改进次数，量小），按 details 过滤出本级别 flag 链
+  // ②b NF 链重放（2026-12-25 张老师需求）：源表 video_scores_{level}_nf（只含 NF 盘
+  // 过审行），重放口径与 flag 链一致（严格更优、首点 or=0、3bvs 限界同闸）。
+  // 同盘同项同时是 flag 链点与 NF 链点 → 合并进 flag 点（nfm=1）并从 NF 期望集移除，
+  // 与发布链（REVIEWED 分支）同口径——不重复发同成绩的 NF 行。
+  const nfRowsRaw = await tx.$queryRaw<
+    { id: bigint; t: number; b: number; b3: number; ct: bigint }[]
+  >`
+    SELECT vs.id, vs.score_time t, vs.score_3bvs b, vi.board_3bv b3, vs.create_time ct
+    FROM video_scores_${Prisma.raw(level)}_nf vs
+    JOIN video_info vi ON vi.id = vs.id
+    WHERE vs.user = ${BigInt(userId)}
+  `;
+  const nfEvs = nfRowsRaw
+    .map((r) => ({ id: Number(r.id), t: Number(r.t), b: Number(r.b), b3: Number(r.b3), ct: Number(r.ct) }))
+    .sort((a, b) => a.ct - b.ct || a.id - b.id);
+  const desiredNf = new Map<string, { or: number; cr: number; ct: number }>();
+  let prevNt = 0;
+  let prevNb = 0;
+  for (const e of nfEvs) {
+    if (e.t > 0 && (prevNt === 0 || e.t < prevNt)) {
+      desiredNf.set(`time:${e.id}`, { or: prevNt, cr: e.t, ct: e.ct });
+      prevNt = e.t;
+    }
+    if (e.b > 0 && e.b3 >= b3Min && e.b > prevNb) {
+      desiredNf.set(`3bvs:${e.id}`, { or: prevNb, cr: e.b, ct: e.ct });
+      prevNb = e.b;
+    }
+  }
+  for (const key of [...desiredNf.keys()]) {
+    const fp = desired.get(key);
+    if (fp) {
+      fp.nfm = 1;
+      desiredNf.delete(key);
+    }
+  }
+  // ③ 现存本玩家纪录动态（行数=改进次数，量小），按 details 过滤出本级别
+  // flag 链（nf≠1）与 NF 链（nf=1）两组
   const newsRows = await tx.news.findMany({
     where: { user: BigInt(userId), type: NEWS_TYPE.PERSON_RECORD },
     select: { id: true, reference: true, detailsData: true },
   });
-  type Det = { lv?: string; od?: string; or?: number; cr?: number; nf?: number };
+  type Det = { lv?: string; od?: string; or?: number; cr?: number; nf?: number; nfm?: number };
   const parseDet = (s: string): Det => {
     try {
       return JSON.parse(s) as Det;
@@ -376,10 +412,14 @@ export async function syncRecordNewsChain(
   };
   const mine = newsRows
     .map((r) => ({ id: Number(r.id), ref: Number(r.reference), det: parseDet(r.detailsData) }))
-    .filter((r) => r.det.lv === level && (r.det.od === "time" || r.det.od === "3bvs") && (r.det.nf ?? 0) === 0);
+    .filter((r) => r.det.lv === level && (r.det.od === "time" || r.det.od === "3bvs"));
+  const mineFlag = mine.filter((r) => (r.det.nf ?? 0) !== 1);
+  const mineNf = mine.filter((r) => r.det.nf === 1);
   // ④ 删：不在期望点集的（历史乱序审产出的伪点 / 撤点残留）
-  const delIds = mine.filter((r) => !desired.has(`${r.det.od}:${r.ref}`)).map((r) => BigInt(r.id));
+  const delIds = mineFlag.filter((r) => !desired.has(`${r.det.od}:${r.ref}`)).map((r) => BigInt(r.id));
   if (delIds.length) await tx.news.deleteMany({ where: { id: { in: delIds } } });
+  const delNfIds = mineNf.filter((r) => !desiredNf.has(`${r.det.od}:${r.ref}`)).map((r) => BigInt(r.id));
+  if (delNfIds.length) await tx.news.deleteMany({ where: { id: { in: delNfIds } } });
   // ⑤ 改/补：or 链修正 + 缺失点补发（快照按补发点的 ct 重放高级 running best，
   // 2026-11-21 张老师报障 /user/25669「元帅 SUB45」：原取传入 snapshot.expTime=
   // 屏蔽后的当下值，未来/当下军衔被写进历史动态行）。流水基底=video_scores_exp
@@ -406,16 +446,18 @@ export async function syncRecordNewsChain(
     const idx = key.indexOf(":");
     const od = key.slice(0, idx);
     const vid = Number(key.slice(idx + 1));
-    const ex = mine.find((r) => r.det.od === od && r.ref === vid);
+    const ex = mineFlag.find((r) => r.det.od === od && r.ref === vid);
     if (ex) {
       // 历史行 details 里 or/cr 可能是字符串（旧站遗留），Number 归一后再比，
-      // 只在值真变时才改写（避免把整条历史链的字符串批量重写成数字）
+      // 只在值真变时才改写（避免把整条历史链的字符串批量重写成数字）。
+      // nfm（同盘双破 NF 标）一并纳入比对——NF 重判/重放后标记要对齐
       const exOr = ex.det.or == null ? 0 : Number(ex.det.or);
       const exCr = ex.det.cr == null ? 0 : Number(ex.det.cr);
-      if (exOr !== pt.or || exCr !== pt.cr) {
+      const exNfm = ex.det.nfm == null ? 0 : Number(ex.det.nfm);
+      if (exOr !== pt.or || exCr !== pt.cr || exNfm !== (pt.nfm ?? 0)) {
         await tx.news.update({
           where: { id: BigInt(ex.id) },
-          data: { detailsData: JSON.stringify({ ...ex.det, or: pt.or, cr: pt.cr }) },
+          data: { detailsData: JSON.stringify({ ...ex.det, or: pt.or, cr: pt.cr, nfm: pt.nfm ?? 0 }) },
         });
       }
     } else {
@@ -426,8 +468,37 @@ export async function syncRecordNewsChain(
           expTime: BigInt(replayBestAt(pt.ct)),
           ranked,
           reference: BigInt(vid),
-          detailsData: JSON.stringify({ lv: level, od, or: pt.or, cr: pt.cr, nf: 0 }),
+          detailsData: JSON.stringify({ lv: level, od, or: pt.or, cr: pt.cr, nf: 0, ...(pt.nfm ? { nfm: 1 } : {}) }),
           createTime: BigInt(pt.ct),
+        },
+      });
+    }
+  }
+  // ⑤b NF 链改/补：or 链修正 + 缺失点补发（details.nf=1，军衔快照同按 ct 重放）
+  for (const [key, npt] of desiredNf) {
+    const idx = key.indexOf(":");
+    const od = key.slice(0, idx);
+    const vid = Number(key.slice(idx + 1));
+    const ex = mineNf.find((r) => r.det.od === od && r.ref === vid);
+    if (ex) {
+      const exOr = ex.det.or == null ? 0 : Number(ex.det.or);
+      const exCr = ex.det.cr == null ? 0 : Number(ex.det.cr);
+      if (exOr !== npt.or || exCr !== npt.cr) {
+        await tx.news.update({
+          where: { id: BigInt(ex.id) },
+          data: { detailsData: JSON.stringify({ ...ex.det, or: npt.or, cr: npt.cr }) },
+        });
+      }
+    } else {
+      await tx.news.create({
+        data: {
+          type: NEWS_TYPE.PERSON_RECORD,
+          user: BigInt(userId),
+          expTime: BigInt(replayBestAt(npt.ct)),
+          ranked,
+          reference: BigInt(vid),
+          detailsData: JSON.stringify({ lv: level, od, or: npt.or, cr: npt.cr, nf: 1 }),
+          createTime: BigInt(npt.ct),
         },
       });
     }
@@ -593,7 +664,10 @@ export async function reviewVideo(
         await syncTitleSnapshots(tx, rv.user);
       }
     } else if (status === VIDEO_STATUS.REVIEWED && !rv.noRecord) {
-      // VideoScores::insertVideo → flag 榜（含动态），NF 录像同时入 NF 榜（不发动态）。
+      // VideoScores::insertVideo → flag 榜（含动态），NF 录像同时入 NF 榜。
+      // 2026-12-25 张老师需求：破 NF 的 Time/3BV/s 个人纪录也发纪录动态（details.nf=1，
+      // 渲染「刷新了NF高级3BVS纪录」）；同盘同项双破 flag+NF 纪录时不重复发，
+      // flag 行带 nfm=1 → 渲染层成绩后加金色 NF 下标。
       // 运气盘（noRecord，2026-11-02 张老师定）整个分支跳过：不入 video_scores_*/
       // user_scores/名次落盘/STNB 榜/破纪录/入伍动态/收集区间——录像本体照常过审展示。
       //（收集区间扩展随分支跳过：运气盘 bv 恒被钳在级别下限，对已有行是 no-op）
@@ -610,9 +684,15 @@ export async function reviewVideo(
       await recheckVideoSnapshotsAlongUpload(tx, rv.user);
       // 名次落盘（2026-10-22 张老师定）：破纪录 sum_time 变小 / 首次入伍进榜，增量搬位
       await applyRankScoreChange(tx, rv.user, original.sumTime ?? 0, updated.sumTime ?? 0);
+      // NF 榜同步：NF 录像同时入 NF 榜。2026-12-25 张老师需求：破 NF 的 Time/3BV/s
+      // 纪录也发动态——返回值（original/updated）供下方纪录动态发布链判定 NF 破纪录点
+      //（同盘同项双破 flag+NF 时合并进 flag 行带 nfm 标，不重复发 NF 行，见发布循环）。
+      let nfScores:
+        | { original: Record<string, number | null>; updated: Record<string, number | null> }
+        | null = null;
       if (rv.noflag) {
         await upsertVideoScores(tx, rv, true);
-        await userScoresOnInsert(tx, rv, true);
+        nfScores = await userScoresOnInsert(tx, rv, true);
       }
       // STNB 榜落盘表（2026-10-20）：新过审录像可能破该用户该级最高 STNB → 单组重算
       // （注意：审核时 video_metrics 行可能还没算出来——ensureVideoMetrics 在事务提交后跑，
@@ -642,9 +722,17 @@ export async function reviewVideo(
       if (await hasLaterRecordNews(tx, rv.user, rv.createTime)) {
         await syncRecordNewsChain(tx, rv.user, rv.level, { expTime: original.expTime ?? 0 });
       } else {
+        // NF 纪录动态口径（2026-12-25 张老师需求）：
+        // · 同一（级别，成绩项）flag 与 NF 指针同被本盘刷新 → 只发 flag 行，
+        //   details 带 nfm=1（渲染层成绩后金色 NF 下标），不重复发同成绩的 NF 行；
+        // · 仅 NF 指针被刷新 → 发 NF 独立行 details.nf=1（渲染「刷新了NF高级3BVS纪录」），
+        //   or/cr 取 NF 池（user_scores_nf）覆盖前后值，与 flag 链互不影响。
+        const nf = nfScores;
         for (const level of ["beg", "int", "exp"] as VideoLevel[]) {
           for (const order of ORDERS) {
-            if (Number(updated[F(level, order, "Video")] ?? 0) === rv.id) {
+            const flagBroken = Number(updated[F(level, order, "Video")] ?? 0) === rv.id;
+            const nfBroken = nf != null && Number(nf.updated[F(level, order, "Video")] ?? 0) === rv.id;
+            if (flagBroken) {
               await publishNews({
                 tx,
                 type: NEWS_TYPE.PERSON_RECORD,
@@ -657,6 +745,23 @@ export async function reviewVideo(
                   or: original[F(level, order)] ?? 0,
                   cr: updated[F(level, order)] ?? 0,
                   nf: 0,
+                  ...(nfBroken ? { nfm: 1 } : {}),
+                },
+                createTime: rv.createTime,
+              });
+            } else if (nfBroken && nf) {
+              await publishNews({
+                tx,
+                type: NEWS_TYPE.PERSON_RECORD,
+                userId: rv.user,
+                expTimeOverride: original.expTime ?? 0,
+                reference: rv.id,
+                details: {
+                  lv: level,
+                  od: order,
+                  or: nf.original[F(level, order)] ?? 0,
+                  cr: nf.updated[F(level, order)] ?? 0,
+                  nf: 1,
                 },
                 createTime: rv.createTime,
               });

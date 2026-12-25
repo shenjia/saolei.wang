@@ -636,10 +636,11 @@ const RANKING_SNAPSHOT_TTL = 600;
 // v4=12-11 首页同人合并；v5=12-12 白名单撤 STAR(54)/NEWBIE(10)；
 // v7=12-15 窗口改「过滤口径产出+渐进翻倍」；v8=12-15 四修窗口 7 天放宽到 30 天；
 // v10=12-23 首页白名单扩入 STNB 纪录新闻（type=60，张老师需求）——行集变必须升键。
+// v11=12-25 NF 纪录动态入流 + 同人合并 NF 同键隔离（NF 行不与 flag 行互并）——行集变必须升键。
 export async function getHomeNews(salt = "", limit = HOME_NEWS_NUMBER): Promise<NewsItem[]> {
   if (limit !== HOME_NEWS_NUMBER) return getNews({ limit, home: true }); // 非默认 limit 无既有调用方，防御性直查
   return readBoard(
-    "home-news-live-v10",
+    "home-news-live-v11",
     () => getNews({ limit, home: true }),
     salt,
     REVALIDATE_HOME_CACHE
@@ -655,6 +656,7 @@ export async function getNewbies(salt = "", limit = HOME_NEWBIE_NUMBER): Promise
 // 登录态实时语义，见 home_board 段注释）；「全部」档走 getHomeNews（同人合并口径）。
 // 演进史：v2=12-15 新闻流窗口化；v4=12-15 四修窗口 7 天放宽到 30 天；
 // v6=12-23 白名单扩入 STNB 纪录新闻（type=60）——阶段档行集同变，必须升键。
+// v7=12-25 NF 纪录动态入流 + 同人合并 NF 同键隔离——阶段档行集同变，必须升键。
 export async function getHomeNewsFeed(
   salt: string,
   stage: FeedStage,
@@ -666,7 +668,7 @@ export async function getHomeNewsFeed(
     return getNews({ limit, home: true, stage });
   }
   return readBoard(
-    `home-news-stage-v6:${stage}`,
+    `home-news-stage-v7:${stage}`,
     () => getNews({ limit, home: true, stage }),
     salt,
     REVALIDATE_HOME_CACHE
@@ -869,15 +871,18 @@ function gateParams(g: HomeBvsGate): number[] {
 }
 
 /** 合并同伴（同玩家同级别的破纪录行，别名 a / 其录像别名 j）在首页可见的 SQL 条件：
- *  类型 + 首页破纪录闸（exp_time/ranked≠0、首创行 or=0 双形态排除，同 home 口径）+ 3BV/s 闸 + 阶段档。
- *  返回 sql 与其 ? 参数（调用方按 SQL 文本里的出现顺序拼接参数） */
+ *  类型 + 首页破纪录闸（exp_time/ranked≠0、首创行 or=0 双形态排除，同 home 口径）+ 3BV/s 闸 + 阶段档
+ *  + NF 同键隔离（2026-12-25：NF 纪录行与 flag 纪录行是两类纪录，互不合并——
+ *  同键比较用 LOCATE('"nf":1') 判 NF，老行无 nf 键/落 nf:0 两侧同判 false）。
+ *  返回 sql 与其 ? 参数（调用方按 SQL 文本里的出现顺序拼接参数；外层行别名恒为 n） */
 function newsMergePeerSql(stage: FeedStage, a: string, j: string, gate: HomeBvsGate): { sql: string; params: number[] } {
   const marks = NEWS_RECORD_FIRST_MARKS.map((m) => `${a}.details_data NOT LIKE '%${m}%'`).join(" AND ");
   return {
     sql:
       `${a}.type = ${NEWS_TYPE.PERSON_RECORD} AND ${a}.exp_time <> 0 AND ${a}.ranked <> 0 AND ${marks}` +
       (stage ? ` AND ${newsStageSqlCond(stage, a, j)}` : "") +
-      ` AND ${newsBvsGateSql(a)}`,
+      ` AND ${newsBvsGateSql(a)}` +
+      ` AND (LOCATE('"nf":1', ${a}.details_data) > 0) = (LOCATE('"nf":1', n.details_data) > 0)`,
     params: gateParams(gate),
   };
 }
@@ -986,6 +991,11 @@ interface HeadlineGate {
   /** 各级别 STNB 第 50 名——STNB 纪录新闻（type=60，2026-12-23 张老师定）进头条闸：
    *  Time/3BV/s 是 TOP200，STNB 是 TOP50（规则文案口径） */
   stnb50: { beg: number; int: number; exp: number };
+  /** 各级别 NF 时间第 50 名（毫秒，user_scores_nf 升序）——NF 纪录动态（details.nf=1，
+   *  2026-12-25 张老师需求）进头条闸：NF 的 Time/3BV/s 是 NF 榜 TOP50 */
+  nfTime50: { beg: number; int: number; exp: number };
+  /** 各级别 NF 3BV/s 第 50 名（user_scores_nf score 域降序；新成绩 ≥ 阈值入选） */
+  nfBvs50: { beg: number; int: number; exp: number };
 }
 
 type GateTri = { beg: number; int: number; exp: number };
@@ -998,7 +1008,7 @@ function gateTriPick(beg: number | null | undefined, int: number | null | undefi
 async function headlineGateImpl(): Promise<HeadlineGate> {
   const s200 = HEADLINE_RANK_NEW - 1;
   const s50 = HEADLINE_STNB_NEWS_RANK - 1;
-  const [t2B, t2I, t2E, b2B, b2I, b2E, s2B, s2I, s2E, s5B, s5I, s5E] = await Promise.all([
+  const [t2B, t2I, t2E, b2B, b2I, b2E, s2B, s2I, s2E, s5B, s5I, s5E, nt5B, nt5I, nt5E, nb5B, nb5I, nb5E] = await Promise.all([
     prisma.userScores.findFirst({ where: { begTime: { gt: 0 } }, orderBy: { begTime: "asc" }, skip: s200, select: { begTime: true } }),
     prisma.userScores.findFirst({ where: { intTime: { gt: 0 } }, orderBy: { intTime: "asc" }, skip: s200, select: { intTime: true } }),
     prisma.userScores.findFirst({ where: { expTime: { gt: 0 } }, orderBy: { expTime: "asc" }, skip: s200, select: { expTime: true } }),
@@ -1011,12 +1021,21 @@ async function headlineGateImpl(): Promise<HeadlineGate> {
     prisma.userStnbBest.findFirst({ where: { level: "beg", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s50, select: { stnb: true } }),
     prisma.userStnbBest.findFirst({ where: { level: "int", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s50, select: { stnb: true } }),
     prisma.userStnbBest.findFirst({ where: { level: "exp", stnb: { gt: 0 } }, orderBy: { stnb: "desc" }, skip: s50, select: { stnb: true } }),
+    // NF 纪录动态（2026-12-25 张老师需求）：NF 榜（user_scores_nf）第 50 名阈值
+    prisma.userScoresNf.findFirst({ where: { begTime: { gt: 0 } }, orderBy: { begTime: "asc" }, skip: s50, select: { begTime: true } }),
+    prisma.userScoresNf.findFirst({ where: { intTime: { gt: 0 } }, orderBy: { intTime: "asc" }, skip: s50, select: { intTime: true } }),
+    prisma.userScoresNf.findFirst({ where: { expTime: { gt: 0 } }, orderBy: { expTime: "asc" }, skip: s50, select: { expTime: true } }),
+    prisma.userScoresNf.findFirst({ where: { beg3bvs: { gt: 0 } }, orderBy: { beg3bvs: "desc" }, skip: s50, select: { beg3bvs: true } }),
+    prisma.userScoresNf.findFirst({ where: { int3bvs: { gt: 0 } }, orderBy: { int3bvs: "desc" }, skip: s50, select: { int3bvs: true } }),
+    prisma.userScoresNf.findFirst({ where: { exp3bvs: { gt: 0 } }, orderBy: { exp3bvs: "desc" }, skip: s50, select: { exp3bvs: true } }),
   ]);
   return {
     time200: gateTriPick(t2B?.begTime, t2I?.intTime, t2E?.expTime),
     bvs200: gateTriPick(b2B?.beg3bvs, b2I?.int3bvs, b2E?.exp3bvs),
     stnb200: gateTriPick(s2B?.stnb, s2I?.stnb, s2E?.stnb),
     stnb50: gateTriPick(s5B?.stnb, s5I?.stnb, s5E?.stnb),
+    nfTime50: gateTriPick(nt5B?.begTime, nt5I?.intTime, nt5E?.expTime),
+    nfBvs50: gateTriPick(nb5B?.beg3bvs, nb5I?.int3bvs, nb5E?.exp3bvs),
   };
 }
 
@@ -1025,9 +1044,10 @@ async function headlineGateImpl(): Promise<HeadlineGate> {
  *  v5（2026-12-18）：②BV 界限改保持者直出（headline_bv_extreme.holder_id），gate 撤
  *      bvMax/bvMin（含 getHeadlineBvExtremes 空表自愈播种——极值行改由上传 UPSERT 按级别
  *      惰性创建），结构变必须换键
- *  v6（2026-12-23）：STNB 纪录新闻（type=60）进头条闸 TOP50——gate 增 stnb50 档，必须换键 */
+ *  v6（2026-12-23）：STNB 纪录新闻（type=60）进头条闸 TOP50——gate 增 stnb50 档，必须换键
+ *  v7（2026-12-25）：NF 纪录动态（details.nf=1）进头条闸 NF 榜 TOP50——gate 增 nfTime50/nfBvs50 档，必须换键 */
 const fetchHeadlineGate = singleFlight(
-  unstable_cache(headlineGateImpl, ["home-headlines-gate-v6"], {
+  unstable_cache(headlineGateImpl, ["home-headlines-gate-v7"], {
     revalidate: REVALIDATE_HOME_CACHE,
   })
 );
@@ -1035,7 +1055,7 @@ const fetchHeadlineGate = singleFlight(
 const HOME_HEADLINE_NUMBER = 9;
 
 /** 头条 news 路候选条件（①④，一条大 OR）+ 参数：
- *  阈值序 time200(beg/int/exp) → bvs200 → stnb50（各 beg/int/exp，type=60 STNB 纪录新闻档）；
+ *  阈值序 time200(beg/int/exp) → bvs200 → stnb50 → nfTime50 → nfBvs50（各 beg/int/exp）；
  *  ② 走独立 video 路 */
 function headlineCondSql(g: HeadlineGate): { cond: string; params: number[] } {
   const od = newsFieldSql("n", "od");
@@ -1043,6 +1063,9 @@ function headlineCondSql(g: HeadlineGate): { cond: string; params: number[] } {
   const cr = newsCrSql("n");
   const orv = newsOrNumSql("n");
   const t20 = `n.type = ${NEWS_TYPE.PERSON_RECORD}`;
+  // NF 纪录动态行（details.nf=1，2026-12-25 张老师需求）识别：nf 只落 0/1，
+  // LOCATE('"nf":1') 对老行（无 nf 键 / "nf":0）恒 false，不误伤
+  const isNf = `LOCATE('"nf":1', n.details_data) > 0`;
   // STNB 纪录新闻（type=60，2026-12-23 张老师需求）：进头条闸 TOP50（Time/3BV/s 是
   // TOP200，STNB 是 TOP50——规则文案口径）。⚠️ 必须用 vm.stnb 比阈值：details 的
   // or/cr 是浮点原值，newsCrSql 的 CAST SIGNED 会截断小数
@@ -1062,9 +1085,13 @@ function headlineCondSql(g: HeadlineGate): { cond: string; params: number[] } {
     //   + STNB 纪录新闻（type=60）进全站 TOP50
     //   （12-23 改：原「任意纪录行 vm.stnb >= stnb200」泛化分支撤下——STNB 类别自此由
     //    type=60 行代表，阈值 TOP50；type=60 行不在本条 OR 之外重复计数）
+    //   + NF 纪录动态（details.nf=1，2026-12-25 张老师需求）进 NF 榜 TOP50——
+    //   NF 的 Time/3BV/s 含金量按 NF 榜（user_scores_nf）算，初级 NF 时间同样不上头条
     `(${t20} AND ${od} = '"time"' AND ${lv} <> '"beg"' AND ${perLvCr("<=", g.time200)}` +
     ` OR ${t20} AND ${od} = '"3bvs"' AND ${perLvCr(">=", g.bvs200)}` +
     ` OR ${t60} AND ${perLv(() => "vm.stnb >= ?")}` +
+    ` OR ${t20} AND ${isNf} AND ${od} = '"time"' AND ${lv} <> '"beg"' AND ${perLvCr("<=", g.nfTime50)}` +
+    ` OR ${t20} AND ${isNf} AND ${od} = '"3bvs"' AND ${perLvCr(">=", g.nfBvs50)}` +
     // ② BV 界限改独立 video 路（见 getHomeHeadlinesImpl 的 bvHolders），news 路不再挑
     //   board_3bv 极值行——运气盘无 news 行时该档恒空（/video/488191 判例）
     // ④ 整数 SUB 标签的高级时间纪录（限 100 以内）
@@ -1075,6 +1102,8 @@ function headlineCondSql(g: HeadlineGate): { cond: string; params: number[] } {
       g.time200.beg, g.time200.int, g.time200.exp,
       g.bvs200.beg, g.bvs200.int, g.bvs200.exp,
       g.stnb50.beg, g.stnb50.int, g.stnb50.exp,
+      g.nfTime50.beg, g.nfTime50.int, g.nfTime50.exp,
+      g.nfBvs50.beg, g.nfBvs50.int, g.nfBvs50.exp,
     ],
   };
 }
@@ -1783,7 +1812,7 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
  *  subRows=晋升档独立列表（SUB 候选同算法重排前 9，12-12 五轮定）；
  *  compRows=比赛档独立列表（③⑤⑥按动态时刻倒序前 9，不与新闻抢席位） */
 export async function getHomeHeadlines(salt = ""): Promise<{ rows: HeadlineRow[]; subRows: HeadlineRow[]; compRows: HeadlineRow[] }> {
-  return readBoard("home-headlines-v28", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
+  return readBoard("home-headlines-v29", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
 }
 registerPreheat("home-headlines", REVALIDATE_HOME_CACHE, () => getHomeHeadlines());
 
@@ -2476,7 +2505,8 @@ const fetchNewsCountNoUser = singleFlight(
   // v14：2026-12-15 新闻流窗口化——home/stage 计数改「最近 1000 行内 COUNT」（永不扫全表）
   // v16：2026-12-15 四修——新闻流窗口 7 天放宽到 30 天，计数行集同变，升键防旧计数
   // v17：2026-12-23 白名单扩入 STNB 纪录新闻（type=60）——home 计数行集同变，升键防旧计数
-  ["news-count-v17"],
+  // v18：2026-12-25 NF 纪录动态入流 + 同人合并 NF 同键隔离——home 计数行集同变，升键防旧计数
+  ["news-count-v18"],
     { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
   )
 );
@@ -2488,8 +2518,9 @@ const fetchNewsCountLive = singleFlight(
       getNewsCountImpl(opts),
     // v6 与 fetchNewsCountNoUser v14 同步（v5＝白名单撤 STAR/NEWBIE；v4＝首页同人合并；
     // v6＝2026-12-15 新闻流窗口化；v8＝2026-12-15 四修窗口 7 天放宽到 30 天，计数行集同变；
-    // v9＝2026-12-23 白名单扩入 STNB 纪录新闻 type=60，与 NoUser v17 同步）
-    ["news-count-live-v9"],
+    // v9＝2026-12-23 白名单扩入 STNB 纪录新闻 type=60，与 NoUser v17 同步；
+    // v10＝2026-12-25 NF 纪录动态入流 + 同人合并 NF 同键隔离，与 NoUser v18 同步）
+    ["news-count-live-v10"],
     { revalidate: REVALIDATE_HOME_CACHE, tags: ["home-news"] }
   )
 );

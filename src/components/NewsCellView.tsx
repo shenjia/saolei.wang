@@ -67,8 +67,13 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
     kind?: string;
     /** 评论动态的目标内容 id（2026-10-15 写入点起有；同步存量行无——渲染退避只跳文章） */
     cid?: number;
-    /** 录像评论动态：NF 快照（1=NF；2026-10-22 写入点起有） */
+    /** 录像评论动态：NF 快照（1=NF；2026-10-22 写入点起有）。
+     *  纪录动态（type=20）复用该键：nf=1=NF 独立纪录行（2026-12-25 起写入），
+     *  渲染「刷新了NF高级3BVS纪录」（纪录名前 NF 前缀） */
     nf?: number;
+    /** 纪录动态同盘双破标记（2026-12-25 张老师需求）：本行是 flag 纪录行，但同盘同项
+     *  也刷新了 NF 纪录——不重复发 NF 行，成绩后加金色 NF 下标 */
+    nfm?: number;
     /** 录像评论动态：楼主名快照（2026-10-22 写入点起有） */
     vn?: string;
     /** STNB 纪录新闻（type=60）：写入时刻的全站名次（严格更优数+1，lib/stnbnews.ts 快照） */
@@ -223,7 +228,10 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
               <>
                 {(d.or ?? 0) > 0 ? tr("刷新了") : tr("创造了")}
                 <span className="record person">
-                  {locale === "en" ? (LEVEL_SHORT[(d.lv ?? "sum") as Level] ?? d.lv) : (LEVEL_NAMES[(d.lv ?? "sum") as Level] ?? d.lv)}
+                  {/* NF 独立纪录行（details.nf=1，2026-12-25 张老师需求）：纪录名前 NF 前缀
+                      「刷新了NF高级3BVS纪录」；zh 无空格（NF高级），en 补空格（NF Exp） */}
+                  {d.nf === 1 ? "NF" : ""}
+                  {locale === "en" ? ((d.nf === 1 ? " " : "") + (LEVEL_SHORT[(d.lv ?? "sum") as Level] ?? d.lv)) : (LEVEL_NAMES[(d.lv ?? "sum") as Level] ?? d.lv)}
                   {/* od 非法时按 3bvs 兜底显示（历史脏数据防御） */}
                   {/* en 级别名后一空格 + Time / 3BV/s（张老师 2026-12-09 定：无 Record 字样） */}
                   {locale === "en" ? " " : ""}
@@ -238,6 +246,9 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
                         （formatDelta：时间负=更快、3BV/s +=更高；三轮已去箭头） */}
                     <Link href={`/video/${news.reference}`} target="_blank" prefetch={false} className="score record_score">
                       {formatScore(d.od ?? "time", d.cr!)}
+                      {/* 同盘双破 NF 标（2026-12-25 张老师需求）：金色 NF 下标，
+                          形态同录像列表 .nf 黄小字（.news_nf #fdc61d 11px） */}
+                      {d.nfm === 1 && <span className="news_nf">NF</span>}
                     </Link>
                     {/* record_extra：宽度不够时整段隐藏（提升值），只留新成绩避免换行。
                         五轮张老师定：去括号去+-，值前放箭头小三角（时间▼=数值下降即更快、3BV/s ▲=更高），
@@ -261,6 +272,8 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
                 ) : (
                   <Link href={`/video/${news.reference}`} target="_blank" prefetch={false} className="score record_score">
                     {formatScore(d.od ?? "time", d.cr!)}
+                    {/* 「创造了」首创行同样可能双破（首盘即 flag+NF 双纪录），NF 下标同步 */}
+                    {d.nfm === 1 && <span className="news_nf">NF</span>}
                   </Link>
                 )}
               </>
