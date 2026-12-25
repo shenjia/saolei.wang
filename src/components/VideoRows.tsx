@@ -9,6 +9,7 @@
 // 高亮——sort 缺省时（首页/用户主页/审核页）保持纯文本表头，行为不变。
 
 import Link from "next/link";
+import type { ReactNode } from "react";
 import type { VideoListItem } from "@/lib/queries";
 import {
   INVALID_3BVS_TIP,
@@ -157,14 +158,21 @@ export function VideoHead({
   noSort3bv,
   hideIoe,
   tourMetric,
+  digitScoreCol,
 }: {
   sort?: VideoSortSpec;
   onSort?: (order: VideoListOrder, dir: VideoListDir) => void;
   noSort3bv?: boolean;
   hideIoe?: boolean;
   tourMetric?: TourMetricKey;
+  /** digit_count 比赛录像区（2026-12-25 张老师需求）：3BV/s 与 STNB 两列合并
+   *  替换为一列「得分」（单盘合计分，可排序 dscore）；与 tourMetric 换列互斥 */
+  digitScoreCol?: boolean;
 }) {
   const t = useT();
+  // 换列判定：digit_count 得分列 / tourMetric 计分项列——任一命中即 3BV/s+STNB 两列换一列
+  const metricSwap = !!tourMetric && !hideMetricSwap(tourMetric);
+  const swap = digitScoreCol || metricSwap;
   // 各列排序链接（order/dir 进 URL：显式态才带——默认排序 URL 省略 order）
   function col(order: VideoListOrder, label: string, title: string) {
     if (!sort) return label;
@@ -224,10 +232,13 @@ export function VideoHead({
             两列一起去掉、换为一列「比赛计分项」（惜步杯显示 Crossings；thrp/ioe 同理）。
             比赛录像区恒 hideIoe（无 IOE 列），swap 列落位在 3BV 原两列的位置。
             2026-11-22 张老师需求：该列可点击排序（惜步杯按 crossings 排——按成绩排序
-            需求落点），方向语义按列名取 VIDEO_LIST_DEFAULT_DIR（crossings 少在前） */}
-        {tourMetric && !hideMetricSwap(tourMetric) ? (
+            需求落点），方向语义按列名取 VIDEO_LIST_DEFAULT_DIR（crossings 少在前）。
+            2026-12-25 digit_count：同位换「得分」列（dscore 排序，大在前） */}
+        {swap ? (
           <th className="c tourmetric">
-            {col(tourMetric, TOUR_METRIC_SHORT[tourMetric], t(tourMetricSortTitle(tourMetric)))}
+            {digitScoreCol
+              ? col("dscore", t("得分"), t("按得分排列（大在前）"))
+              : col(tourMetric!, TOUR_METRIC_SHORT[tourMetric!], t(tourMetricSortTitle(tourMetric!)))}
           </th>
         ) : (
           <th className="c bvs">{col("3bvs", "3BV/s", t("按 3BV/s 排列（快在前）"))}</th>
@@ -235,7 +246,7 @@ export function VideoHead({
         {/* 2026-10-20 张老师需求：新增 IOE（效率）/STNB（判雷）指标列，可点击排序；
             2026-10-28 hideIoe（张老师需求）：首页/用户主页不输出 IOE 列 */}
         {!hideIoe && <th className="c ioe">{col("ioe", "IOE", t("按效率 IOE 排列（大在前）"))}</th>}
-        {!(tourMetric && !hideMetricSwap(tourMetric)) && (
+        {!swap && (
           <th className="c stnb">{col("stnb", "STNB", t("按判雷 STNB 排列（大在前）"))}</th>
         )}
         <th>
@@ -274,6 +285,11 @@ function tourMetricSortTitle(metric: TourMetricKey): string {
   return "按效率 IOE 排列（大在前）";
 }
 
+/** 关门成绩气泡的秒数显示（2026-12-25）：毫秒→去尾零秒（60_000→"60"，60_500→"60.5"） */
+function fmtCutSec(ms: number): string {
+  return (ms / 1000).toFixed(3).replace(/\.?0+$/, "");
+}
+
 /** 比赛计分项单行值（tourMetric swap 列渲染）：VideoListItem 各指标字段 → 格式化文本。
  *  惜步杯 crossings → cp 整数；thrp → 3 位小数；ioe 走行内已有 ioe 字段。 */
 function tourMetricCellText(v: VideoListItem, metric: TourMetricKey): string {
@@ -287,22 +303,44 @@ function tourMetricCellText(v: VideoListItem, metric: TourMetricKey): string {
  *  默认排序（上传时间）不高亮——张老师要求）。
  *  hideIoe（2026-10-28）：与 VideoHead 同开关——不输出 IOE 单元格（首页/用户主页）
  *  tourMetric（2026-11-22）：比赛录像区计分项——非 time/3bv/s/stnb 时 3BV/s+STNB
- *  两格合并替换为一格计分项值（表头 VideoHead 同判定） */
+ *  两格合并替换为一格计分项值（表头 VideoHead 同判定）
+ *  digitScoreCol（2026-12-25）：digit_count 比赛「得分」列（同位替换 3BV/s+STNB）
+ *  tourCutoff（2026-12-25）：比赛各级别关门成绩（毫秒，仅 <999s 级别传入）——
+ *  超关门（按录像 time 判定）的盘分数划掉 + 气泡「时间>{n}秒，分数无效」；
+ *  划线落点=时间列 + 本比赛计分展示列（得分列/计分项列/3BV·3BV/s 列） */
 export function VideoRowLine({
   video: v,
   highlight,
   hideIoe,
   tourMetric,
+  digitScoreCol,
+  tourCutoff,
 }: {
   video: VideoListItem;
   highlight?: VideoHighlight;
   hideIoe?: boolean;
   tourMetric?: TourMetricKey;
+  digitScoreCol?: boolean;
+  tourCutoff?: Record<string, number>;
 }) {
   const t = useT();
   const locale = useLocale();
   const scores = videoScores(v.board3bv, v.realTime, v.level as VideoLevel);
   const lvCls = LEVEL_CLS[v.level as VideoLevel] ?? "";
+  // 关门成绩（2026-12-25 张老师需求）：超关门的盘分数划掉 + 气泡。按录像 time 判定
+  // （v.realTime=毫秒）；noRecord 盘已被运气盘规则全划，不再重复判定
+  const cutMs = v.noRecord ? undefined : tourCutoff?.[v.level];
+  const overCut = cutMs != null && v.realTime > cutMs;
+  const cutTip = overCut ? t("时间>{n}秒，分数无效", { n: fmtCutSec(cutMs) }) : "";
+  /** 超关门划线包装：active 时 del+气泡，否则原样（各计分展示列共用） */
+  const cutDel = (content: ReactNode, active: boolean) =>
+    active ? (
+      <del data-tip={cutTip} aria-label={cutTip}>
+        {content}
+      </del>
+    ) : (
+      content
+    );
   // 运气盘（noRecord，2026-11-02 张老师定）：所有成绩划掉——时间/3BV/s/STNB 三个
   // 成绩列 del + 气泡；IOE/3BV 属盘面分析指标照常展示。历史录像恒 false 不受影响
   return (
@@ -332,7 +370,8 @@ export function VideoRowLine({
           {v.noRecord ? (
             <del data-tip={t(INVALID_TIME_TIP)} aria-label={t(INVALID_TIME_TIP)}>{scoreTime(scores.time)}</del>
           ) : (
-            scoreTime(scores.time)
+            // 超关门（2026-12-25）：时间列恒划线（关门判定本体）
+            cutDel(scoreTime(scores.time), overCut)
           )}
         </Link>
         {v.noflag && (
@@ -380,31 +419,49 @@ export function VideoRowLine({
           新BV=绿 / 新PB=黄（span 上的 first/pb 类控制）。
           first_bv 与 pb_bv 互斥（首盘无旧纪录可破，上传侧保证） */}
       <td className={`c_3bvs bv c${highlight === "3bv" ? " current" : ""}`}>
-        {v.firstBv || v.pbBv ? (
-          <span
-            className={`bv_marked ${v.pbBv ? "pb" : "first"}`}
-            data-tip={v.firstBv ? t("首次收集本BV") : t("本BV最新个人纪录")}
-            aria-label={v.firstBv ? t("首次收集本BV") : t("本BV最新个人纪录")}
-          >
-            {v.board3bv}
-            <i className="mk" aria-hidden="true">.</i>
-          </span>
-        ) : (
-          v.board3bv
+        {/* 3bv 计分比赛的本列=计分展示列：超关门划线（2026-12-25） */}
+        {cutDel(
+          v.firstBv || v.pbBv ? (
+            <span
+              className={`bv_marked ${v.pbBv ? "pb" : "first"}`}
+              data-tip={v.firstBv ? t("首次收集本BV") : t("本BV最新个人纪录")}
+              aria-label={v.firstBv ? t("首次收集本BV") : t("本BV最新个人纪录")}
+            >
+              {v.board3bv}
+              <i className="mk" aria-hidden="true">.</i>
+            </span>
+          ) : (
+            v.board3bv
+          ),
+          overCut && tourMetric === "3bv" && !digitScoreCol
         )}
       </td>
       {/* 2026-11-22 比赛录像区列替换：计分项 ioe/thrp/crossings 时 3BV/s+STNB 两格
           减为一格计分项值（表头同步单列，行/表头格数保持一致）。
-          2026-11-22 张老师需求：表头可排序后行格同步支持排序命中高亮（highlight） */}
-      {tourMetric && !hideMetricSwap(tourMetric) ? (
+          2026-11-22 张老师需求：表头可排序后行格同步支持排序命中高亮（highlight）。
+          2026-12-25 digit_count：同位换「得分」格（单盘合计分 v.digitScore）；
+          超关门的盘本格划线（计分展示列），运气盘整格划线（同时间列口径） */}
+      {digitScoreCol ? (
+        <td className={`c_3bvs tourmetric c${highlight === "dscore" ? " current" : ""}`}>
+          {v.noRecord ? (
+            <del data-tip={t(INVALID_TIME_TIP)} aria-label={t(INVALID_TIME_TIP)}>
+              {v.digitScore ?? "-"}
+            </del>
+          ) : (
+            cutDel(v.digitScore ?? "-", overCut)
+          )}
+        </td>
+      ) : tourMetric && !hideMetricSwap(tourMetric) ? (
         <td className={`c_3bvs tourmetric c${highlight === tourMetric ? " current" : ""}`}>
-          {tourMetricCellText(v, tourMetric)}
+          {/* 计分项列=本比赛计分展示列：超关门划线（stnb 计分也走本格） */}
+          {cutDel(tourMetricCellText(v, tourMetric), overCut)}
         </td>
       ) : (
         <>
           <td className={`c_3bvs bvs c${highlight === "3bvs" ? " current" : ""}`}>
             {scores["3bvs"] > 0 && !v.noRecord ? (
-              score3bvs(scores["3bvs"])
+              // 3bvs 计分比赛的本列=计分展示列：超关门划线
+              cutDel(score3bvs(scores["3bvs"]), overCut && tourMetric === "3bvs")
             ) : (
               // 无效成绩 hover 弹自定义气泡（2026-10-13 张老师要求，同录像详情页）；
               // 运气盘即使 3BV/s 值达标也整个划线（2026-11-02）

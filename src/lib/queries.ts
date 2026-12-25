@@ -183,6 +183,10 @@ export interface VideoListItem {
   tournamentName: string | null;
   /** 所属比赛英文全称（2026-12-18 i18n）：英文站「赛」下标气泡显示；空=后台未录英文 */
   tournamentNameEn: string | null;
+  /** digit_count 单盘合计分（2026-12-25 张老师需求）：比赛录像区「得分」列显示用——
+   *  仅 getTourVideosPage 在 digit_count 比赛时回填（SQL 表达式与计分同式），
+   *  其余列表恒 undefined（不渲染该列） */
+  digitScore?: number;
 }
 
 // ---------- 通用 ----------

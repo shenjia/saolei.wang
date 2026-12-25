@@ -611,6 +611,62 @@ function digitLoadNeeds(items: DigitCountItemKey[] | undefined): { needsMetrics:
   };
 }
 
+/** digit_count 单盘合计分 SQL 表达式（2026-12-25 张老师需求：录像区「得分」列
+ *  排序+显示）：与 digitCountValueStr/countDigitInStr 同式的唯一事实源——各统计项
+ *  按站内显示惯例转字符串后数目标数字出现次数之和（小数点不参与、末尾 0 计入、
+ *  各项原始值>0 才计，同 digitAttach；map 项雷图串独立计一次）。
+ *  字符串化对齐：time=DECIMAL(10,3)（ms/1000 精确无浮点）、3bvs/ioe=DECIMAL(12,3)、
+ *  stnb=DECIMAL(12,1)——与 JS toFixed 同值同式（float32→decimal 精确舍入，半值
+ *  边界差异可忽略）；digit 一律 ? 占位（裸拼护栏：值不进 SQL 文本）。
+ *  export：对拍脚本（scripts 验证 SQL/JS 同式）与列表查询共用 */
+export function digitScoreSql(digit: number, items: DigitCountItemKey[]): { expr: string; params: number[]; needsMetrics: boolean } {
+  const params: number[] = [];
+  const cnt = (s: string): string => {
+    params.push(digit);
+    return `(CHAR_LENGTH(${s}) - CHAR_LENGTH(REPLACE(${s}, ?, '')))`;
+  };
+  const parts: string[] = [];
+  for (const item of items) {
+    if (item === "time") parts.push(`CASE WHEN vi.real_time > 0 THEN ${cnt("CAST(vi.real_time / 1000 AS DECIMAL(10,3))")} ELSE 0 END`);
+    else if (item === "3bv") parts.push(`CASE WHEN vi.board_3bv > 0 THEN ${cnt("CAST(vi.board_3bv AS CHAR)")} ELSE 0 END`);
+    else if (item === "3bvs") parts.push(`CASE WHEN vm.bvs > 0 THEN ${cnt("CAST(vm.bvs AS DECIMAL(12,3))")} ELSE 0 END`);
+    else if (item === "ioe") parts.push(`CASE WHEN vm.ioe > 0 THEN ${cnt("CAST(vm.ioe AS DECIMAL(12,3))")} ELSE 0 END`);
+    else if (item === "stnb") parts.push(`CASE WHEN vm.stnb > 0 THEN ${cnt("CAST(vm.stnb AS DECIMAL(12,1))")} ELSE 0 END`);
+    else if (item === "map") parts.push(cnt("COALESCE(vi.board, '')"));
+  }
+  return { expr: parts.length ? `(${parts.join(" + ")})` : "0", params, needsMetrics: digitLoadNeeds(items).needsMetrics };
+}
+
+/** 比赛的 digit_count 配置（得分列唯一取数口）：非 digit 模式/配置非法 → null */
+async function getTourDigitConf(compId: number): Promise<{ digit: number; items: DigitCountItemKey[] } | null> {
+  const comp = await prisma.tournament.findUnique({
+    where: { id: BigInt(compId) },
+    select: { scoreMode: true, scoreConfig: true },
+  });
+  if (!comp || comp.scoreMode !== "digit_count") return null;
+  const conf = parseScoreConfig(comp.scoreMode, comp.scoreConfig);
+  return conf?.digit !== undefined && conf.digitItems?.length ? { digit: conf.digit, items: conf.digitItems } : null;
+}
+
+/** 给列表页行合并单盘合计分（digitScore 字段）：LEFT JOIN 兜底缺 info/metrics
+ *  行的老盘（各项自然 0 分）；分块 IN（页大小 ≤100，单条即可但走统一分块护栏） */
+async function attachDigitScores(videos: VideoListItem[], sql: { expr: string; params: number[]; needsMetrics: boolean }): Promise<void> {
+  if (!videos.length) return;
+  const ids = videos.map((v) => v.id);
+  const scoreById = new Map<number, number>();
+  for (let i = 0; i < ids.length; i += TOUR_IN_CHUNK) {
+    const chunk = ids.slice(i, i + TOUR_IN_CHUNK);
+    const rows = await prisma.$queryRawUnsafe<{ id: bigint; d: number | string }[]>(
+      // 占位符顺序：SELECT 表达式（digit×N）在前，WHERE IN 在后
+      `SELECT v.id AS id, ${sql.expr} AS d FROM video v LEFT JOIN video_info vi ON vi.id = v.id${sql.needsMetrics ? " LEFT JOIN video_metrics vm ON vm.id = v.id" : ""} WHERE v.id IN (${chunk.map(() => "?").join(",")})`,
+      ...sql.params,
+      ...chunk
+    );
+    for (const r of rows) scoreById.set(Number(r.id), Number(r.d) || 0);
+  }
+  for (const v of videos) v.digitScore = scoreById.get(v.id) ?? 0;
+}
+
 /** 比赛算分输入（getTourRanking 与排名快照共用的唯一加载口径）。
  *  录像集：FORCE INDEX(video_competition_id_create_time_idx)——优化器对大赛
  *  `competition_id IN (…)` 常判全表扫更划算（EXPLAIN type=ALL rows=387521，
@@ -2729,7 +2785,12 @@ export async function getTourVideosPage(
   }
 ): Promise<{ videos: VideoListItem[]; total: number; page: number; pageSize: number }> {
   const level = opts?.level;
-  const order: VideoListOrder = opts?.order ?? "id";
+  // digit_count（2026-12-25 张老师需求）：「得分」列排序键 dscore 与行内 digitScore
+  // 的唯一取数口；非 digit 比赛 order=dscore 回 id 兜底（手工 URL 防呆）
+  const digitConf = await getTourDigitConf(compId);
+  const digitSql = digitConf ? digitScoreSql(digitConf.digit, digitConf.items) : null;
+  let order: VideoListOrder = opts?.order ?? "id";
+  if (order === "dscore" && !digitSql) order = "id";
   const dir: VideoListDir = opts?.dir ?? VIDEO_LIST_DEFAULT_DIR[order];
   const asc = dir === "asc";
   const D = asc ? "ASC" : "DESC";
@@ -2758,14 +2819,17 @@ export async function getTourVideosPage(
               take: pageSize,
             })
           ).map((r) => Number(r.id));
-    return { videos: await getVideosByIds(ids), total, page: p, pageSize };
+    const videos = await getVideosByIds(ids);
+    if (digitSql) await attachDigitScores(videos, digitSql);
+    return { videos, total, page: p, pageSize };
   }
 
   // 其余排序：统一 join（同 getVideoList videoListConds 口径）——
   // 驱动表恒 video（比赛范围小，无需 FORCE INDEX 优化），按排序键选 join 表
-  const needVi = order === "time" || order === "3bv" || order === "3bvs" || order === "stnb" || order === "crossings" || order === "thrp";
+  const needVi = order === "time" || order === "3bv" || order === "3bvs" || order === "stnb" || order === "crossings" || order === "thrp" || order === "dscore";
   const needVs = order === "comments" || order === "clicks";
-  const needVm = order === "ioe" || order === "stnb" || order === "crossings" || order === "thrp";
+  // dscore（digit_count 得分）：选中 3bvs/ioe/stnb 任一项才 join video_metrics
+  const needVm = order === "ioe" || order === "stnb" || order === "crossings" || order === "thrp" || (order === "dscore" && !!digitSql?.needsMetrics);
   // 裸拼 SQL 护栏 v2：值一律 ? 占位符（compId/author/level/time/bv 均为运行期值）；
   // 标识符（列名/ASC·DESC）才是插值合法域——assertVideoLevel 只作运行时白名单断言
   const conds: string[] = [
@@ -2803,6 +2867,9 @@ export async function getTourVideosPage(
   }
   if (order === "comments") conds.push(`vs.comments > 0`);
   if (order === "clicks") conds.push(`vs.clicks > 0`);
+  // dscore（digit_count 得分排序）：运气盘不入（同 time/3bvs/stnb 排序口径，
+  // 其得分划线无效）；超关门成绩的盘保留出列——行内划线标识（2026-12-25 张老师定）
+  if (order === "dscore") conds.push(`vi.no_record = 0`);
   const joins = `FROM video v JOIN video_info vi ON vi.id = v.id${
     needVs ? " JOIN video_stat vs ON vs.id = v.id" : ""
   }${needVm ? " JOIN video_metrics vm ON vm.id = v.id" : ""}`;
@@ -2823,7 +2890,9 @@ export async function getTourVideosPage(
                   ? `vm.cp ${D}`
                   : order === "thrp"
                     ? `vm.thrp ${D}`
-                    : `vs.comments ${D}`; // comments（clicks 由下方同式覆盖）
+                    : order === "dscore" && digitSql
+                      ? `${digitSql.expr} ${D}` // digit_count 得分（占位符在 ORDER BY，参数拼 condVals 后）
+                      : `vs.comments ${D}`; // comments（clicks 由下方同式覆盖）
   const orderExpr = order === "clicks" ? `vs.clicks ${D}` : orderBy;
   const whereSql = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
 
@@ -2834,13 +2903,17 @@ export async function getTourVideosPage(
   const total = Number(totalRows[0]?.c ?? 0);
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
   const p = Math.min(Math.max(page, 1), totalPages);
-  // LIMIT/OFFSET 为服务端整数（pageSize 常量、p 经 clamp），插值合法域
+  // LIMIT/OFFSET 为服务端整数（pageSize 常量、p 经 clamp），插值合法域；
+  // dscore 时 ORDER BY 表达式带 digit 占位符，WHERE 占位符在前故参数 condVals 先、digit 参数后
   const idRows = await prisma.$queryRawUnsafe<{ id: bigint }[]>(
     `SELECT v.id AS id ${joins} ${whereSql} ORDER BY ${orderExpr}, v.id ${D} LIMIT ${pageSize} OFFSET ${(p - 1) * pageSize}`,
-    ...condVals
+    ...condVals,
+    ...(order === "dscore" && digitSql ? digitSql.params : [])
   );
   const ids = idRows.map((r) => Number(r.id));
-  return { videos: await getVideosByIds(ids), total, page: p, pageSize };
+  const videos = await getVideosByIds(ids);
+  if (digitSql) await attachDigitScores(videos, digitSql);
+  return { videos, total, page: p, pageSize };
 }
 
 // 首页录像流行类型（VideoRows 渲染入参）

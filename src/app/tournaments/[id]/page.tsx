@@ -48,6 +48,7 @@ import {
   parseScoreConfig,
   parseTourEventsFilter,
   resolveTourIdParam,
+  TOUR_CUTOFF_UNLIMITED,
   type TourEventsFilter,
 } from "@/lib/tournament";
 
@@ -136,7 +137,10 @@ export default async function CompetitionDetailPage({
   const videoLevel: VideoLevel | "all" = (VIDEO_LEVELS as readonly string[]).includes(levelRaw)
     ? (levelRaw as VideoLevel)
     : "all";
-  const videoOrder: VideoListOrder = parseVideoListOrder(sp.order);
+  const videoOrderRaw = parseVideoListOrder(sp.order);
+  // dscore（digit_count 得分列排序键，2026-12-25）：非 digit 比赛回 id 兜底（URL 手改防呆）
+  const videoOrder: VideoListOrder =
+    videoOrderRaw === "dscore" && c.scoreMode !== "digit_count" ? "id" : videoOrderRaw;
   const videoDir: VideoListDir = parseVideoListDir(sp.dir, videoOrder);
   const videoExplicit = sp.order !== undefined || sp.dir !== undefined;
   // 比赛收录级别钳到录像三级别（Level 含 sum，但录像级别只有初/中/高——防御性过滤）
@@ -171,8 +175,18 @@ export default async function CompetitionDetailPage({
   // 计分数据项（2026-11-21 多数据项）：详情页成绩展示按项格式化。
   // digit_count（2026-12-18）：metric 为占位——成绩显示走 fmtTourScoreMode 分流
   const isDigitMode = c.scoreMode === "digit_count";
-  const tourMetric: TourMetricKey = parseScoreConfig(c.scoreMode, c.scoreConfig)?.metric ?? "time";
-  const tourDesc = parseScoreConfig(c.scoreMode, c.scoreConfig)?.desc ?? false;
+  const scoreConf = parseScoreConfig(c.scoreMode, c.scoreConfig);
+  const tourMetric: TourMetricKey = scoreConf?.metric ?? "time";
+  const tourDesc = scoreConf?.desc ?? false;
+  // 关门成绩（2026-12-25 张老师需求）：仅 <999s（=无限制）的级别传给录像区行组件——
+  // 超关门的盘分数划掉 + hover 气泡「时间>{n}秒，分数无效」
+  const tourCutoff: Record<string, number> = {};
+  if (scoreConf) {
+    for (const lv of ["beg", "int", "exp"]) {
+      const ms = scoreConf.cutoff[lv] ?? TOUR_CUTOFF_UNLIMITED;
+      if (ms < TOUR_CUTOFF_UNLIMITED) tourCutoff[lv] = ms;
+    }
+  }
 
   // 「我的状态」四态判定（2026-11-22 张老师需求）：未报名/已报名/比赛中/已完赛。
   // 已完赛=比赛整体结束，或窗口赛个人窗口已结束（finished 快照或 end 已过，同
@@ -268,6 +282,8 @@ export default async function CompetitionDetailPage({
               pageSize={COMP_VIDEO_PAGE_SIZE}
               preserveParams={otherParams}
               tourMetric={tourMetric}
+              digitScoreCol={isDigitMode}
+              tourCutoff={tourCutoff}
               levels={tourVideoLevels}
               level={videoLevel}
               order={videoOrder}

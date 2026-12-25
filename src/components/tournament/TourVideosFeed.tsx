@@ -41,6 +41,12 @@ export function TourVideosFeed({
   /** 比赛计分项（2026-11-22 张老师需求）：非 time/3bv/s/stnb 时录像表 3BV/s+STNB
    *  两列替换为一列计分项（惜步杯=Crossings）；缺省=time 行为不变 */
   tourMetric,
+  /** digit_count 比赛（2026-12-25 张老师需求）：3BV/s+STNB 两列替换为「得分」列
+   *  （单盘合计分，可排序 dscore） */
+  digitScoreCol,
+  /** 各级别关门成绩（2026-12-25）：毫秒映射，仅 <999s 的级别有键——超关门的盘
+   *  分数划掉+气泡「时间>{n}秒，分数无效」（行组件判定） */
+  tourCutoff,
   /** 比赛收录级别（2026-11-22 张老师需求）：tabs 只渲染这些级别 */
   levels,
   /** 服务端解析的当前筛选/排序（URL 即状态） */
@@ -64,6 +70,10 @@ export function TourVideosFeed({
   eventsFilter: TourEventsFilter;
   pageSize: number;
   tourMetric?: TourMetricKey;
+  /** digit_count 比赛（2026-12-25）：「得分」列开关（替换 3BV/s+STNB 两列） */
+  digitScoreCol?: boolean;
+  /** 各级别关门成绩（毫秒；仅 <999s 级别有键，2026-12-25） */
+  tourCutoff?: Record<string, number>;
   /** 比赛收录级别（2026-11-22 张老师需求）：tabs 只渲染这些级别（已钳到初/中/高） */
   levels: VideoLevel[];
   level: VideoLevel | "all";
@@ -240,6 +250,7 @@ export function TourVideosFeed({
           <VideoHead
             hideIoe
             tourMetric={tourMetric}
+            digitScoreCol={digitScoreCol}
             sort={{
               // base 必须用当前 pathname（2026-11-22 同上）：onSort 缺席兜底走真实链接
               // 时地址形态不变；纯路径要求见 VideoHead 内部 buildUrl 注释
@@ -265,7 +276,7 @@ export function TourVideosFeed({
           />
           <tbody>
             {videos.map((v) => (
-              <VideoRowLine key={v.id} video={v} hideIoe tourMetric={tourMetric} highlight={order !== "id" ? order : undefined} />
+              <VideoRowLine key={v.id} video={v} hideIoe tourMetric={tourMetric} digitScoreCol={digitScoreCol} tourCutoff={tourCutoff} highlight={order !== "id" ? order : undefined} />
             ))}
           </tbody>
           </table>

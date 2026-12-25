@@ -333,6 +333,10 @@ export const VIDEO_LIST_ORDERS = [
   "clicks",
   "crossings",
   "thrp",
+  // digit_count 比赛录像区「得分」列（2026-12-25 张老师需求）：单盘合计分排序键——
+  // 仅比赛录像区认（getTourVideosPage 内非 digit 比赛回 id 兜底）；主列表无此列，
+  // 手工 URL order=dscore 落 join 路径按上传时间序兜底，无副作用
+  "dscore",
 ] as const;
 export type VideoListOrder = (typeof VIDEO_LIST_ORDERS)[number];
 
@@ -357,6 +361,8 @@ export const VIDEO_LIST_DEFAULT_DIR: Record<VideoListOrder, VideoListDir> = {
   clicks: "desc",
   crossings: "asc",
   thrp: "desc",
+  // digit_count 得分（2026-12-25）：次数越多越好，降序大在前
+  dscore: "desc",
 };
 
 /** URL dir 参数解析：非法/缺省回退该列默认方向 */
