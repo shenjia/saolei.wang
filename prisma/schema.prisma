@@ -1853,6 +1853,10 @@ model Tournament {
   // 原文（存量比赛零影响）。name_en / short_name_en 宽度与中文列一致；prize_plan_en /
   // rules_en 比中文列宽——中文列是历史口径偏紧（金羊杯 12 届分配方案 74 字已近 500 上限），
   // 英文译文更长，给到不截断即可。
+  // 公开开关（2026-12-25 张老师需求）：false=不公开（草稿态），前台列表/详情页/首页
+  // 头条/全局搜索/报名/开赛/练习页比赛模式全部不可见，仅管理后台可见。
+  // 新建默认 false=不公开；存量比赛迁移时统一回填 1（公开，维持现状）。
+  isPublic Boolean @default(false) @map("is_public")
   nameEn       String @default("") @map("name_en") @db.VarChar(200) // 英文全名（如 The 8th Gold Sheep Cup）
   shortNameEn  String @default("") @map("short_name_en") @db.VarChar(30) // 英文缩写（如 8th GSC）
   prizePlanEn  String @default("") @map("prize_plan_en") @db.VarChar(1000) // 分配方案英文版（每行一名次）

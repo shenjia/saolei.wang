@@ -82,9 +82,11 @@ async function resolveCompParam(
   }
   const c = await prisma.tournament.findUnique({
     where: { id: BigInt(cid) },
-    select: { id: true, shortName: true, code: true, startTime: true, endTime: true, scoreMode: true, scoreConfig: true, includeLevels: true },
+    select: { id: true, isPublic: true, shortName: true, code: true, startTime: true, endTime: true, scoreMode: true, scoreConfig: true, includeLevels: true },
   });
-  if (!c) return { comp: null, compError: "比赛不存在" };
+  // 公开闸（2026-12-25 张老师需求）：不公开（草稿态）比赛按不存在处理（比赛模式参数仅
+  // 从前台比赛页/详情页入口下发，手工猜 id 直开练习页同样拦）
+  if (!c || !c.isPublic) return { comp: null, compError: "比赛不存在" };
   const now = Math.floor(Date.now() / 1000);
   if (now < Number(c.startTime)) return { comp: null, compError: `「${c.shortName}」尚未开始` };
   if (now >= Number(c.endTime)) return { comp: null, compError: `「${c.shortName}」已结束` };
@@ -125,9 +127,10 @@ async function resolveRaceParam(
   if (now > Number(sess.endTime)) return null; // 会话过期，标识失效
   const c = await prisma.tournament.findUnique({
     where: { id: sess.tournamentId },
-    select: { id: true, shortName: true, code: true, endTime: true, scoreMode: true, scoreConfig: true, includeLevels: true },
+    select: { id: true, isPublic: true, shortName: true, code: true, endTime: true, scoreMode: true, scoreConfig: true, includeLevels: true },
   });
-  if (!c || now >= Number(c.endTime)) return null;
+  // 公开闸（2026-12-25 张老师需求）：不公开比赛按标识失效降级（同过期口径）
+  if (!c || !c.isPublic || now >= Number(c.endTime)) return null;
   const snapshot = await getMyScoreSnapshot(Number(c.id), uid, {
     start: Number(sess.startTime),
     end: Number(sess.endTime),

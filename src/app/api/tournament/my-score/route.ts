@@ -28,9 +28,10 @@ export async function POST(req: Request) {
   }
   const c = await prisma.tournament.findUnique({
     where: { id: BigInt(compId) },
-    select: { startTime: true, endTime: true, scoreMode: true, scoreConfig: true },
+    select: { startTime: true, endTime: true, scoreMode: true, scoreConfig: true, isPublic: true },
   });
-  if (!c) return NextResponse.json({ error: "比赛不存在" }, { status: 404 });
+  // 公开闸（2026-12-25 张老师需求）：不公开比赛按不存在处理
+  if (!c || !c.isPublic) return NextResponse.json({ error: "比赛不存在" }, { status: 404 });
   const now = Math.floor(Date.now() / 1000);
   if (now < Number(c.startTime)) return NextResponse.json({ error: "比赛尚未开始" }, { status: 400 });
   if (now >= Number(c.endTime)) return NextResponse.json({ error: "比赛已结束" }, { status: 400 });

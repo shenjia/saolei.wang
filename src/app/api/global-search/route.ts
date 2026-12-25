@@ -250,7 +250,7 @@ async function search(q: string, userOnly: boolean): Promise<{ results: unknown[
       take: 10,
     }),
     prisma.tournament.findMany({
-      where: { name: { contains: q } },
+      where: { name: { contains: q }, isPublic: true }, // 公开闸（2026-12-25）：草稿态比赛不进搜索
       select: { id: true, name: true, startTime: true, endTime: true },
       orderBy: { startTime: "desc" },
       take: 10,

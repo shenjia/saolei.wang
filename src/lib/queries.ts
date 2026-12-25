@@ -1292,7 +1292,9 @@ async function getHeadlineCompRows(
   start: { row: HeadlineTourStartRow }[];
   end: { row: HeadlineTourEndRow }[];
 }> {
+  // 公开闸（2026-12-25 张老师需求）：不公开（草稿态）比赛不进首页头条三类候选
   const comps = await prisma.tournament.findMany({
+    where: { isPublic: true },
     orderBy: { endTime: "desc" }, // 未结束的排前，再接已结束的
     take: 50,
     select: { id: true, alias: true, name: true, nameEn: true, shortName: true, shortNameEn: true, startTime: true, endTime: true, createTime: true, scoreMode: true, scoreConfig: true },
@@ -3959,7 +3961,7 @@ export interface VideoDetail extends VideoListItem {
   tournamentId: number | null;
   /** 比赛归属简称（展示用）：按 tournamentId PK join tournament 取，展示层零反查。
    *  null=无归属（race 非空且未挂接时前端按「未识别」划线展示） */
-  raceTour: { id: number; shortName: string; shortNameEn: string } | null;
+  raceTour: { id: number; shortName: string; shortNameEn: string; isPublic: boolean } | null;
   reviewUser: number | null;
   reviewTime: number | null;
   reviewer: UserBrief | null;
@@ -3987,11 +3989,13 @@ export async function getVideoDetail(id: number): Promise<VideoDetail | null> {
       ? prisma.apiKey.findUnique({ where: { id: v.fromSite }, select: { name: true, logo: true } })
       : null,
     // 比赛归属简称（2026-12-18 张老师定）：按落库判定的 tournament_id PK join 取简称，
-    // 展示层不再展示时反查（判据与重扫见 rescanTourRaceLinks）
+    // 展示层不再展示时反查（判据与重扫见 rescanTourRaceLinks）。
+    // isPublic 随行带出（2026-12-25 公开开关）：展示层按观看者身份决定显隐
+    //（详情数据走 Redis 缓存，观看者相关过滤不能进缓存层）
     v.tournamentId
       ? prisma.tournament.findUnique({
           where: { id: v.tournamentId },
-          select: { id: true, shortName: true, shortNameEn: true },
+          select: { id: true, shortName: true, shortNameEn: true, isPublic: true },
         })
       : null,
   ]);
@@ -4031,7 +4035,9 @@ export async function getVideoDetail(id: number): Promise<VideoDetail | null> {
     // NULL＝未求解/求解失败，面板显示 "*"
     minClicks: info.minClicks,
     tournamentId: v.tournamentId ? N(v.tournamentId) : null,
-    raceTour: tourRow ? { id: N(tourRow.id), shortName: tourRow.shortName, shortNameEn: tourRow.shortNameEn ?? "" } : null,
+    raceTour: tourRow
+      ? { id: N(tourRow.id), shortName: tourRow.shortName, shortNameEn: tourRow.shortNameEn ?? "", isPublic: tourRow.isPublic }
+      : null,
     clicks: stat?.clicks ?? 0,
     comments: stat?.comments ?? 0,
     downloads: stat?.downloads ?? 0,

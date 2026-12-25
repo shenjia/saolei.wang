@@ -119,7 +119,12 @@ export default async function VideoViewPage({
   // video.race_tour_id，权威挂接 tournament_id 优先），展示层只读查询结果，
   // 不再展示时反查；比赛改起止日期/标识码/clients 由 ops 编辑钩子重扫刷新。
   // race 非空且归属为空 → 「未识别到对应比赛」划线展示（口径不变）
-  const raceCompShown = video.raceTour;
+  // 公开闸（2026-12-25 张老师需求）：归属比赛处于不公开（草稿态）时，非管理员观看者
+  // 不显示比赛行（简称+链接会泄露未公开比赛；管理员保留预览）
+  const raceCompShown =
+    video.raceTour && (video.raceTour.isPublic || isManager(session?.role ?? 0))
+      ? video.raceTour
+      : null;
 
   const level = video.level as VideoLevel;
   const scores = videoScores(video.board3bv, video.realTime, level);

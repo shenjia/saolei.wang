@@ -32,7 +32,7 @@ import { TourBlock } from "@/components/tournament/TourBlock";
 import { WindowPlayBox } from "@/components/tournament/WindowPlayBox";
 import { SignupEntryBox } from "@/components/tournament/SignupEntryBox";
 import { scoreTime } from "@/lib/format";
-import { LEVEL_NAMES, VIDEO_LEVELS, parseVideoListOrder, parseVideoListDir, type Level, type VideoLevel, type VideoListOrder, type VideoListDir } from "@/lib/config";
+import { LEVEL_NAMES, VIDEO_LEVELS, parseVideoListOrder, parseVideoListDir, isManager, type Level, type VideoLevel, type VideoListOrder, type VideoListDir } from "@/lib/config";
 import { fmtTourScoreMode, type TourMetricKey } from "@/lib/tour-metric";
 import { TourCalcTip } from "@/components/tournament/TourCalcTip";
 import {
@@ -88,7 +88,10 @@ export default async function CompetitionDetailPage({
   const { t, locale } = await getI18n();
   const enLocale = locale === "en";
   const now = Math.floor(Date.now() / 1000);
-  const c = await getTournamentDetail(compId, session?.uid);
+  // 公开闸（2026-12-25 张老师需求）：不公开（草稿态）比赛仅管理员可预览详情页，
+  // 其余访客 notFound；管理员放行走 getTournamentDetail includeHidden
+  const isAdmin = isManager(session?.role ?? 0);
+  const c = await getTournamentDetail(compId, session?.uid, { includeHidden: isAdmin });
   if (!c) notFound();
 
   // 惰性补写「正式开始 / 正式结束」动态（列表页渲染期已兜底，这里再兜一层）；

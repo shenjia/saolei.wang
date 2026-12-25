@@ -264,7 +264,9 @@ async function overlayTournamentUser(base: TourPage, uid: number): Promise<TourP
 async function getTournamentPageImpl(page: number, uid?: number, pageSize?: number): Promise<TourPage> {
   const now = Math.floor(Date.now() / 1000);
   const size = Math.min(Math.max(pageSize ?? TOUR_PAGE_SIZE, 1), 100);
+  // 公开闸（2026-12-25 张老师需求）：不公开（草稿态）比赛前台列表不可见，仅后台可见
   const all = await prisma.tournament.findMany({
+    where: { isPublic: true },
     orderBy: { startTime: "asc" },
   });
 
@@ -474,7 +476,8 @@ export async function getTourGlobalStats(): Promise<TourGlobalStats> {
 async function getTourGlobalStatsImpl(): Promise<TourGlobalStats> {
   const dayStart = Math.floor(new Date().setHours(0, 0, 0, 0) / 1000);
   const [tournaments, tournamentsToday, participants, todayJoiners, prizeAgg, videos, todayVideoComps] = await Promise.all([
-    prisma.tournament.count(),
+    // 公开闸（2026-12-25）：草稿态比赛不进全站统计（比赛个数/总奖金均只算公开场）
+    prisma.tournament.count({ where: { isPublic: true } }),
     // 今日新增比赛数：动态 type=1（报名开始，发起比赛时写入一条/场）
     prisma.tournamentEvent.count({ where: { type: 1, createTime: { gte: dayStart } } }),
     // 参赛人数=实际传过比赛录像的去重用户（2026-11-21 张老师报「参赛人数怎么可能是 0」）：
@@ -491,7 +494,7 @@ async function getTourGlobalStatsImpl(): Promise<TourGlobalStats> {
       select: { userId: true },
       distinct: ["userId"],
     }).then((rows) => rows.length),
-    prisma.tournament.aggregate({ _sum: { prizeTotal: true } }),
+    prisma.tournament.aggregate({ _sum: { prizeTotal: true }, where: { isPublic: true } }),
     // 挂接到比赛的录像数（2026-11-13 二期起有真实数据源：后台手动挂接）
     prisma.video.count({ where: { tournamentId: { not: null }, status: { not: 0 } } }),
     // 今日新增录像：动态 type=4（玩家更新成绩）当日合并行数（该玩家该时刻一批
@@ -1894,8 +1897,9 @@ export async function findTourByCodeInWindow(
   software?: string | null
 ): Promise<{ id: bigint; shortName: string; shortNameEn: string } | null> {
   const ts = BigInt(Math.floor(createTimeSec));
+  // 公开闸（2026-12-25 张老师需求）：不公开比赛不在录像详情页反查展示（简称+链接会泄题）
   const hit = await prisma.tournament.findFirst({
-    where: { code, startTime: { lte: ts }, endTime: { gte: ts } },
+    where: { code, isPublic: true, startTime: { lte: ts }, endTime: { gte: ts } },
     select: { id: true, shortName: true, shortNameEn: true, clients: true },
   });
   if (!hit || !tourAcceptsSoftware(hit.clients, software)) return null;
@@ -2817,12 +2821,15 @@ export async function resolveTourIdParam(raw: string): Promise<number | null> {
   return hit ? Number(hit.id) : null;
 }
 
+/** 详情读取（2026-12-25 公开开关）：不公开（草稿态）比赛默认返回 null（前台 notFound），
+ *  管理员预览走 opts.includeHidden=true 放行（详情页按 session.role 判定传入） */
 export async function getTournamentDetail(
   id: number,
-  uid?: number
+  uid?: number,
+  opts?: { includeHidden?: boolean }
 ): Promise<TourRow | null> {
   const c = await prisma.tournament.findUnique({ where: { id: BigInt(id) } });
-  if (!c) return null;
+  if (!c || (!c.isPublic && !opts?.includeHidden)) return null;
   const now = Math.floor(Date.now() / 1000);
   const [entryCount, finisherMap, creator, scoreRow, joined] = await Promise.all([
     prisma.tournamentEntry.count({ where: { tournamentId: c.id } }),

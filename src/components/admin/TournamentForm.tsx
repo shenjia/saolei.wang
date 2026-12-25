@@ -32,6 +32,8 @@ export interface TourFormRow {
   code: string; // 统一比赛标识（""=未设置，比赛开始后自动生成不可改）
   alias: string; // 比赛代号（""=未设置；用于详情页链接 /tournaments/<alias>）
   windowHours: number; // 个人计时窗口小时数（0=统一计时集体赛）
+  /** 公开开关（2026-12-25 张老师需求）：false=不公开（草稿态仅后台可见） */
+  isPublic: boolean;
   startTime: string; // "YYYY-MM-DD HH:mm"
   endTime: string;
   rules: string;
@@ -104,6 +106,9 @@ export function TournamentForm() {
   const [windowHours, setWindowHours] = useState("2");
   // 比赛代号（alias）：默认用于详情页链接 /tournaments/<alias>，避免裸 id
   const [alias, setAlias] = useState("");
+  // 公开开关（2026-12-25 张老师需求）：新建默认不勾=不公开（草稿态仅后台可见），
+  // 准备好再公开；编辑模式回填当前值
+  const [isPublic, setIsPublic] = useState(false);
   const [topn, setTopn] = useState({ beg: "1", int: "1", exp: "1" });
   // sum_topn 各级别保底成绩（秒；张老师 2026-11-18 定，默认初10/中60/高240，盘数不足按此补足）
   const [floor, setFloor] = useState({ beg: "10", int: "60", exp: "240" });
@@ -153,6 +158,8 @@ export function TournamentForm() {
       setTimingMode(d.windowHours > 0 ? "per" : "all");
       setWindowHours(d.windowHours > 0 ? String(d.windowHours) : "2");
       setAlias(d.alias ?? "");
+      // 公开开关回显（2026-12-25）：旧清单行事件不带键 → 归一成 false
+      setIsPublic(!!d.isPublic);
       // 计分数据项与方向回显（2026-11-21 多数据项：编辑行带 scoreMetric/scoreDesc；
       // 旧记录缺省回 time/项默认方向）
       const m = (d.scoreMetric ?? "time") as TourMetricKey;
@@ -219,6 +226,7 @@ export function TournamentForm() {
     setTimingMode("all");
     setWindowHours("2");
     setAlias("");
+    setIsPublic(false);
     setTopn({ beg: "1", int: "1", exp: "1" });
     setFloor({ beg: "10", int: "60", exp: "240" });
     setTarget("");
@@ -345,6 +353,9 @@ export function TournamentForm() {
         scoreDesc,
         alias: aliasTrim,
         windowHours: wh,
+        // 公开开关（2026-12-25）：add/edit 都显式提交（edit 服务端缺省=保持原值，
+        // 表单恒回填当前值所以总是显式带出）
+        isPublic,
       };
       const res = await fetch("/api/admin/action", {
         method: "POST",
@@ -483,6 +494,22 @@ export function TournamentForm() {
             onChange={(e) => setAlias(e.target.value)}
           />
         </label>
+      </div>
+
+      {/* 公开开关（2026-12-25 张老师需求）：新建默认不勾=不公开（草稿态仅后台可见），
+          前台列表/详情页/头条/搜索/报名/开赛全链路不可见；勾选公开后前台可见。
+          清单行另有「公开/取消公开」快速切换按钮 */}
+      <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "#f8f8f2" }}>
+        <input
+          type="checkbox"
+          id="tour_is_public"
+          checked={isPublic}
+          onChange={(e) => setIsPublic(e.target.checked)}
+        />
+        <label htmlFor="tour_is_public" style={{ cursor: "pointer" }}>
+          公开（勾选后前台可见）
+        </label>
+        <span className="admin_hint">不勾=不公开（草稿态），仅管理后台可见</span>
       </div>
 
       {/* 计时模式（张老师 2026-11-19 定）：统一计时=全员同期开闭（现状）；

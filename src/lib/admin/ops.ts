@@ -24,6 +24,7 @@ import { generateAvatarSizes } from "@/lib/small-avatar-gen";
 import { publishNews } from "@/lib/news";
 import { reviewVideo, syncRecordNewsChain } from "@/lib/review";
 import { refreshHomeNewsCache } from "@/lib/homenews-refresh";
+import { markHomeBoardsStale, refreshStaleBoards } from "@/lib/queries";
 import { canPostSubCongrats, commentSubCongratsBatch } from "@/lib/congrats-comment";
 import { banUntilFromKey, unbanUser } from "@/lib/ban";
 import { broadcast, sendSystemMessage, retractReplyNotice, retractPostNotices, retractVideoCommentNotice, MESSAGE_CONTENT_LIMIT } from "@/lib/message";
@@ -323,6 +324,8 @@ export const OP_LEVELS: Record<string, AdminLevel> = {
   "tournament.add": "manager",
   "tournament.edit": "manager",
   "tournament.delete": "manager",
+  // 比赛公开开关（2026-12-25 张老师需求）：不公开=草稿态仅后台可见，清单行快速切换
+  "tournament.setPublic": "manager",
   // 随机生成比赛标识（2026-11-18：5 位含大小写字母+数字，服务端查重重抽）
   "tournament.genCode": "manager",
   // 比赛批量收录像（2026-11-13 三期：清单行「收录像」弹窗输入多个录像 ID 一次性挂接）
@@ -2185,6 +2188,9 @@ async function dispatch(
           alias: aliasSet,
           windowHours,
           includeLevels: parseIncludeLevels(p.levels),
+          // 公开开关（2026-12-25 张老师需求）：新建默认 false=不公开（草稿态仅后台可见），
+          // 表单勾选「公开」才置 true
+          isPublic: p.isPublic === true,
           clients: parseTourClientsParam(p.clients),
           scoreMode: sc?.mode ?? "",
           scoreConfig: sc?.config ?? "",
@@ -2281,6 +2287,9 @@ async function dispatch(
           ...(aliasUpdate !== undefined ? { alias: aliasUpdate } : {}),
           windowHours,
           includeLevels: parseIncludeLevels(p.levels),
+          // 公开开关（2026-12-25 张老师需求）：参数缺省=保持原值不动（旧 bundle 提交不带
+          // 本键，落 false 会把公开的比赛静默隐藏——同 clients/英文四列判例）；显式传入才更新
+          ...(p.isPublic !== undefined ? { isPublic: p.isPublic === true } : {}),
           // 支持客户端（2026-12-11）：参数缺省=保持原值不动（改版前的旧 bundle 提交不带
           // 本键，落空串会把回填结果静默清空——同英文四列判例）；显式传入才更新
           ...(p.clients !== undefined ? { clients: parseTourClientsParam(p.clients) } : {}),
@@ -2291,6 +2300,10 @@ async function dispatch(
       });
       // 名次快照打脏（2026-11-28）：计分方式/收录级别/窗口/起止时刻任一变化都改排行
       await bumpTourRankRev(id);
+      // 公开开关变化（2026-12-25）：首页比赛列表快照/头条收口换新（同 setPublic 路径）
+      if (p.isPublic !== undefined && p.isPublic !== row.isPublic) {
+        await markHomeBoardsStale();
+      }
       // 比赛归属显示列重扫（2026-12-18 张老师定）：起止日期/标识码/clients 任一变化
       // 都改归属判据——录像落库时已一次性判定 race_tour_id，此处把结果刷回（窗外摘除/
       // 新窗内补挂）。标识码候选传新旧并集（改码不丢历史盘）。量级小（几十行内），
@@ -2309,6 +2322,32 @@ async function dispatch(
         }
       }
       return { ok: true, message: `已修改比赛 #${id}「${name}」${enEdit.note}` };
+    }
+
+    // 公开开关（2026-12-25 张老师需求）：清单行快速切换「公开/取消公开」。
+    // 不公开=草稿态，前台列表/详情/头条/搜索/报名/开赛全链路不可见（仅后台可见）；
+    // 公开切换只改可见性，不动名次快照（rank_rev 不 bump）。首页头条缓存收口刷新
+    // （getHeadlineCompRows 读取比赛清单，不刷新则头条 60s~5min 内仍可能露出旧态）。
+    case "tournament.setPublic": {
+      const id = toId(p.id);
+      if (!id) return { ok: false, error: "参数错误：缺少比赛 ID" };
+      const val = p.val === true;
+      const row = await prisma.tournament.findUnique({ where: { id: BigInt(id) } });
+      if (!row) return { ok: false, error: "比赛不存在" };
+      if (row.isPublic === val) return { ok: true, message: `比赛 #${id}「${row.name}」已是${val ? "公开" : "不公开"}状态，无需更改` };
+      await prisma.tournament.update({ where: { id: BigInt(id) }, data: { isPublic: val } });
+      // 首页缓存收口：头条/新闻流 tag 失效 + home_board 全板块标脏（rk-tour 列表第一页
+      // 走快照，不标脏则公开性变化最多滞后 10 分钟——同审核收口路径，访客零阻塞）；
+      // 比赛板块 await 立即换新（标脏语义是保留旧值后台重算，不等一次的话
+      // 「公开」后列表最长 10 分钟不出现）
+      const homeRefreshSeq = refreshHomeNewsCache();
+      await markHomeBoardsStale();
+      await refreshStaleBoards("rk-tour");
+      console.log(`[tournament.setPublic] 比赛 #${id} ${val ? "公开" : "不公开"}，首页缓存收口 seq=${homeRefreshSeq}`);
+      return {
+        ok: true,
+        message: `比赛 #${id}「${row.name}」已${val ? "公开（前台可见）" : "设为不公开（仅后台可见）"}`,
+      };
     }
 
     // 随机生成比赛标识（2026-11-18 张老师需求）：5 位数字+大小写字母，服务端查重重抽

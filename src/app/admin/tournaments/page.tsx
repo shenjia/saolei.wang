@@ -146,6 +146,7 @@ export default async function AdminCompetitionsPage({
                 <th>比赛全名</th>
                 <th>简称</th>
                 <th>标识</th>
+                <th className="c">公开</th>
                 <th>发起人</th>
                 <th className="c">报名人数</th>
                 <th className="c">参赛人数</th>
@@ -172,6 +173,13 @@ export default async function AdminCompetitionsPage({
                     </td>
                     <td className="sub">{r.shortName}</td>
                     <td className="mono sub">{r.code || "—"}</td>
+                    {/* 公开开关（2026-12-25 张老师需求）：不公开=草稿态仅后台可见。
+                        配色同状态约定：公开绿 / 不公开灰 */}
+                    <td className="c">
+                      <span style={{ color: r.isPublic ? "#a6e22e" : "#939387" }}>
+                        {r.isPublic ? "公开" : "不公开"}
+                      </span>
+                    </td>
                     <td className="sub">{creatorMap.get(r.creatorId.toString()) ?? `#${r.creatorId}`}</td>
                     <td className="c">{regMap.get(r.id.toString()) ?? 0}</td>
                     <td className="c">{holderMap.get(r.id.toString())?.size ?? 0}</td>
@@ -208,6 +216,8 @@ export default async function AdminCompetitionsPage({
                           code: r.code ?? "",
                           alias: r.alias ?? "",
                           windowHours: r.windowHours ?? 0,
+                          // 公开开关（2026-12-25）：回填进编辑表单
+                          isPublic: r.isPublic,
                           rules: r.rules,
                           creatorId: Number(r.creatorId),
                           prizeTotal: r.prizeTotal,
@@ -232,6 +242,19 @@ export default async function AdminCompetitionsPage({
                           </Link>{" "}
                         </>
                       )}
+                      {/* 公开开关快速切换（2026-12-25 张老师需求）：不公开=草稿态仅后台可见，
+                          准备好一键公开；公开后也可随时收回。表单内亦有同款勾选 */}
+                      <AdminAction
+                        op="tournament.setPublic"
+                        params={{ id: r.id.toString(), val: !r.isPublic }}
+                        label={r.isPublic ? "取消公开" : "公开"}
+                        variant={r.isPublic ? "danger" : "primary"}
+                        confirm={
+                          r.isPublic
+                            ? `确认将比赛设为不公开？\n${r.name}（#${r.id}）将从前台全部入口隐藏，仅后台可见`
+                            : `确认公开这场比赛？\n${r.name}（#${r.id}）将出现在前台比赛列表等入口`
+                        }
+                      />{" "}
                       <AdminAction
                         op="tournament.delete"
                         params={{ id: r.id.toString() }}
@@ -245,7 +268,7 @@ export default async function AdminCompetitionsPage({
               })}
               {pageRows.length === 0 && (
                 <tr>
-                  <td colSpan={13}>
+                  <td colSpan={14}>
                     <div className="admin_empty">
                       {st ? "该状态下暂无比赛" : "还没有比赛，用下方表单发起第一场"}
                     </div>

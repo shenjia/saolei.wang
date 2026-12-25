@@ -5,7 +5,10 @@
 // 「加载更多」取的是当前筛选+排序下的前缀，与页面 RSC 首屏数据同源同序。
 
 import { NextResponse } from "next/server";
+import { getSession } from "@/lib/auth";
 import { getTourVideosPage } from "@/lib/tournament";
+import { prisma } from "@/lib/db";
+import { isManager } from "@/lib/config";
 import {
   VIDEO_LEVELS,
   VIDEO_LIST_ORDERS,
@@ -22,6 +25,15 @@ export async function GET(
   const compId = parseInt(id, 10);
   if (!Number.isInteger(compId) || compId <= 0) {
     return NextResponse.json({ ok: false, error: "参数错误" }, { status: 400 });
+  }
+
+  // 公开闸（2026-12-25 张老师需求）：不公开（草稿态）比赛参赛录像仅管理员可读（防猜 id 拉取）
+  const [comp, viewer] = await Promise.all([
+    prisma.tournament.findUnique({ where: { id: BigInt(compId) }, select: { isPublic: true } }),
+    getSession(),
+  ]);
+  if (!comp || (!comp.isPublic && !isManager(viewer?.role ?? 0))) {
+    return NextResponse.json({ ok: false, error: "比赛不存在" }, { status: 404 });
   }
 
   const sp = new URL(req.url).searchParams;

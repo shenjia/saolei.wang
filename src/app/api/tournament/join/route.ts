@@ -32,7 +32,8 @@ export async function POST(req: Request) {
   }
 
   const comp = await prisma.tournament.findUnique({ where: { id: BigInt(id) } });
-  if (!comp) {
+  // 公开闸（2026-12-25 张老师需求）：不公开（草稿态）比赛按不存在处理（防猜 id 直调接口报名）
+  if (!comp || !comp.isPublic) {
     return NextResponse.json({ ok: false, error: "比赛不存在" }, { status: 404 });
   }
 
@@ -106,7 +107,8 @@ export async function DELETE(req: Request) {
   }
 
   const comp = await prisma.tournament.findUnique({ where: { id: BigInt(id) } });
-  if (!comp) {
+  // 公开闸（2026-12-25）：不公开比赛退赛接口同样按不存在处理（防探测）
+  if (!comp || !comp.isPublic) {
     return NextResponse.json({ ok: false, error: "比赛不存在" }, { status: 404 });
   }
 
