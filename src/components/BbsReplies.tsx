@@ -23,6 +23,7 @@ import { LoginLink } from "./LoginLink";
 import { PageSlider, nextBatchSize, PageCache } from "./PageSlider";
 import { captureViewportAnchor, restoreViewportAnchor } from "./useNoJump";
 import { ReplyDelete, ReplyEdit, ReplyForm } from "./BbsOps";
+import { BbsVote } from "./BbsVote";
 import { toast } from "./Toast";
 
 export function BbsReplySection({
@@ -378,6 +379,18 @@ export function BbsReplySection({
             ) : (
               <div className="bbs_content" dangerouslySetInnerHTML={{ __html: r.html }} />
             )}
+            {/* 赞/踩统计（2026-12-25 张老师定）：正文下赞踩行，样式同每日一星感言；
+                踩数公开可见；赞后给评论作者发系统通知（服务端处理） */}
+            <div className="bbs_votes">
+              <BbsVote
+                kind="reply"
+                targetId={r.id}
+                up={r.votesUp}
+                down={r.votesDown}
+                myVote={r.myVote}
+                loggedIn={!!viewerUid}
+              />
+            </div>
           </div>
         ))}
       </div>

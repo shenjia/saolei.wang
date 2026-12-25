@@ -14,6 +14,7 @@ import { TIME_YEAR, decodeLegacyEntities } from "@/lib/format";
 import { RelTime } from "@/components/RelTime";
 import { PostOps } from "@/components/BbsOps";
 import { BbsReplySection } from "@/components/BbsReplies";
+import { BbsVote } from "@/components/BbsVote";
 import { BbsAuthorName, TitleBadge } from "@/components/Cells";
 import { UserPanel } from "@/components/UserCard";
 import { BbsReadMark } from "@/components/BbsRead";
@@ -72,7 +73,7 @@ export default async function BbsTitlePage({
     if (loc && loc.post === postId) startPage = loc.page;
   }
 
-  const post = await getPost(postId, true, true);
+  const post = await getPost(postId, true, true, session?.uid ?? null);
   if (!post) notFound();
   // 语言提前取（2026-12-16 i18n）：楼层流 html 表情 hover title 按语言渲染，需在 getReplyFeed 前就绪
   const { locale } = await getI18n();
@@ -167,6 +168,18 @@ export default async function BbsTitlePage({
             </p>
             <hr />
             <div className="bbs_content" dangerouslySetInnerHTML={{ __html: ubb(post.content, locale) }} />
+            {/* 赞/踩统计（2026-12-25 张老师定）：正文下赞踩行，样式同每日一星感言；踩数公开可见；
+                赞后给楼主发系统通知（服务端处理） */}
+            <div className="bbs_votes">
+              <BbsVote
+                kind="post"
+                targetId={post.id}
+                up={post.votesUp}
+                down={post.votesDown}
+                myVote={post.myVote}
+                loggedIn={!!session}
+              />
+            </div>
           </div>
 
           {/* 楼层流 + 「加载更多/页码滑条」+ 回复表单（同一客户端组件：回帖后就地接上新楼层）

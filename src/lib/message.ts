@@ -326,6 +326,43 @@ export async function retractVideoCommentNotice(
 }
 
 /**
+ * 撤回「论坛赞」通知（2026-12-25 张老师定：主题/评论删除后，指向它们的赞通知一并撤回——
+ * 口径同 retractReplyNotice 的死链治理；赞通知是系统消息 isSystem=true、fromUser=0，
+ * 文案「XXX赞了你发表的评论/文章」+ 站内链接标记）。
+ * 护栏：isSystem=true + 文案含「赞了你发表的」模板片段 + 锚点整段子串匹配，
+ * 不会误伤其他系统广播或玩家私信。
+ */
+export async function retractLikeNotice(
+  kind: "post" | "reply",
+  targetId: number,
+  postId?: number,
+  tx?: Prisma.TransactionClient
+): Promise<number> {
+  const db = tx ?? prisma;
+  const res = await db.message.deleteMany({
+    where: {
+      isSystem: true,
+      // 双 contains 不能同层共存（TS2783 后者覆盖前者），AND 数组表达「模板片段 + 锚点」同时命中
+      AND: [
+        { content: { contains: "赞了你发表的" } },
+        {
+          content: {
+            // 主题级：链接标记 [url /bbs/<postId>]《标题》[/url]（右 ] 收尾，123] 不会误配 1234]）；
+            // 评论级：锚点 ?reply=<replyId>#reply-<replyId>（整段子串精确匹配，防前缀误配老问题）
+            contains:
+              kind === "post"
+                ? `/bbs/${postId ?? targetId}]`
+                : `?reply=${targetId}#reply-${targetId}`,
+          },
+        },
+      ],
+    },
+  });
+  if (res.count > 0) console.log(`[message-retract] 撤论坛赞通知 ${kind} #${targetId}：${res.count} 条`);
+  return res.count;
+}
+
+/**
  * 手写私信反群发限制（2026-11-09：李浩宇 48 条同文群号广告事件，张老师要求）。
  * 只约束 api/message 的手写 send；评论/回复等系统代发通知（isSystem 或通知模板）不受限，
  * 管理员（role>=10）在路由层豁免。三条闸门（按序判，命中即拒）：

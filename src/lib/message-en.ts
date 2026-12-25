@@ -173,6 +173,24 @@ const TEMPLATES: SysTpl[] = [
       params: { email: m[1] },
     }),
   },
+  // 论坛赞通知（2026-12-25 张老师定：bbs.ts voteBbs——主题/评论被赞后系统通知作者；
+  // 链接标记原样保留，标题保持原文不译）
+  {
+    re: /^(.+?)赞了你发表的评论(\[url \/bbs\/\d+\?reply=\d+#reply-\d+\][\s\S]*?\[\/url\])$/,
+    nameGroups: [1],
+    render: (m, nm) => ({
+      key: "{name}赞了你发表的评论{link}",
+      params: { name: nm(m[1]), link: m[2] },
+    }),
+  },
+  {
+    re: /^(.+?)赞了你发表的文章(\[url \/bbs\/\d+\][\s\S]*?\[\/url\])$/,
+    nameGroups: [1],
+    render: (m, nm) => ({
+      key: "{name}赞了你发表的文章{link}",
+      params: { name: nm(m[1]), link: m[2] },
+    }),
+  },
 ];
 
 // ---------------------------------------------------------------------------

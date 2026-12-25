@@ -7,7 +7,7 @@ import { oldTitle, type OldTitle } from "./oldtitle";
 import { dualTitles } from "./title-system";
 import { NEWS_TYPE } from "./config";
 import { publishNews } from "./news";
-import { retractReplyNotice, retractPostNotices } from "./message";
+import { retractReplyNotice, retractPostNotices, retractLikeNotice, sendSystemMessage } from "./message";
 import { WX_FACES, FACE_BY_KEY } from "./faces";
 import { decodeLegacyEntities, ubbExcerpt } from "./format";
 
@@ -342,15 +342,22 @@ export interface BbsPostDetail extends BbsPostItem {
   content: string;
   /** 0 正常 / 5 待审（AI 复审转待审，2026-10-22 本人/管理员视角可见并渲染「审核中」徽章） */
   status: number;
+  /** 赞/踩统计（2026-12-25 张老师定：正文下赞踩行，样式同每日一星感言；踩数公开） */
+  votesUp: number;
+  votesDown: number;
+  /** 当前登录用户的已投票向（"up"/"down"/null 未投；SSR 带出，跨设备一致） */
+  myVote: "up" | "down" | null;
 }
 
 /** 读主题并点击 +1（移植 Title_Check；编辑预载等场景传 bump=false 避免误计）
  *  2026-10-22：includePending=true 时（作者/管理员视角）待审主题（status=5）也返回——
- *  张老师要求：文章发出后不管过没过审，发表者本人必须一直看得到（发帖成功跳转目标不能 404） */
+ *  张老师要求：文章发出后不管过没过审，发表者本人必须一直看得到（发帖成功跳转目标不能 404）
+ *  2026-12-25：viewerUid 传当前登录用户 id——带出赞踩计数与我的投票向（详情页赞踩行） */
 export async function getPost(
   id: number,
   bump = true,
-  includePending = false
+  includePending = false,
+  viewerUid: number | null = null
 ): Promise<BbsPostDetail | null> {
   const row = await prisma.bbsPost.findFirst({
     where: { id: BigInt(id), status: includePending ? { in: [0, 5] } : 0 },
@@ -380,6 +387,9 @@ export async function getPost(
     lastReplyTime: N(row.lastReplyTime),
     author: authors[0] ?? null,
     status: row.status,
+    votesUp: row.votesUp,
+    votesDown: row.votesDown,
+    myVote: await getMyBbsVote(0, N(row.id), viewerUid),
   };
 }
 
@@ -396,6 +406,11 @@ export interface BbsReplyItem {
   excerpt: string;
   /** 0 正常 / 5 待审（AI 复审转待审，2026-10-22 本人可见） */
   status: number;
+  /** 赞/踩统计（2026-12-25 张老师定：正文下赞踩行，样式同每日一星感言；踩数公开） */
+  votesUp: number;
+  votesDown: number;
+  /** 当前登录用户的已投票向（"up"/"down"/null 未投；SSR 带出，跨设备一致） */
+  myVote: "up" | "down" | null;
 }
 
 /** 楼层流取数（cursor / page 双语义，按 id 升序）
@@ -433,6 +448,8 @@ export async function getReplyFeed(
   const authorList = await authorsFromSnapshots(
     rows.map((r) => ({ user: N(r.user), expTime: N(r.expTime), ranked: r.ranked === BigInt(1) }))
   );
+  // 我的投票向批量带出（2026-12-25 赞踩行）：未登录给 null
+  const myVotes = await getMyBbsVotes(1, rows.map((r) => N(r.id)), viewerUid);
   return {
     items: rows.map((r, i) => ({
       id: N(r.id),
@@ -441,6 +458,9 @@ export async function getReplyFeed(
       html: ubb(r.content, locale),
       excerpt: ubbExcerpt(r.content, REPLY_QUOTE_LIMIT),
       status: r.status,
+      votesUp: r.votesUp,
+      votesDown: r.votesDown,
+      myVote: myVotes.get(N(r.id)) ?? null,
     })),
     total,
   };
@@ -490,6 +510,112 @@ export async function getPostPage(opts: {
 }): Promise<{ posts: BbsPostItem[]; total: number; pageSize: number; hasMore: boolean }> {
   const r = await getPostList(opts);
   return { ...r, hasMore: opts.page * r.pageSize < r.total };
+}
+
+// ---------- 赞/踩（2026-12-25 张老师定：主题与评论正文下赞踩统计，样式同每日一星感言）----------
+//
+// 口径同感言赞踩（lib/star.ts voteStarSpeech）：仅登录用户可投、服务端 bbs_vote 明细
+// 按 (kind, target, user) 唯一键硬去重、一票定死不可改；与感言的差异——踩数公开可见，
+// 且赞（仅赞）落库成功后给内容作者发系统通知「XXX赞了你发表的评论/文章」+ 站内链接。
+// 自赞不通知（自己给自己点赞没有信息量）。
+
+/** 赞踩对象类型（bbs_vote.kind） */
+export type BbsVoteKind = "post" | "reply";
+const KIND_NUM: Record<BbsVoteKind, number> = { post: 0, reply: 1 };
+
+/** 单目标我的投票向（详情页主楼用） */
+async function getMyBbsVote(kindNum: number, targetId: number, viewerUid: number | null): Promise<"up" | "down" | null> {
+  if (!viewerUid) return null;
+  const v = await prisma.bbsVote.findUnique({
+    where: { kind_targetId_user: { kind: kindNum, targetId: BigInt(targetId), user: BigInt(viewerUid) } },
+    select: { dir: true },
+  });
+  return v ? (v.dir ? "up" : "down") : null;
+}
+
+/** 批量我的投票向（楼层流整页一次查齐，2026-12-25） */
+async function getMyBbsVotes(
+  kindNum: number,
+  targetIds: number[],
+  viewerUid: number | null
+): Promise<Map<number, "up" | "down">> {
+  if (!viewerUid || !targetIds.length) return new Map();
+  const rows = await prisma.bbsVote.findMany({
+    where: { kind: kindNum, targetId: { in: targetIds.map(BigInt) }, user: BigInt(viewerUid) },
+    select: { targetId: true, dir: true },
+  });
+  return new Map(rows.map((r) => [N(r.targetId), r.dir ? "up" : "down"]));
+}
+
+/**
+ * 赞/踩主题或评论（登录用户一票定死；唯一键冲突=已投过）。
+ * 赞落库成功后给作者发系统通知（自赞不通知、通知失败不阻断投票）。
+ * 返回 { ok, up?, down?, myVote?, error? }——up/down 为事务后重读的权威计数。
+ */
+export async function voteBbs(
+  userId: number,
+  kind: BbsVoteKind,
+  targetId: number,
+  dir: "up" | "down"
+): Promise<{ ok: boolean; error?: string; up?: number; down?: number; myVote?: "up" | "down" }> {
+  const kindNum = KIND_NUM[kind];
+  // 目标校验（可见即可投，口径同回复：0 正常 / 5 待审）
+  const target =
+    kind === "post"
+      ? await prisma.bbsPost.findFirst({ where: { id: BigInt(targetId), status: { in: [0, 5] } } })
+      : await prisma.bbsReply.findFirst({ where: { id: BigInt(targetId), status: { in: [0, 5] } } });
+  if (!target) return { ok: false, error: "内容不存在" };
+  try {
+    const now = nowSec();
+    await prisma.$transaction([
+      prisma.bbsVote.create({
+        data: { kind: kindNum, targetId: BigInt(targetId), user: BigInt(userId), dir: dir === "up", createTime: now },
+      }),
+      kind === "post"
+        ? prisma.bbsPost.update({
+            where: { id: BigInt(targetId) },
+            data: dir === "up" ? { votesUp: { increment: 1 } } : { votesDown: { increment: 1 } },
+          })
+        : prisma.bbsReply.update({
+            where: { id: BigInt(targetId) },
+            data: dir === "up" ? { votesUp: { increment: 1 } } : { votesDown: { increment: 1 } },
+          }),
+    ]);
+  } catch {
+    // 唯一键冲突 = 已投过（赞/踩二选一）
+    return { ok: false, error: "已投过票了" };
+  }
+  // 赞通知（踩不发；自赞不发）。异步放事务外——通知失败不影响投票结果。
+  if (dir === "up" && N(target.user) !== userId) {
+    try {
+      const [voter, postRow] = await Promise.all([
+        prisma.user.findUnique({ where: { id: BigInt(userId) }, select: { chineseName: true, englishName: true } }),
+        prisma.bbsPost.findUnique({
+          where: { id: kind === "post" ? BigInt(targetId) : (target as { post: bigint }).post },
+          select: { id: true, title: true },
+        }),
+      ]);
+      if (postRow && voter) {
+        // 楼层通知带 ?reply= 锚点直达该评论（口径同评论通知）；标题截 50 字防 200 字限长截断链接标记
+        const href =
+          kind === "post"
+            ? `/bbs/${postRow.id}`
+            : `/bbs/${postRow.id}?reply=${targetId}#reply-${targetId}`;
+        const title = decodeLegacyEntities(postRow.title).slice(0, 50);
+        const text =
+          `${voter.chineseName || `用户${userId}`}赞了你发表的${kind === "post" ? "文章" : "评论"}` +
+          `[url ${href}]《${title}》[/url]`;
+        await sendSystemMessage(N(target.user), text);
+      }
+    } catch {
+      // 通知失败不阻断投票
+    }
+  }
+  const updated =
+    kind === "post"
+      ? await prisma.bbsPost.findUnique({ where: { id: BigInt(targetId) }, select: { votesUp: true, votesDown: true } })
+      : await prisma.bbsReply.findUnique({ where: { id: BigInt(targetId) }, select: { votesUp: true, votesDown: true } });
+  return { ok: true, up: updated?.votesUp ?? 0, down: updated?.votesDown ?? 0, myVote: dir };
 }
 
 // ---------- 写操作 ----------
@@ -668,6 +794,16 @@ export async function deletePost(id: number, userId: number, isAdmin: boolean): 
     for (const a of replyAuthors) {
       await retractPostNotices(N(a.user), id, tx);
     }
+    // 2026-12-25 张老师定：赞通知一并撤回（死链治理口径同上）——
+    // 主楼的赞通知 + 该帖全部楼层的赞通知
+    await retractLikeNotice("post", id, id, tx);
+    const replyIds = await tx.bbsReply.findMany({
+      where: { post: row.id, status: { in: [0, 5, -1] } },
+      select: { id: true },
+    });
+    for (const r of replyIds) {
+      await retractLikeNotice("reply", N(r.id), undefined, tx);
+    }
   });
   return true;
 }
@@ -694,6 +830,8 @@ export async function deleteReply(id: number, userId: number, isAdmin: boolean):
       await tx.news.deleteMany({ where: { type: NEWS_TYPE.COMMENT, ...where } });
     }
     await retractReplyNotice(N(row.user), id, tx);
+    // 2026-12-25 张老师定：该评论的赞通知一并撤回（死链治理口径）
+    await retractLikeNotice("reply", id, undefined, tx);
   });
   return true;
 }

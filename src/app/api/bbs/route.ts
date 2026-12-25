@@ -25,6 +25,7 @@ import {
   ubb,
   updatePost,
   updateReply,
+  voteBbs,
 } from "@/lib/bbs";
 import {
   checkSensitive,
@@ -55,6 +56,17 @@ export async function POST(req: NextRequest) {
     logSensitiveHit(scope, session.uid, result);
     return NextResponse.json({ error: sensitiveRejectMessage(result) }, { status: 400 });
   };
+
+  // 赞/踩（2026-12-25 张老师定）：主题与评论正文下赞踩行，样式同每日一星感言；
+  // 登录闸 + 服务端唯一键硬去重（一票定死）；赞给作者发系统通知（voteBbs 内处理）
+  if (action === "vote") {
+    const kind = body.kind === "reply" ? "reply" : body.kind === "post" ? "post" : "";
+    const dir = body.dir === "down" ? "down" : body.dir === "up" ? "up" : "";
+    if (!kind || !dir || !id) return NextResponse.json({ error: "参数错误" }, { status: 400 });
+    const r = await voteBbs(session.uid, kind, id, dir);
+    if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
+    return NextResponse.json({ ok: true, up: r.up, down: r.down, myVote: r.myVote });
+  }
 
   if (action === "post") {
     const board = parseInt(String(body.board ?? ""), 10);

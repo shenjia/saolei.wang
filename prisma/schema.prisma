@@ -949,6 +949,23 @@ model StarVote {
   @@map("star_vote")
 }
 
+// 论坛主题/评论赞踩明细（2026-12-25 张老师定：正文下赞踩统计，样式同每日一星感言；
+// 踩数公开可见（与感言踩数仅管理员可见不同）；登录用户一票定死不可改，
+// (kind, target_id, user) 唯一键兜底并发；计数冗余在 bbs_post.votes_up/votes_down
+// 与 bbs_reply.votes_up/votes_down，事务内明细插入成功才 +1）
+model BbsVote {
+  id         BigInt  @id @default(autoincrement()) @db.BigInt
+  kind       Int     @db.TinyInt // 0=主题 1=评论
+  targetId   BigInt  @map("target_id") @db.BigInt
+  user       BigInt  @db.BigInt
+  dir        Boolean // true=赞 false=踩
+  createTime BigInt  @default(0) @map("create_time") @db.BigInt
+
+  @@unique([kind, targetId, user])
+  @@index([targetId, kind])
+  @@map("bbs_vote")
+}
+
 // 扫雷历程：按月记事（移植 2008 版 History 表，同年月唯一）
 model History {
   id         BigInt @id @default(autoincrement()) @db.BigInt
@@ -1021,6 +1038,9 @@ model BbsPost {
   isLocked      Boolean @default(false) @map("is_locked")
   status        Int     @default(0) @db.SmallInt
   aiReason      String? @map("ai_reason") @db.VarChar(200)
+  // ---- 赞/踩统计（2026-12-25 张老师定：详情页正文下赞踩行，样式同每日一星感言；踩数公开可见）----
+  votesUp       Int     @default(0) @map("votes_up") @db.Int
+  votesDown     Int     @default(0) @map("votes_down") @db.Int
   // ---- 称号快照制（2026-10-17，语义同 news.exp_time/ranked）----
   expTime       BigInt  @default(0) @map("exp_time") @db.BigInt
   ranked        BigInt  @default(0) @map("ranked") @db.BigInt
@@ -1048,6 +1068,9 @@ model BbsReply {
   content    String  @db.MediumText
   status     Int     @default(0) @db.SmallInt
   aiReason   String? @map("ai_reason") @db.VarChar(200)
+  // ---- 赞/踩统计（2026-12-25 张老师定：同主题口径，踩数公开可见）----
+  votesUp    Int     @default(0) @map("votes_up") @db.Int
+  votesDown  Int     @default(0) @map("votes_down") @db.Int
   // ---- 称号快照制（2026-10-17，语义同 news.exp_time/ranked）----
   expTime    BigInt  @default(0) @map("exp_time") @db.BigInt
   ranked     BigInt  @default(0) @map("ranked") @db.BigInt
