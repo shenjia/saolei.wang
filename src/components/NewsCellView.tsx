@@ -53,7 +53,7 @@ function ordinalEn(n: number): string {
   return `${n}${(["th", "st", "nd", "rd"] as const)[n % 10] ?? "th"}`;
 }
 
-export function NewsCellView({ news, title, classic, rank, topTag }: { news: NewsItem; title: string; classic?: { name: string; color: string } | null; rank?: number; /** 单项 TOP10 金标（2026-12-23 张老师需求）：仅头条板块由查询层算好传入，新闻流不传不显示（2026-12-24 张老师定：只撤新闻流，头条保留） */ topTag?: { rank: number; metric: "time" | "3bvs" | "stnb" } }) {
+export function NewsCellView({ news, title, classic, rank, topTag }: { news: NewsItem; title: string; classic?: { name: string; color: string } | null; rank?: number; /** 单项 TOP10 金标（2026-12-23 张老师需求）：仅头条板块由查询层算好传入，新闻流不传不显示（2026-12-24 张老师定：只撤新闻流，头条保留）；nf=true=NF 盘按 NF 榜名次，气泡文案带 NF 前缀（2026-12-25 张老师需求） */ topTag?: { rank: number; metric: "time" | "3bvs" | "stnb"; nf?: boolean } }) {
                                                                                                                                              const tr = useTR();
   const locale = useLocale();
   const d = news.details as {
@@ -518,6 +518,8 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
         {/* 单项 TOP10 金标（2026-12-23 张老师需求）：Time/3BV/s/STNB 单项进全站前 10 的
             头条行尾金色「TOPN」徽标，hover 上方 DOM 气泡「全站X级XXXX第N位」
             （xn_tip 同款——data-tip 伪元素在 td 环境计算样式正常但不画，2026-12-12 判例）。
+            2026-12-25 张老师需求：NF 盘（noflag=1）名次按 NF 榜算，气泡文案带 NF 前缀
+            「全站NF高级3BV/s第N位」。
             2026-12-24 张老师定「新闻流不出现任何 TOP 标签，头条保留」：topTag 仅头条板块
             由查询层算好传入（PERSON_RECORD 行=本行单项名次；type=60 STNB 行=快照名次
             queries 层并入 row.top，≤10 才挂标），新闻流不传不显示；快照不再自渲染。
@@ -527,7 +529,9 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
           <span className="topn_tag">
             TOP {topTag.rank}
             <span className="topn_tag_tip" aria-hidden="true">
-              {tr("全站{lv}{metric}第{n}位", {
+              {/* NF 盘金标（2026-12-25 张老师需求）：名次按 NF 榜算，文案带 NF 前缀
+                  「全站NF高级3BV/s第N位」；普通盘保持「全站高级3BV/s第N位」 */}
+              {tr(topTag.nf ? "全站NF{lv}{metric}第{n}位" : "全站{lv}{metric}第{n}位", {
                 lv: tr(LEVEL_NAMES[(d.lv ?? "exp") as VideoLevel] ?? d.lv ?? ""),
                 // metric 名随语言：zh「时间」en「Time」；3BV/s、STNB 中英同形
                 metric: topTag.metric === "time" ? (locale === "en" ? "Time" : "时间") : topTag.metric === "3bvs" ? "3BV/s" : "STNB",

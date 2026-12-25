@@ -1087,6 +1087,11 @@ interface RankTables {
   time: Record<"beg" | "int" | "exp", number[]>; // 毫秒，升序（时间越小越好，排名=rankInAsc）
   bvs: Record<"beg" | "int" | "exp", number[]>; // score 域 ×1000，降序
   stnb: Record<"beg" | "int" | "exp", number[]>; // 原值，降序
+  /** NF 榜池（user_scores_nf，2026-12-25 张老师需求：NF 盘金标按 NF 榜算名次）：
+   *  NF 盘也进混合榜（review.ts 无条件 upsert），混合名次普遍劣于 NF 名次，
+   *  NF TOP10 金标必须用 NF 池才算得对。NF 盘的金标文案带 NF 前缀（NewsCellView） */
+  nfTime: Record<"beg" | "int" | "exp", number[]>; // 毫秒，升序
+  nfBvs: Record<"beg" | "int" | "exp", number[]>; // score 域 ×1000，降序
 }
 
 /** 降序数组中「严格大于 v 的个数」+1 = 排名（并列者排名=前面人数+1） */
@@ -1119,7 +1124,7 @@ const HEADLINE_LEVEL_KEYS = ["beg", "int", "exp"] as const;
 type HeadlineLvKey = (typeof HEADLINE_LEVEL_KEYS)[number];
 
 async function loadRankTables(): Promise<RankTables> {
-  const [us, usb] = await Promise.all([
+  const [us, usb, usn] = await Promise.all([
     prisma.userScores.findMany({
       where: {
         OR: [
@@ -1130,11 +1135,23 @@ async function loadRankTables(): Promise<RankTables> {
       select: { begTime: true, intTime: true, expTime: true, beg3bvs: true, int3bvs: true, exp3bvs: true },
     }),
     prisma.userStnbBest.findMany({ where: { stnb: { gt: 0 } }, select: { level: true, stnb: true } }),
+    // NF 榜池（2026-12-25 张老师需求）：结构与 user_scores 完全一致
+    prisma.userScoresNf.findMany({
+      where: {
+        OR: [
+          { begTime: { gt: 0 } }, { intTime: { gt: 0 } }, { expTime: { gt: 0 } },
+          { beg3bvs: { gt: 0 } }, { int3bvs: { gt: 0 } }, { exp3bvs: { gt: 0 } },
+        ],
+      },
+      select: { begTime: true, intTime: true, expTime: true, beg3bvs: true, int3bvs: true, exp3bvs: true },
+    }),
   ]);
   const t: RankTables = {
     time: { beg: [], int: [], exp: [] },
     bvs: { beg: [], int: [], exp: [] },
     stnb: { beg: [], int: [], exp: [] },
+    nfTime: { beg: [], int: [], exp: [] },
+    nfBvs: { beg: [], int: [], exp: [] },
   };
   for (const r of us) {
     if ((r.begTime ?? 0) > 0) t.time.beg.push(r.begTime as number);
@@ -1144,14 +1161,22 @@ async function loadRankTables(): Promise<RankTables> {
     if ((r.int3bvs ?? 0) > 0) t.bvs.int.push(r.int3bvs as number);
     if ((r.exp3bvs ?? 0) > 0) t.bvs.exp.push(r.exp3bvs as number);
   }
+  for (const r of usn) {
+    if ((r.begTime ?? 0) > 0) t.nfTime.beg.push(r.begTime as number);
+    if ((r.intTime ?? 0) > 0) t.nfTime.int.push(r.intTime as number);
+    if ((r.expTime ?? 0) > 0) t.nfTime.exp.push(r.expTime as number);
+    if ((r.beg3bvs ?? 0) > 0) t.nfBvs.beg.push(r.beg3bvs as number);
+    if ((r.int3bvs ?? 0) > 0) t.nfBvs.int.push(r.int3bvs as number);
+    if ((r.exp3bvs ?? 0) > 0) t.nfBvs.exp.push(r.exp3bvs as number);
+  }
   for (const r of usb) {
     const k = r.level as HeadlineLvKey;
     if (k === "beg" || k === "int" || k === "exp") t.stnb[k].push(r.stnb);
   }
-  for (const key of ["time", "bvs", "stnb"] as const) {
+  for (const key of ["time", "bvs", "stnb", "nfTime", "nfBvs"] as const) {
     for (const lv of HEADLINE_LEVEL_KEYS) {
       // time 升序（越小越好，配 rankInAsc）；bvs/stnb 降序（越大越好，配 rankInDesc）
-      if (key === "time") t[key][lv].sort((a, b) => a - b);
+      if (key === "time" || key === "nfTime") t[key][lv].sort((a, b) => a - b);
       else t[key][lv].sort((a, b) => b - a);
     }
   }
@@ -1240,8 +1265,10 @@ export type HeadlineRow =
 
 /** 单项 TOP10 金标（2026-12-23 张老师需求）：Time/3BV/s/STNB 单项进全站前 10 的头条 news 行
  *  加金色「TOPN」徽标（hover 气泡「全站X级XXXX第N位」）；rank=rankInDesc 全站排名，
- *  metric=取得该排名的单项（多单项命中取排名最小者，同综合分口径） */
-type HeadlineTopTag = { rank: number; metric: "time" | "3bvs" | "stnb" };
+ *  metric=取得该排名的单项（多单项命中取排名最小者，同综合分口径）。
+ *  2026-12-25 张老师需求：NF 盘（video_info.noflag=1）金标按 NF 榜（user_scores_nf 池）
+ *  算名次，nf=true 时 hover 文案带 NF 前缀（「全站NF高级3BV/s第N位」，NewsCellView 渲染） */
+type HeadlineTopTag = { rank: number; metric: "time" | "3bvs" | "stnb"; nf?: boolean };
 
 /** TOP 质量系数（张老师 2026-12-12 定）：1.4 − 0.2·lg(TOP排名)，限 0.7~1.4 */
 function headlineCoef(rank: number): number {
@@ -1444,7 +1471,7 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
   const orv = newsOrNumSql("n");
   const newsSql =
     `SELECT n.id AS id, n.\`user\` AS uid, n.create_time AS ct, v.level AS lv,` +
-    ` vm.stnb AS sn, vi.board_3bv AS b3bv, ${od} AS od, ${cr} AS cr, ${orv} AS orv, ${newsTopSql("n")} AS tp` +
+    ` vm.stnb AS sn, vi.board_3bv AS b3bv, vi.noflag AS nf, ${od} AS od, ${cr} AS cr, ${orv} AS orv, ${newsTopSql("n")} AS tp` +
     ` FROM news n LEFT JOIN video v ON v.id = n.reference` +
     ` LEFT JOIN video_metrics vm ON vm.id = n.reference` +
     ` LEFT JOIN video_info vi ON vi.id = n.reference` +
@@ -1461,7 +1488,7 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
   const [newsRows, ranks, bvHolders] = await Promise.all([
     prisma.$queryRawUnsafe<{
       id: bigint; uid: bigint; ct: bigint; lv: string | null;
-      sn: number | null; b3bv: number | null; od: string | null; cr: number | null; orv: number | null; tp: number | null;
+      sn: number | null; b3bv: number | null; nf: number | null; od: string | null; cr: number | null; orv: number | null; tp: number | null;
     }[]>(newsSql, ...base.params, ...hc.params),
     loadRankTables(),
     prisma.$queryRawUnsafe<{
@@ -1512,21 +1539,29 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
     let rank = Number.POSITIVE_INFINITY;
     // 单项 TOP10 金标（2026-12-23 张老师需求；同日二轮指正）：金标只认**本行 od** 对应
     // 单项的名次——一盘破多项纪录时 Time 行挂 Time 排名、3BV/s 行挂 3BV/s 排名，
-    // STNB 排名归 type=60 行自己的 details.top 快照标签；跨单项的 STNB 排名只参与综合分
+    // STNB 排名归 type=60 行自己的 details.top 快照标签；跨单项的 STNB 排名只参与综合分。
+    // 2026-12-25 张老师需求：NF 盘（vi.noflag=1，details 的 nf 恒 0 不可信）金标按 NF 榜
+    // 池（nfTime/nfBvs）单独算名次——NF 盘也进混合榜，混合名次普遍劣于 NF 名次
+    // （/video/497059 判例：混合第 36 上头条无标，NF 榜第 6）；
+    // 综合分 rank 仍按混合池口径不变（只有金标名次与文案切 NF 池）
+    const isNf = Number(r.nf ?? 0) === 1;
     let topMetric: "time" | "3bvs" | null = null;
     let topRank = Number.POSITIVE_INFINITY;
+    let topNf = false;
     if (odV === "time" && validLv) {
       // 时间越小越好：升序池 + rankInAsc（2026-12-23 判例：原 rankInDesc 方向反了）
       const rk = rankInAsc(ranks.time[validLv], crV);
       if (rk < rank) rank = rk;
       topMetric = "time";
-      topRank = rk;
+      topRank = isNf ? rankInAsc(ranks.nfTime[validLv], crV) : rk;
+      topNf = isNf;
     }
     if (odV === "3bvs" && validLv) {
       const rk = rankInDesc(ranks.bvs[validLv], crV);
       if (rk < rank) rank = rk;
       topMetric = "3bvs";
-      topRank = rk;
+      topRank = isNf ? rankInDesc(ranks.nfBvs[validLv], crV) : rk;
+      topNf = isNf;
     }
     const snV = r.sn ?? 0;
     // STNB 维度只参与综合分（rank），不进 topMetric/topRank（张老师 2026-12-23 指正）。
@@ -1552,7 +1587,7 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
     const topSnapshot = r.tp == null ? 0 : Number(r.tp);
     const top =
       topMetric && topRank <= 10
-        ? { rank: topRank, metric: topMetric }
+        ? { rank: topRank, metric: topMetric, nf: topNf || undefined }
         : odV === "stnb" && topSnapshot >= 1 && topSnapshot <= 10
           ? { rank: topSnapshot, metric: "stnb" as const }
           : undefined;
@@ -1742,11 +1777,13 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
 //    v27：2026-12-24 张老师定「新闻流不出现任何 TOP 标签，头条保留」——type=60 STNB 行
 //        快照名次并入 row.top（≤10 挂标，由 topTag prop 统一渲染；NewsCellView 快照
 //        自渲染删除），行结构变升键。
+//    v28：2026-12-25 张老师需求「NF TOP10 也有金标」——news 行带 nf（vi.noflag）、
+//        row.top 加 nf 位，NF 盘金标名次/文案切 NF 榜池（user_scores_nf），行结构变升键。
 /** 首页头条板块（2026-12-12 四类口径）：rows=全部档统一动态排序前 9；
  *  subRows=晋升档独立列表（SUB 候选同算法重排前 9，12-12 五轮定）；
  *  compRows=比赛档独立列表（③⑤⑥按动态时刻倒序前 9，不与新闻抢席位） */
 export async function getHomeHeadlines(salt = ""): Promise<{ rows: HeadlineRow[]; subRows: HeadlineRow[]; compRows: HeadlineRow[] }> {
-  return readBoard("home-headlines-v27", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
+  return readBoard("home-headlines-v28", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
 }
 registerPreheat("home-headlines", REVALIDATE_HOME_CACHE, () => getHomeHeadlines());
 
