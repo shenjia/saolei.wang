@@ -179,7 +179,9 @@ async function fillTourEnByAI(
  *  ⚠️ 客户端 config 已含 metric/desc 与 floor，服务端校验后**原样落库**——
  *  历史版本曾在此重建 config 丢掉 floor，导致保底永远不生效）；target_diff
  *  ={"metric":..,"desc":..,"target":正数}；digit_count（2026-12-18；2026-12-24 加 topn）
- *  ={"digit":0-9,"metrics":[...],"topn":{"beg":n,...}}（n 1-99，服务端归一化重建落库）；mode=""（未配置）合法。 */
+ *  ={"digit":0-9,"metrics":[...],"topn":{"beg":n,...}}（n 1-99，服务端归一化重建落库）；
+ *  三种模式统一携带 cutoff={"beg":毫秒,...}（2026-12-25 关门成绩，缺省 999000=无限制）；
+ *  mode=""（未配置）合法。 */
 function parseScoreConf(
   v: unknown
 ): { mode: string; config: string } | { error: string } | null {
@@ -195,6 +197,15 @@ function parseScoreConf(
     }
   }
   if (!mode) return { mode: "", config: "" };
+  // 关门成绩（2026-12-25 张老师需求）：各级别 cutoff（score 域毫秒），三种模式
+  // 统一透传——本函数各分支都重建 config（历史教训：曾丢 floor），新增字段必须
+  // 显式携带。缺失/非正数回 999000=无限制；≥999s 归一 999s
+  const rawCut = ((raw ?? {}) as Record<string, unknown>).cutoff ?? {};
+  const cutoff: Record<string, number> = {};
+  for (const lv of ["beg", "int", "exp"]) {
+    const c = Number((rawCut as Record<string, unknown>)[lv]);
+    cutoff[lv] = Number.isFinite(c) && c > 0 ? Math.min(Math.round(c), 999_000) : 999_000;
+  }
   if (mode === "sum_topn") {
     const o = (raw ?? {}) as Record<string, unknown>;
     const conf: Record<string, number> = {};
@@ -220,6 +231,7 @@ function parseScoreConf(
         desc: typeof o.desc === "boolean" ? o.desc : p.scoreDesc === true,
         ...conf,
         floor,
+        cutoff,
       }),
     };
   }
@@ -233,6 +245,7 @@ function parseScoreConf(
         metric: String(o.metric ?? p.scoreMetric ?? "time"),
         desc: typeof o.desc === "boolean" ? o.desc : p.scoreDesc === true,
         target: t,
+        cutoff,
       }),
     };
   }
@@ -253,7 +266,7 @@ function parseScoreConf(
       if (!Number.isInteger(n) || n < 1 || n > 99) return { error: "取盘数应为 1-99 整数" };
       topn[lv] = n;
     }
-    return { mode, config: JSON.stringify({ digit, metrics: items, topn }) };
+    return { mode, config: JSON.stringify({ digit, metrics: items, topn, cutoff }) };
   }
   return { error: "未知的成绩计算方式" };
 }

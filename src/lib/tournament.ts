@@ -691,6 +691,7 @@ async function loadTourScoreInput(cid: bigint) {
       level: r.level,
       value: metricValueOf(r.id),
       noRecord: infoMap.get(r.id)?.noRecord ?? false,
+      timeMs: infoMap.get(r.id)?.realTime ?? 0, // 关门成绩闸用（2026-12-25）
       t: Number(r.createTime), // 同分决胜用：总分出现时刻（2026-11-27 张老师定）
       // digit_count：挂各项原始值与雷图串（2026-12-18）
       ...(isDigit ? digitAttach(infoMap.get(r.id), metricsMap.get(r.id), withBoard) : {}),
@@ -1209,6 +1210,7 @@ async function computeWindowScore(
       level: v.level,
       value: valueOf(v.id),
       noRecord: infoMap.get(v.id)?.noRecord ?? false,
+      timeMs: infoMap.get(v.id)?.realTime ?? 0, // 关门成绩闸用（2026-12-25）
       ...(isDigit ? digitAttach(infoMap.get(v.id), metricsMap.get(v.id), withBoard) : {}),
     })),
     (c.includeLevels ?? "beg,int,exp").split(",").map((s) => s.trim()).filter(Boolean),
@@ -1462,6 +1464,7 @@ export async function getTourEventsPage(
         level: v.level,
         value: metricValueOf(v.id),
         noRecord: infoMap.get(v.id)?.noRecord ?? false,
+        timeMs: infoMap.get(v.id)?.realTime ?? 0, // 关门成绩闸用（2026-12-25）
         // digit_count：挂各项原始值与雷图串（2026-12-18）
         ...(isDigit ? digitAttach(infoMap.get(v.id), metricsMap.get(v.id), withBoard) : {}),
       })),
@@ -2097,7 +2100,7 @@ export async function getTourMyResult(compId: number, uid: number): Promise<Tour
       user: BigInt(uid),
       status: { not: 0 },
     },
-    select: { id: true, createTime: true },
+    select: { id: true, level: true, createTime: true }, // level：关门成绩闸按级别判定（2026-12-25）
   });
   const myRows = mySess
     ? rows.filter((r) => {
@@ -2128,8 +2131,13 @@ export async function getTourMyResult(compId: number, uid: number): Promise<Tour
     const raw = metric === "3bvs" ? m.bvs : metric === "ioe" ? m.ioe : metric === "thrp" ? m.thrp : m.cp;
     return raw > 0 ? raw * 1000 : 0;
   };
+  // 关门成绩闸（2026-12-25 张老师定）：超本级别关门成绩的盘不计成绩——
+  // 「最好成绩」行同样跳过（与 computePlayerScores 同一口径）
+  const cutoffOf = (lv: string): number => conf?.cutoff[lv] ?? TOUR_CUTOFF_UNLIMITED;
   let bestTime: number | null = null;
   for (const r of myRows) {
+    const ct = cutoffOf(r.level);
+    if (ct < TOUR_CUTOFF_UNLIMITED && (infoMap.get(r.id)?.realTime ?? 0) > ct) continue;
     const v = metricValueOf(r.id);
     if (!v) continue;
     if (bestTime === null || (desc ? v > bestTime : v < bestTime)) bestTime = v;
@@ -2192,6 +2200,7 @@ export async function getTourMyResult(compId: number, uid: number): Promise<Tour
       level: levelMap.get(r.id) ?? "",
       value: allValueOf(r.id),
       noRecord: infoById.get(r.id)?.noRecord ?? false,
+      timeMs: infoById.get(r.id)?.realTime ?? 0, // 关门成绩闸用（2026-12-25）
       t: Number(r.createTime),
       // digit_count：挂各项原始值与雷图串（2026-12-18）
       ...(isDigit ? digitAttach(infoById.get(r.id), allMetricsMap.get(r.id), withBoard) : {}),
@@ -2345,6 +2354,7 @@ export async function getMyScoreValues(
       level: levelMap.get(r.id) ?? "",
       value: v,
       noRecord: infoMap.get(r.id)?.noRecord ?? false,
+      timeMs: infoMap.get(r.id)?.realTime ?? 0, // 关门成绩闸用（2026-12-25）
       vid: Number(r.id), // 逐盘明细用（2026-11-24）
       t: Number(r.createTime), // 同分决胜用：总分出现时刻（2026-11-27 张老师定）
       // digit_count：挂各项原始值与雷图串（2026-12-18）
@@ -2443,7 +2453,10 @@ export async function getTourScorePreview(
   uid: number,
   level: string,
   value: number,
-  sessWin?: { start: number; end: number } | null
+  sessWin?: { start: number; end: number } | null,
+  /** 本盘用时（毫秒，2026-12-25 关门成绩闸用）：超本级别关门成绩的本盘不计分，
+   *  预演直接无提升（不弹破纪录气泡）；缺省按 0 不触发（旧调用点兼容） */
+  timeMs = 0
 ): Promise<{ old: number | null; score: number } | null> {
   if (!Number.isFinite(value) || value <= 0) return null;
   const comp = await prisma.tournament.findUnique({
@@ -2509,20 +2522,21 @@ export async function getTourScorePreview(
     const raw = conf.metric === "3bvs" ? m.bvs : conf.metric === "ioe" ? m.ioe : conf.metric === "thrp" ? m.thrp : m.cp;
     return raw > 0 ? raw * 1000 : 0;
   };
-  const vidsOf = (extra?: { level: string; value: number }) => {
+  const vidsOf = (extra?: { level: string; value: number; timeMs: number }) => {
     const list = inWin.map((r) => ({
       user: BigInt(uid),
       level: r.level,
       value: valueOf(r.id),
       noRecord: infoMap.get(r.id)?.noRecord ?? false,
+      timeMs: infoMap.get(r.id)?.realTime ?? 0, // 关门成绩闸用（2026-12-25）
       // digit_count：池内视频挂 vals/board（服务端重算合计分，与权威算分同源）
       ...(isDigit ? digitAttach(infoMap.get(r.id), metricMap.get(r.id), digitHasMap) : {}),
     }));
-    if (extra) list.push({ user: BigInt(uid), level: extra.level, value: extra.value, noRecord: false, ...(isDigit ? { digitScore: extra.value } : {}) });
+    if (extra) list.push({ user: BigInt(uid), level: extra.level, value: extra.value, noRecord: false, timeMs: extra.timeMs, ...(isDigit ? { digitScore: extra.value } : {}) });
     return list;
   };
   const base = computePlayerScores(comp.scoreMode ?? "", comp.scoreConfig ?? "", vidsOf(), levels).get(uid);
-  const withNew = computePlayerScores(comp.scoreMode ?? "", comp.scoreConfig ?? "", vidsOf({ level, value }), levels).get(uid);
+  const withNew = computePlayerScores(comp.scoreMode ?? "", comp.scoreConfig ?? "", vidsOf({ level, value, timeMs }), levels).get(uid);
   if (!withNew) return null; // 本盘无效（级别不收录/未配 topn）→ 无提升可言
   const oldScore = base ? base.score : null;
   if (oldScore === null && withNew.score <= 0) return null; // 首盘即 0 分（target_diff 正中靶心）无从「提升」
@@ -2613,6 +2627,7 @@ export async function getTourDetailStats(
         level: levelMap.get(r.id) ?? "",
         value: valueOf(r.id),
         noRecord: infoMap.get(r.id)?.noRecord ?? false,
+        timeMs: infoMap.get(r.id)?.realTime ?? 0, // 关门成绩闸用（2026-12-25）
         // digit_count：挂各项原始值与雷图串（2026-12-18）
         ...(isDigit ? digitAttach(infoMap.get(r.id), metricMap.get(r.id), withBoardDigit) : {}),
       })),
@@ -3053,6 +3068,35 @@ const DEFAULT_SCORE_FLOOR_SCORE: Record<string, Record<string, number>> = {
   time: { beg: 10_000, int: 60_000, exp: 240_000 },
 };
 
+/** 关门成绩「无限制」阈值（score 域毫秒，2026-12-25 张老师需求）：各级别关门
+ *  成绩 ≥999s 视为不关门（扫雷计时上限 999.99s，999s 之外无实际关断意义）；
+ *  旧配置无 cutoff 字段恒取本值=不关门，存量比赛零迁移零影响。 */
+export const TOUR_CUTOFF_UNLIMITED = 999_000;
+
+/** 解析各级别关门成绩（o.cutoff，score 域毫秒）：缺失/非正数回 999s=无限制，
+ *  ≥999s 归一为 999s。三种计分模式统一生效——判定恒按**录像 time**（与计分
+ *  数据项无关），用时超过本级别关门成绩的盘不计成绩（2026-12-25 张老师定）。 */
+function parseCutoff(o: Record<string, unknown>): Record<string, number> {
+  const raw = (o.cutoff ?? {}) as Record<string, unknown>;
+  const cutoff: Record<string, number> = {};
+  for (const lv of ["beg", "int", "exp"]) {
+    const c = Number(raw[lv]);
+    cutoff[lv] =
+      Number.isFinite(c) && c > 0
+        ? Math.min(Math.round(c), TOUR_CUTOFF_UNLIMITED)
+        : TOUR_CUTOFF_UNLIMITED;
+  }
+  return cutoff;
+}
+
+/** 关门成绩描述片段（scoreModeDesc 各模式尾部共用；全部 999=不关门回空串） */
+function cutoffDesc(c: ParsedScoreConfig): string {
+  const parts = (["beg", "int", "exp"] as const)
+    .filter((lv) => (c.cutoff[lv] ?? TOUR_CUTOFF_UNLIMITED) < TOUR_CUTOFF_UNLIMITED)
+    .map((lv) => `${LEVEL_NAMES[lv]}${fmtScoreMs(c.cutoff[lv]!)}`);
+  return parts.length ? `；关门成绩 ${parts.join(" / ")}（超时的盘不计成绩）` : "";
+}
+
 /** 数据项中文名 + 方向短语（描述/表单共用） */
 function metricDirText(metric: TourMetricKey, desc: boolean): string {
   const name = TOUR_METRICS[metric].name;
@@ -3068,6 +3112,9 @@ export interface ParsedScoreConfig {
   topn: Record<string, number>;
   /** 保底成绩（score 内部域 = 落库×1000；time=毫秒）；仅 sum_topn 使用 */
   floor: Record<string, number>;
+  /** 各级别关门成绩（score 域毫秒，2026-12-25 张老师需求）：三种模式统一生效，
+   *  按录像 time 判定，超时的盘不计成绩；999_000=无限制（默认） */
+  cutoff: Record<string, number>;
   /** target_diff 的目标（人类单位：time 秒 / 其余项原值） */
   target?: number;
   /** digit_count（2026-12-18）：特定数字 0-9 与统计项多选 */
@@ -3099,7 +3146,7 @@ export function parseScoreConfig(mode: string, cfg: string): ParsedScoreConfig |
       }
       // 按注册表顺序归一（落库顺序无关；metric 占位 time 不参与本模式展示/算分）
       const ordered = DIGIT_COUNT_ITEM_KEYS.filter((k) => digitItems.includes(k));
-      return { metric: "time", desc: true, topn, floor: {}, digit, digitItems: ordered };
+      return { metric: "time", desc: true, topn, floor: {}, cutoff: parseCutoff(o), digit, digitItems: ordered };
     }
     const metric = parseTourMetric(o.metric);
     const desc = parseTourDesc(metric, o.desc);
@@ -3121,11 +3168,11 @@ export function parseScoreConfig(mode: string, cfg: string): ParsedScoreConfig |
             ? Math.round(f)
             : (DEFAULT_SCORE_FLOOR_SCORE[metric]?.[lv] ?? 0);
       }
-      return { metric, desc, topn, floor };
+      return { metric, desc, topn, floor, cutoff: parseCutoff(o) };
     }
     if (mode === "target_diff") {
       const t = Number(o.target);
-      return Number.isFinite(t) && t > 0 ? { metric, desc, topn: {}, floor: {}, target: t } : null;
+      return Number.isFinite(t) && t > 0 ? { metric, desc, topn: {}, floor: {}, cutoff: parseCutoff(o), target: t } : null;
     }
     return null;
   } catch {
@@ -3148,10 +3195,10 @@ export function scoreModeDesc(mode: string, cfg: string): string {
           ? `${LEVEL_NAMES[lv]}保底${fmtTourScore(c.metric, c.floor[lv]!)}`
           : `${LEVEL_NAMES[lv]}不补保底`,
       );
-    return `成绩加总：按${metricDirText(c.metric, c.desc)}取各级别最好 N 局求和 —— ${parts.length ? parts.join(" + ") : "未配置级别"}（${floors.join("，")}）`;
+    return `成绩加总：按${metricDirText(c.metric, c.desc)}取各级别最好 N 局求和 —— ${parts.length ? parts.join(" + ") : "未配置级别"}（${floors.join("，")}）${cutoffDesc(c)}`;
   }
   if (mode === "target_diff" && c) {
-    return `目标求差：${metricDirText(c.metric, c.desc)}，目标 ${fmtTourScore(c.metric, c.target! * 1000)}，取误差最小一局`;
+    return `目标求差：${metricDirText(c.metric, c.desc)}，目标 ${fmtTourScore(c.metric, c.target! * 1000)}，取误差最小一局${cutoffDesc(c)}`;
   }
   if (mode === "digit_count" && c) {
     const items = (c.digitItems ?? [])
@@ -3160,7 +3207,7 @@ export function scoreModeDesc(mode: string, cfg: string): string {
     const parts = (["beg", "int", "exp"] as const)
       .map((lv) => `${LEVEL_NAMES[lv]}${c.topn[lv] ?? 1}盘`)
       .join(" + ");
-    return `统计特定数字出现次数：数字 ${c.digit}，统计项 ${items}——每级别取单盘合计最高的 N 盘求和（${parts}；各统计项在同一盘取值，地图数字每盘只计一次）`;
+    return `统计特定数字出现次数：数字 ${c.digit}，统计项 ${items}——每级别取单盘合计最高的 N 盘求和（${parts}；各统计项在同一盘取值，地图数字每盘只计一次）${cutoffDesc(c)}`;
   }
   return SCORE_MODE_LABELS[mode] ?? "未配置";
 }
@@ -3174,6 +3221,10 @@ export interface TourScoreVideo {
   /** 计分数据项原值（score 域；time=毫秒，其余=落库×1000） */
   value: number;
   noRecord: boolean;
+  /** 本盘录像用时（video_info.real_time，毫秒，2026-12-25 关门成绩闸用）：
+   *  判定恒按 time（与计分数据项无关，全模式统一）；缺省按 0 不触发关门，
+   *  兼容未透传的旧调用点 */
+  timeMs?: number;
   /** 录像 id（2026-11-24 练习页比赛统计格逐盘 hover 用；可选——排行榜等调用点
    *  不消费明细，不传亦可；仅 getMyScoreValues 透传真实 id） */
   vid?: number;
@@ -3235,7 +3286,14 @@ export function computePlayerScores(
   if (!conf) return out;
   const lvAllowed = includeLevels ? new Set(includeLevels) : null;
   const lvOn = (lv: string): boolean => !lvAllowed || lvAllowed.has(lv);
-  const valid = vids.filter((v) => v.value > 0 && !v.noRecord && lvOn(v.level));
+  // 关门成绩闸（2026-12-25 张老师定：该盘不计分口径）：本盘用时 timeMs 超过
+  // 本级别关门成绩 → 该盘不参与计分（不进选池、不补位、不触发成绩变化——
+  // 因此实盘不足 N 局时仍按保底补足）。cutoff≥999s=不关门；timeMs 缺省不触发
+  const overCutoff = (v: TourScoreVideo): boolean => {
+    const c = conf.cutoff[v.level] ?? TOUR_CUTOFF_UNLIMITED;
+    return c < TOUR_CUTOFF_UNLIMITED && (v.timeMs ?? 0) > c;
+  };
+  const valid = vids.filter((v) => v.value > 0 && !v.noRecord && lvOn(v.level) && !overCutoff(v));
   if (mode === "sum_topn") {
     const desc = conf.desc;
     // 各级别最好/最差 N 局加总（跨级别累加），不足 N 局补保底
@@ -3299,7 +3357,7 @@ export function computePlayerScores(
     const hasMap = items.includes("map");
     const byUserLevel = new Map<number, Map<string, TourScoreVideo[]>>();
     for (const v of vids) {
-      if (v.noRecord || !lvOn(v.level)) continue;
+      if (v.noRecord || !lvOn(v.level) || overCutoff(v)) continue;
       const uid = Number(v.user);
       if (!byUserLevel.has(uid)) byUserLevel.set(uid, new Map());
       const m = byUserLevel.get(uid)!;

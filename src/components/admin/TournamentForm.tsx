@@ -44,7 +44,7 @@ export interface TourFormRow {
   /** 支持客户端（2026-12-11 张老师需求；规范软件名子集，[] = 未设置前台不显示该行） */
   clients: string[];
   scoreMode: string; // ""=未配置 / sum_topn / target_diff / digit_count
-  scoreConf: (Record<string, number> & { floor?: Record<string, number> }) | null; // 解析后的计算参数（未配置 null）
+  scoreConf: (Record<string, number> & { floor?: Record<string, number>; cutoff?: Record<string, number> }) | null; // 解析后的计算参数（未配置 null）；cutoff=各级别关门成绩毫秒（2026-12-25，缺省 999000=无限制）
   scoreMetric?: string; // 计分数据项（2026-11-21 多数据项改造；旧配置缺省 time）
   scoreDesc?: boolean; // 方向（desc=true 越大越好；旧配置缺省按项默认）
 }
@@ -112,6 +112,8 @@ export function TournamentForm() {
   const [topn, setTopn] = useState({ beg: "1", int: "1", exp: "1" });
   // sum_topn 各级别保底成绩（秒；张老师 2026-11-18 定，默认初10/中60/高240，盘数不足按此补足）
   const [floor, setFloor] = useState({ beg: "10", int: "60", exp: "240" });
+  // 各级别关门成绩（秒，2026-12-25 张老师需求）：超时的盘不计成绩；默认 999=无限制
+  const [cutoff, setCutoff] = useState({ beg: "999", int: "999", exp: "999" });
   const [target, setTarget] = useState("");
   const [busy, setBusy] = useState(false);
   // 随机生成标识中（防连点）
@@ -186,6 +188,14 @@ export function TournamentForm() {
         int: String(Math.round((floorSrc?.int ?? floorDefaults.int) / 1000)),
         exp: String(Math.round((floorSrc?.exp ?? floorDefaults.exp) / 1000)),
       });
+      // 关门成绩回显（2026-12-25）：cutoff 毫秒域 → 秒（保留小数）；旧配置无 cutoff
+      // 回 999=无限制。parseScoreConfig 输出恒带 cutoff（≥999s 归一 999s）
+      const cutSrc = ((rawTopn as Record<string, unknown>).cutoff ?? {}) as Record<string, number>;
+      setCutoff({
+        beg: String((cutSrc?.beg ?? 999000) / 1000),
+        int: String((cutSrc?.int ?? 999000) / 1000),
+        exp: String((cutSrc?.exp ?? 999000) / 1000),
+      });
       setTarget(d.scoreConf?.target != null ? String(d.scoreConf.target) : "");
       // digit_count 回显（2026-12-18）：scoreConf=parseScoreConfig 全量对象（含 digit/digitItems）；
       // 每级别取盘数回显（2026-12-24：parseScoreConfig digit 分支带 topn，旧配置回 1）
@@ -229,6 +239,7 @@ export function TournamentForm() {
     setIsPublic(false);
     setTopn({ beg: "1", int: "1", exp: "1" });
     setFloor({ beg: "10", int: "60", exp: "240" });
+    setCutoff({ beg: "999", int: "999", exp: "999" });
     setTarget("");
     setDigitDigit("0");
     setDigitItems(["time"]);
@@ -283,6 +294,17 @@ export function TournamentForm() {
     // 2026-11-21 多数据项：metric/desc 一并落库；保底/目标单位跟随数据项
     // （time=秒，3bv/crossings=个/次，效率项=值），内部统一 ×1000 转 score 域
     let scoreConfig = "";
+    // 关门成绩（秒 → score 域毫秒 ×1000，2026-12-25 张老师需求）：三种计分模式
+    // 统一落 cutoff；999=无限制，超过本级别关门成绩的盘不计成绩
+    const cutScore: Record<string, number> = {};
+    if (scoreMode) {
+      for (const lv of ALL_LEVELS) {
+        const cv = cutoff[lv].trim();
+        if (!/^\d+(\.\d+)?$/.test(cv) || parseFloat(cv) <= 0 || parseFloat(cv) > 999)
+          return toast(`${LEVEL_LABELS[lv]}关门成绩应为 0-999 秒（999=无限制）`, "error");
+        cutScore[lv] = Math.round(parseFloat(cv) * 1000);
+      }
+    }
     if (scoreMode === "sum_topn") {
       const conf: Record<string, number> = {};
       const floorScore: Record<string, number> = {};
@@ -299,12 +321,12 @@ export function TournamentForm() {
         floorScore[lv] = Math.round(parseFloat(fv) * 1000);
       }
       if (!any) return toast("成绩加总至少有一个级别取局数大于 0", "error");
-      scoreConfig = JSON.stringify({ metric: scoreMetric, desc: scoreDesc, ...conf, floor: floorScore });
+      scoreConfig = JSON.stringify({ metric: scoreMetric, desc: scoreDesc, ...conf, floor: floorScore, cutoff: cutScore });
     } else if (scoreMode === "target_diff") {
       const n = Number(target.trim());
       if (!target.trim() || !Number.isFinite(n) || n <= 0)
         return toast(`目标成绩应为正数（${TOUR_METRICS[scoreMetric].unit}）`, "error");
-      scoreConfig = JSON.stringify({ metric: scoreMetric, desc: scoreDesc, target: n });
+      scoreConfig = JSON.stringify({ metric: scoreMetric, desc: scoreDesc, target: n, cutoff: cutScore });
     } else if (scoreMode === "digit_count") {
       // 统计特定数字出现次数（2026-12-18 张老师需求）：数字 0-9 + 统计项多选（至少一项）；
       // 每级别取盘数（2026-12-24 张老师定：1-99，至少一个级别 >0）
@@ -326,6 +348,7 @@ export function TournamentForm() {
         digit,
         metrics: DIGIT_COUNT_ITEM_KEYS.filter((k) => digitItems.includes(k)),
         topn: dtn,
+        cutoff: cutScore,
       });
     }
 
@@ -780,6 +803,29 @@ export function TournamentForm() {
               onChange={(e) => setTarget(e.target.value)}
             />
           </label>
+        )}
+        {/* 关门成绩（2026-12-25 张老师需求）：各级别分别配置，秒；超过该用时的盘
+            不计成绩（判定按录像 time，与计分数据项无关，三种模式统一生效）；
+            默认 999=无限制 */}
+        {scoreMode && (
+          <div style={{ display: "flex", gap: 12, marginTop: 4, flexWrap: "wrap", alignItems: "center" }}>
+            <span style={{ fontSize: 13, color: "#f8f8f2" }}>关门成绩</span>
+            {ALL_LEVELS.map((lv) => (
+              <span key={lv} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 13, color: "#f8f8f2" }}>
+                {LEVEL_LABELS[lv]}
+                <input
+                  className="admin_input"
+                  style={{ width: 64 }}
+                  inputMode="decimal"
+                  title="该级别关门成绩（秒）：超过该用时的盘不计成绩；999=无限制"
+                  value={cutoff[lv]}
+                  onChange={(e) => setCutoff((s) => ({ ...s, [lv]: e.target.value }))}
+                />
+                秒
+              </span>
+            ))}
+            <span className="admin_hint">999=无限制；超时的盘不计成绩（仍计入比赛录像列表）</span>
+          </div>
         )}
       </div>
 
