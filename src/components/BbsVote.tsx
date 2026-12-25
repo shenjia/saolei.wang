@@ -1,9 +1,10 @@
 // 论坛主题/评论「赞/踩」小链接（2026-12-25 张老师定）：
 // 样式与每日一星感言赞踩完全同款（.star_vote 全局样式已从 #daily_star 作用域泛化）；
-// 差异两点——踩数公开可见（感言踩数仅管理员可见）；一票定死无「今天」概念。
+// 差异两点——踩数公开可见（感言踩数仅管理员可见）；可改票（2026-12-25 二轮张老师定：
+// 同方向再点=取消、反方向=改投，区别于感言一票定死）。
 // 仅登录用户可投（未登录点按弹全局登录浮窗，不走请求）；
-// 服务端 bbs_vote 明细按人硬去重（一票定死、赞/踩二选一，SSR 带 myVote 跨设备一致）；
-// 赞落库后给内容作者发系统通知（服务端 voteBbs 内处理）。
+// 服务端 bbs_vote 明细按人一行（唯一键），SSR 带 myVote 跨设备一致；
+// 赞落库后给内容作者发系统通知，取消赞/改踩由服务端联动撤回（voteBbs 内处理）。
 
 "use client";
 
@@ -53,7 +54,7 @@ export function BbsVote({
   const [busy, setBusy] = useState(false);
 
   async function vote(dir: "up" | "down") {
-    if (voted || busy) return;
+    if (busy) return;
     // 未登录：弹全局登录浮窗（LoginModal 监听 app:login）
     if (!loggedIn) {
       window.dispatchEvent(new CustomEvent("app:login"));
@@ -71,7 +72,7 @@ export function BbsVote({
         error?: string;
         up?: number;
         down?: number;
-        myVote?: "up" | "down";
+        myVote?: "up" | "down" | null;
       };
       if (!res.ok) {
         toast(data.error ?? t("投票失败"), "error", 2500);
@@ -80,7 +81,7 @@ export function BbsVote({
       if (typeof data.up === "number" && typeof data.down === "number") {
         setCounts({ up: data.up, down: data.down });
       }
-      setVoted(data.myVote ?? dir);
+      setVoted(data.myVote ?? null);
     } finally {
       setBusy(false);
     }
@@ -101,6 +102,12 @@ export function BbsVote({
     return `star_vote_link ${dir}${dir === "up" && upSolid ? " lead" : ""}`;
   };
 
+  const tip = (dir: "up" | "down") => {
+    if (!loggedIn) return t("登录后投票");
+    if (voted === dir) return t("取消投票"); // 再点同方向=取消
+    return dir === "up" ? t("赞") : t("踩"); // 未投 / 改投另一侧
+  };
+
   return (
     <span className="star_vote">
       <a
@@ -110,8 +117,8 @@ export function BbsVote({
           e.preventDefault();
           vote("up");
         }}
-        aria-disabled={done || busy}
-        title={!loggedIn ? t("登录后投票") : iVotedUp ? t("我投的赞") : done ? t("已投过票") : t("赞")}
+        aria-disabled={busy}
+        title={tip("up")}
       >
         <ThumbIcon filled={iVotedUp || upSolid} /> {counts.up}
       </a>
@@ -122,8 +129,8 @@ export function BbsVote({
           e.preventDefault();
           vote("down");
         }}
-        aria-disabled={done || busy}
-        title={!loggedIn ? t("登录后投票") : iVotedDown ? t("我投的踩") : done ? t("已投过票") : t("踩")}
+        aria-disabled={busy}
+        title={tip("down")}
       >
         <ThumbIcon down filled={iVotedDown} />
         {` ${counts.down}`}

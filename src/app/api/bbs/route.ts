@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
   };
 
   // 赞/踩（2026-12-25 张老师定）：主题与评论正文下赞踩行，样式同每日一星感言；
-  // 登录闸 + 服务端唯一键硬去重（一票定死）；赞给作者发系统通知（voteBbs 内处理）
+  // 登录闸 + 服务端唯一键；可改票（同方向再点=取消、反方向=改投）；赞给作者发系统通知（voteBbs 内处理）
   if (action === "vote") {
     const kind = body.kind === "reply" ? "reply" : body.kind === "post" ? "post" : "";
     const dir = body.dir === "down" ? "down" : body.dir === "up" ? "up" : "";

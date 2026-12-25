@@ -336,7 +336,9 @@ export async function retractLikeNotice(
   kind: "post" | "reply",
   targetId: number,
   postId?: number,
-  tx?: Prisma.TransactionClient
+  tx?: Prisma.TransactionClient,
+  /** 投票人显示名前缀（可改票口径 2026-12-25 二轮）：取消赞/改踩只撤本人那条，防误撤他人通知；删除内容场景不传=全撤 */
+  voterName?: string
 ): Promise<number> {
   const db = tx ?? prisma;
   const res = await db.message.deleteMany({
@@ -345,6 +347,7 @@ export async function retractLikeNotice(
       // 双 contains 不能同层共存（TS2783 后者覆盖前者），AND 数组表达「模板片段 + 锚点」同时命中
       AND: [
         { content: { contains: "赞了你发表的" } },
+        ...(voterName ? [{ content: { startsWith: voterName } }] : []),
         {
           content: {
             // 主题级：链接标记 [url /bbs/<postId>]《标题》[/url]（右 ] 收尾，123] 不会误配 1234]）；

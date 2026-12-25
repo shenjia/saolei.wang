@@ -548,16 +548,16 @@ async function getMyBbsVotes(
 }
 
 /**
- * 赞/踩主题或评论（登录用户一票定死；唯一键冲突=已投过）。
- * 赞落库成功后给作者发系统通知（自赞不通知、通知失败不阻断投票）。
- * 返回 { ok, up?, down?, myVote?, error? }——up/down 为事务后重读的权威计数。
+ * 赞/踩主题或评论（2026-12-25 二轮张老师定：可改票——同方向再点=取消、反方向=改投）。
+ * 首次变赞给作者发系统通知；取消赞/改踩撤回本人那条通知（自赞不通知、通知失败不阻断投票）。
+ * 返回 { ok, up?, down?, myVote?, error? }——up/down 为事务后重读的权威计数；myVote=null 表示已取消。
  */
 export async function voteBbs(
   userId: number,
   kind: BbsVoteKind,
   targetId: number,
   dir: "up" | "down"
-): Promise<{ ok: boolean; error?: string; up?: number; down?: number; myVote?: "up" | "down" }> {
+): Promise<{ ok: boolean; error?: string; up?: number; down?: number; myVote?: "up" | "down" | null }> {
   const kindNum = KIND_NUM[kind];
   // 目标校验（可见即可投，口径同回复：0 正常 / 5 待审）
   const target =
@@ -565,28 +565,76 @@ export async function voteBbs(
       ? await prisma.bbsPost.findFirst({ where: { id: BigInt(targetId), status: { in: [0, 5] } } })
       : await prisma.bbsReply.findFirst({ where: { id: BigInt(targetId), status: { in: [0, 5] } } });
   if (!target) return { ok: false, error: "内容不存在" };
-  try {
-    const now = nowSec();
-    await prisma.$transaction([
-      prisma.bbsVote.create({
-        data: { kind: kindNum, targetId: BigInt(targetId), user: BigInt(userId), dir: dir === "up", createTime: now },
-      }),
-      kind === "post"
-        ? prisma.bbsPost.update({
-            where: { id: BigInt(targetId) },
-            data: dir === "up" ? { votesUp: { increment: 1 } } : { votesDown: { increment: 1 } },
-          })
-        : prisma.bbsReply.update({
-            where: { id: BigInt(targetId) },
-            data: dir === "up" ? { votesUp: { increment: 1 } } : { votesDown: { increment: 1 } },
-          }),
-    ]);
-  } catch {
-    // 唯一键冲突 = 已投过（赞/踩二选一）
-    return { ok: false, error: "已投过票了" };
-  }
-  // 赞通知（踩不发；自赞不发）。异步放事务外——通知失败不影响投票结果。
-  if (dir === "up" && N(target.user) !== userId) {
+
+  // 可改票口径（2026-12-25 张老师定，同日二轮）：同方向再点=取消、反方向=改投（区别于感言一票定死）。
+  // 计数调整与明细行变更原子绑定——deleteMany/updateMany 按行旧 dir 条件命中才动计数，并发不漂移。
+  const now = nowSec();
+  const up = dir === "up";
+  let myVote: "up" | "down" | null = dir;
+  let upDelta = 0;
+  let downDelta = 0;
+  // 通知联动：prevUp=此前是否投过赞。首次变赞发通知；取消赞/改踩撤回通知；踩→赞改投重发。
+  const prevUp = await prisma.bbsVote
+    .findFirst({ where: { kind: kindNum, targetId: BigInt(targetId), user: BigInt(userId) }, select: { dir: true } })
+    .then((r) => (r ? r.dir : null));
+  await prisma.$transaction(async (tx) => {
+    if (prevUp === null) {
+      await tx.bbsVote.create({
+        data: { kind: kindNum, targetId: BigInt(targetId), user: BigInt(userId), dir: up, createTime: now },
+      });
+      if (up) upDelta = 1;
+      else downDelta = 1;
+    } else if (prevUp === up) {
+      // 同方向再点=取消：按旧 dir 条件删行，命中才减对应计数
+      const del = await tx.bbsVote.deleteMany({
+        where: { kind: kindNum, targetId: BigInt(targetId), user: BigInt(userId), dir: up },
+      });
+      if (del.count === 1) {
+        if (up) upDelta = -1;
+        else downDelta = -1;
+      }
+      myVote = null;
+    } else {
+      // 反方向=改投：按旧 dir 条件更新行，命中才双向调计数
+      const upd = await tx.bbsVote.updateMany({
+        where: { kind: kindNum, targetId: BigInt(targetId), user: BigInt(userId), dir: prevUp },
+        data: { dir: up, createTime: now },
+      });
+      if (upd.count === 1) {
+        if (up) {
+          upDelta = 1;
+          downDelta = -1;
+        } else {
+          upDelta = -1;
+          downDelta = 1;
+        }
+      }
+      myVote = dir;
+    }
+    if (upDelta !== 0 || downDelta !== 0) {
+      const data: { votesUp?: { increment: number }; votesDown?: { increment: number } } = {};
+      if (upDelta !== 0) data.votesUp = { increment: upDelta };
+      if (downDelta !== 0) data.votesDown = { increment: downDelta };
+      if (kind === "post") {
+        await tx.bbsPost.update({ where: { id: BigInt(targetId) }, data });
+      } else {
+        await tx.bbsReply.update({ where: { id: BigInt(targetId) }, data });
+      }
+    }
+  });
+
+  // 赞通知联动（踩不发；自赞不发）。异步放事务外——通知失败不影响投票结果。
+  const isSelfLike = N(target.user) === userId;
+  if (prevUp === true && myVote !== "up") {
+    // 取消赞 / 赞改踩：撤回本人那条赞通知（按投票人显示名前缀限定，防误撤他人通知）
+    try {
+      const voter = await prisma.user.findUnique({ where: { id: BigInt(userId) }, select: { chineseName: true, englishName: true } });
+      const name = voter?.chineseName || `用户${userId}`;
+      await retractLikeNotice(kind, targetId, kind === "reply" ? N((target as { post: bigint }).post) : undefined, undefined, name);
+    } catch {
+      // 撤回失败不阻断投票
+    }
+  } else if (myVote === "up" && prevUp !== true && !isSelfLike) {
     try {
       const [voter, postRow] = await Promise.all([
         prisma.user.findUnique({ where: { id: BigInt(userId) }, select: { chineseName: true, englishName: true } }),
@@ -615,7 +663,7 @@ export async function voteBbs(
     kind === "post"
       ? await prisma.bbsPost.findUnique({ where: { id: BigInt(targetId) }, select: { votesUp: true, votesDown: true } })
       : await prisma.bbsReply.findUnique({ where: { id: BigInt(targetId) }, select: { votesUp: true, votesDown: true } });
-  return { ok: true, up: updated?.votesUp ?? 0, down: updated?.votesDown ?? 0, myVote: dir };
+  return { ok: true, up: updated?.votesUp ?? 0, down: updated?.votesDown ?? 0, myVote };
 }
 
 // ---------- 写操作 ----------
