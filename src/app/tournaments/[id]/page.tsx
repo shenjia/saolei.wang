@@ -64,10 +64,10 @@ export async function generateMetadata({
   const { id } = await params;
   const { locale, t } = await getI18n();
   const resolved = await resolveTourIdParam(id);
-  if (!resolved) return { title: t("比赛（标签页标题）") };
+  if (!resolved) return { title: t("比赛⟦标签页标题⟧") };
   const c = await getTournamentDetail(resolved);
   // 英文站标题用后台录入的英文全名（2026-12-10；未填回落中文原名）
-  return { title: c ? localizedText(locale, c.name, c.nameEn) : t("比赛（标签页标题）") };
+  return { title: c ? localizedText(locale, c.name, c.nameEn) : t("比赛⟦标签页标题⟧") };
 }
 
 export default async function CompetitionDetailPage({
@@ -392,9 +392,9 @@ export default async function CompetitionDetailPage({
                       /* 2026-11-23 张老师定：只有名次数字金色，「第/名」保持亮灰。
                           2026-12-18 i18n：「第/名」走语境键（en「No./空」），后缀只是词典键名不显示 */
                       <b>
-                        {t("第（我的名次）")}
+                        {t("第⟦我的名次⟧")}
                         <span className="gold">{myResult.rank}</span>
-                        {t("名（我的名次）")}
+                        {t("名⟦我的名次⟧")}
                       </b>
                     )}
                   </div>

@@ -213,9 +213,9 @@ export function VideoHead({
             录像详情页的 Software 不变」）：列表表头是窄列，与同表头的 C / V（评论/点击）同属缩写口径；
             详情页信息行仍用通用键「软件」＝Software。本组件 VideoHead 被首页/玩家主页/录像页/
             比赛页的列表共用，列表表头统一显示 Soft（zh 由 t() 剥后缀仍显示「软件」）。 */}
-        <th className="c sw">{t("软件（列表表头）")}</th>
+        <th className="c sw">{t("软件⟦列表表头⟧")}</th>
         <th>{t("级别")}</th>
-        <th>{col("time", t("成绩（列头）"), t("按成绩排列（快在前）"))}</th>
+        <th>{col("time", t("成绩⟦列头⟧"), t("按成绩排列（快在前）"))}</th>
         {/* 定向视图（3BV 精确筛选）下 3BV 整列同值，禁排序纯文本（2026-10-20）。
             th 上的 bv/bvs/ioe/stnb 区分类名（2026-10-28）：移动端 #video/#user_videos
             需要单独放行 3BV/s 列（globals.css 媒体查询按类名定向隐藏） */}

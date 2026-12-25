@@ -150,7 +150,7 @@ export function PostForm({
         <input
           ref={titleRef}
           type="text"
-          placeholder={t("主题标题（100 字以内）（发帖）")}
+          placeholder={t("主题标题（100 字以内）⟦发帖⟧")}
           maxLength={100}
           value={title}
           onChange={(e) => setTitle(e.target.value)}

@@ -506,7 +506,7 @@ export function VideoSearch({
                     >
                       <em>
                         {/* 语境键：通用「录像」的英文值是导航页名 Videos（复数），这里需要单数 Video */}
-                        {t("录像（搜索下拉）")} #{item.video.id}
+                        {t("录像⟦搜索下拉⟧")} #{item.video.id}
                       </em>
                       <span>
                         {[

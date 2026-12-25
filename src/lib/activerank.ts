@@ -213,7 +213,7 @@ const RADAR_AXES: { key: ActiveMetricKey; name: string }[] = [
   { key: "login", name: "登录" },
   // 评论轴用语境键：通用键「评论」在 en 是窄表头单字母缩写「C」（VideoRows 论坛表头口径），
   // 雷达轴须全称 Comments（2026-12-18 张老师报英文站轴标显示成 C）
-  { key: "cmt", name: "评论（活跃雷达）" },
+  { key: "cmt", name: "评论⟦活跃雷达⟧" },
   { key: "exp", name: "高级" },
   { key: "int", name: "中级" },
   { key: "beg", name: "初级" },

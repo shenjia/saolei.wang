@@ -246,7 +246,7 @@ export function RankingHead({
   // 3BV/s 与「活跃」非级别名，原样。label 字段保持中文——它同时是「是否时间列」的判定依据
   const headerLabel = (c: (typeof RANKING_COLS)[number]): string =>
     c.by === "act"
-      ? t(c.label) // 「活跃」走词典通用值 Active（雷达标题专用值已拆到「活跃（雷达标题）」键，2026-12-09）
+      ? t(c.label) // 「活跃」走词典通用值 Active（雷达标题专用值已拆到「活跃⟦雷达标题⟧」键，2026-12-09）
       : c.label === "3BV/s"
         ? c.label
         : locale === "en" ? LEVEL_SHORT[c.by.slice(0, 3) as Level] : c.label;

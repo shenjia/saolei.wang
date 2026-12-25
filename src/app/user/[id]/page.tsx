@@ -541,7 +541,7 @@ export default async function UserViewPage({
               <div className="radar box radar_main">
                 {/* VS 入口（2026-11-10 张老师要求）：实力板块右上角，桌面/移动双副本同款 */}
                 <VsButton to={userId} viewerId={session?.uid ?? 0} sex={user.sex} />
-                <h2>{t("实力（雷达标题）")}{ratingHelpLink}</h2>
+                <h2>{t("实力⟦雷达标题⟧")}{ratingHelpLink}</h2>
                 <RadarChart data={radar} />
               </div>
             )}
@@ -551,7 +551,7 @@ export default async function UserViewPage({
               规则对 #user_view 通用），≤880 单列化时在玩家面板下方亮起、侧栏原件隐藏；
               六维全 0 也恒显示（22:30 张老师定） */}
           <div className="radar box radar_main">
-            <h2>{t("活跃（雷达标题）")}</h2>
+            <h2>{t("活跃⟦雷达标题⟧")}</h2>
             <RadarChart data={activeRadar} accent="#a6e22e" />
           </div>
         </div>
@@ -606,13 +606,13 @@ export default async function UserViewPage({
           detail.stat.begVideos + detail.stat.intVideos + detail.stat.expVideos > 0 && (
             <div className="radar box">
               <VsButton to={userId} viewerId={session?.uid ?? 0} sex={user.sex} />
-              <h2>{t("实力（雷达标题）")}{ratingHelpLink}</h2>
+              <h2>{t("实力⟦雷达标题⟧")}{ratingHelpLink}</h2>
               <RadarChart data={radar} />
             </div>
           )}
         {/* 「活跃」雷达侧栏原件（2026-11-10）：全 0 也恒显示（22:30 张老师定）；≤880 由 .radar_main 副本接管 */}
         <div className="radar box">
-            <h2>{t("活跃（雷达标题）")}</h2>
+            <h2>{t("活跃⟦雷达标题⟧")}</h2>
             <RadarChart data={activeRadar} accent="#a6e22e" />
           </div>
         {/* 2026-10-13 张老师方案：侧栏「3BV 收集」版块（设计稿 v3 已确认），

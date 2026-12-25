@@ -96,7 +96,7 @@ export function WorldMap({
       <div className="am_head">
         {/* 世界榜的地图标题（张老师 2026-12-10 定：World Map）。用作用域键而非通用词「地图」——
             地区榜 AreaMap 的地图是「中国地图」，将来翻译时译法不同，不能共用 */}
-        <div className="am_title">{t("地图（世界榜地图标题）")}</div>
+        <div className="am_title">{t("地图⟦世界榜地图标题⟧")}</div>
         <div className="am_legend">
           <span>{t("弱")}</span>
           <span className="lg_bar" style={{ background: LEGEND }}></span>
@@ -191,7 +191,7 @@ export function WorldMap({
                   {locale === "en" ? (
                     <>
                       <span className="gold">{hot.bestRank}</span>
-                      {unit("位（世界地图最高排名单位）")}
+                      {unit("位⟦世界地图最高排名单位⟧")}
                     </>
                   ) : (
                     <>
@@ -205,13 +205,13 @@ export function WorldMap({
               <div className="tp_row">
                 <i>{t("TOP100人数")}</i>
                 <b>
-                  {hot.top100} {unit("人（世界地图人数单位）")}
+                  {hot.top100} {unit("人⟦世界地图人数单位⟧")}
                 </b>
               </div>
               <div className="tp_row">
-                <i>{t("排行人数（世界地图气泡）")}</i>
+                <i>{t("排行人数⟦世界地图气泡⟧")}</i>
                 <b>
-                  {hot.players} {unit("人（世界地图人数单位）")}
+                  {hot.players} {unit("人⟦世界地图人数单位⟧")}
                 </b>
               </div>
               {/* 综合排行指数（2026-11-30 张老师要求恢复显示，以万为单位，金色渲染） */}

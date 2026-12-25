@@ -89,11 +89,11 @@ export function isRegisteredGlobalSearch(el: Element): boolean {
  *  直接复用会让徽标形态参差；徽标要的是同形态的单个名词。键带括号注释，中英文都在词典显式给值
  *  （zh 的 t() 缺键回落键本身，带注释的键不能靠缺键回退）。 */
 const TYPE_LABELS: Record<GsResult["type"], string> = {
-  player: "玩家（全局搜索类型徽标）",
-  video: "录像（全局搜索类型徽标）",
-  post: "帖子（全局搜索类型徽标）",
-  tour: "比赛（全局搜索类型徽标）",
-  term: "术语（全局搜索类型徽标）",
+  player: "玩家⟦全局搜索类型徽标⟧",
+  video: "录像⟦全局搜索类型徽标⟧",
+  post: "帖子⟦全局搜索类型徽标⟧",
+  tour: "比赛⟦全局搜索类型徽标⟧",
+  term: "术语⟦全局搜索类型徽标⟧",
 };
 
 /** 外部打开入口（2026-11-30 张老师需求）：桌面导航搜索图标与移动版菜单项派发，
@@ -105,9 +105,9 @@ export function openGlobalSearch(mode: "all" | "user" = "all") {
 function tourStatus(start: number, end: number): string {
   const now = Date.now() / 1000;
   // 2026-12-10 i18n：返回作用域键，调用处过词典（「进行中」「已结束」别处可能有不同语境译法）
-  if (now < start) return "未开始（全局搜索比赛状态）";
-  if (now <= end) return "进行中（全局搜索比赛状态）";
-  return "已结束（全局搜索比赛状态）";
+  if (now < start) return "未开始⟦全局搜索比赛状态⟧";
+  if (now <= end) return "进行中⟦全局搜索比赛状态⟧";
+  return "已结束⟦全局搜索比赛状态⟧";
 }
 
 /** 性别标记（2026-12-12 起走 GenderMark 统一出口：偏好关闭者显示 GG / MM（sprite 原色 蓝/红）） */

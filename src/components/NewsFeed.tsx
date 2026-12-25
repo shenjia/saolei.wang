@@ -48,8 +48,8 @@ const LEVEL_TABS: { key: string; label: string }[] = [
   // 后缀「（动态筛选）」只用于词典键名：en 查到干净译文；zh 由 t() 的 displayZh 统一剥掉、
   // 显示「发表」「评论」——**不要再为此加按语言分叉的字段**（enKey 曾是 displayZh 上线前的
   // 临时补丁，2026-12-10 已简化）。
-  { key: "post", label: "发表（动态筛选）" },
-  { key: "comment", label: "评论（动态筛选）" },
+  { key: "post", label: "发表⟦动态筛选⟧" },
+  { key: "comment", label: "评论⟦动态筛选⟧" },
 ];
 
 /** 发表/评论两个 tab 走 type 过滤（与等级筛选互斥），beg/int/exp 走 level 过滤 */
@@ -302,7 +302,7 @@ export function NewsFeed({
   const tr = useTR();
   // tab 文案随语言（2026-12-09 i18n）。⚠️ 本组件循环变量名为 t，翻译函数用别名 tr
   // en 级别 tab 用简称 Beg/Int/Exp（2026-12-09 张老师定，个人主页三板块一致）；
-  // 其余走 tr(label)：语境键（发表/评论（动态筛选））en 查译文、zh 由 displayZh 剥后缀
+  // 其余走 tr(label)：语境键（发表/评论⟦动态筛选⟧）en 查译文、zh 由 displayZh 剥后缀
   const tabLabel = (key: string, label: string) =>
     locale0 === "en" && (key === "beg" || key === "int" || key === "exp")
       ? LEVEL_SHORT[key as "beg" | "int" | "exp"]

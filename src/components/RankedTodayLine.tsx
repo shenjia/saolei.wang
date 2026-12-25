@@ -52,9 +52,9 @@ export function RankedTodayLine({
         {t("创造")}{" "}<b className={`pbv${pb > 0 ? "" : " zero"}`} id={idPb}>{pb}</b> PB
       </span>
       <span className="actpart">
-        {/* 语境键「活跃（今日统计）」=Activity（2026-12-10 张老师定）：这里是「今日活跃值 +N」的数值标签；
-            通用键「活跃」→Active 留给排行导航 tab / 排行榜列头（同「活跃（雷达标题）」拆键先例） */}
-        {t("活跃（今日统计）")}<b className={`actv${act > 0 ? "" : " zero"}`} id={idAct}>+{act}</b>
+        {/* 语境键「活跃⟦今日统计⟧」=Activity（2026-12-10 张老师定）：这里是「今日活跃值 +N」的数值标签；
+            通用键「活跃」→Active 留给排行导航 tab / 排行榜列头（同「活跃⟦雷达标题⟧」拆键先例） */}
+        {t("活跃⟦今日统计⟧")}<b className={`actv${act > 0 ? "" : " zero"}`} id={idAct}>+{act}</b>
       </span>
     </>
   );

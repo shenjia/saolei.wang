@@ -21,7 +21,7 @@
 //   板块名内部键保持中文（BBS_BOARDS 不动，URL 参数与后台共用），页头分类 tabs、分类
 //   表头与行内分类标签均在显示处译出（同军衔/级别名的口径）；短译名 Ann/Tech/O/T +
 //   标签统一宽度（2026-12-10 张老师定，长名 Announcements 曾挤压标题）。
-//   表头「评论/阅读」用语境键「评论（论坛表头）」→ C / V——与录像页窄表头同一缩写口径，
+//   表头「评论/阅读」用语境键「评论⟦论坛表头⟧」→ C / V——与录像页窄表头同一缩写口径，
 //   通用键 "评论"="C" 不动。
 
 "use client";
@@ -514,7 +514,7 @@ export function BbsSection({
                   switchOrder("replies");
                 }}
               >
-                {t("评论（论坛表头）")}
+                {t("评论⟦论坛表头⟧")}
               </a>
               <span className="sort_sep"> / </span>
               <a
@@ -525,7 +525,7 @@ export function BbsSection({
                   switchOrder("clicks");
                 }}
               >
-                {t("阅读（论坛表头）")}
+                {t("阅读⟦论坛表头⟧")}
               </a>
             </th>
             {/* 2026-10-26：「最后更新」改「更新 / 发布」——默认按更新时间（更新高亮），
@@ -539,7 +539,7 @@ export function BbsSection({
                   switchOrder("reply");
                 }}
               >
-                {t("更新（论坛表头）")}
+                {t("更新⟦论坛表头⟧")}
               </a>
               <span className="sort_sep"> / </span>
               <a
@@ -550,7 +550,7 @@ export function BbsSection({
                   switchOrder("post");
                 }}
               >
-                {t("发布（论坛表头）")}
+                {t("发布⟦论坛表头⟧")}
               </a>
             </th>
           </tr>

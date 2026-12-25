@@ -242,7 +242,7 @@ export async function UserPanel({
       </div>
       {card.hasVideos && !hideRadar && (
         <div className="radar box">
-          <h2>{t("实力（雷达标题）")}</h2>
+          <h2>{t("实力⟦雷达标题⟧")}</h2>
           <RadarChart data={radar} />
         </div>
       )}

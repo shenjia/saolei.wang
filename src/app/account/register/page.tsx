@@ -13,7 +13,7 @@ export const dynamic = "force-dynamic";
 export async function generateMetadata() {
   // 页面标题随语言（中文站「注册」不变；英文站 Register）
   const { t } = await getI18n();
-  return { title: t("注册（页面标题）") };
+  return { title: t("注册⟦页面标题⟧") };
 }
 
 export default async function RegisterPage() {
