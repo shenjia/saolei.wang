@@ -6411,6 +6411,8 @@ body.en #daily_star h2 .star_write {
   color: #75715e; /* 深灰数字（未领先侧默认态） */
   text-decoration: none;
   cursor: pointer;
+  /* 名单气泡定位基准（pt_bubble 判例：absolute 气泡缺 relative 基准会乱飘） */
+  position: relative;
 }
 .star_vote_link + .star_vote_link {
   margin-left: 8px;
@@ -6426,19 +6428,71 @@ body.en #daily_star h2 .star_write {
 .star_vote_link.down:hover:not(.dim):not(.mine-down) {
   color: #f92672;
 }
-/* 已投后未选侧：置灰不可点 */
+/* 已投后未选侧：置灰（二轮可改票：仍可点击改投） */
 .star_vote_link.dim {
   color: #4a483d;
-  cursor: default;
 }
-/* 我投的：赞绿 / 踩红（含实心图标与数字） */
+/* 我投的：赞绿 / 踩红（含实心图标与数字；二轮可改票：再点同方向=取消，cursor 保持 pointer） */
 .star_vote_link.mine-up {
   color: #a6e22e;
-  cursor: default;
 }
 .star_vote_link.mine-down {
   color: #f92672;
-  cursor: default;
+}
+/* 赞/踩名单气泡（2026-12-25 三轮张老师定）：hover 图标 250ms 后弹出投票名单
+   （JS 条件渲染非 CSS hover——名单需异步拉取）。视觉同玩家名 pt_bubble：
+   #1e1f1c 底 / #656355 边 / 12px / 朝上 6px 间隙带双层三角。
+   名单单列每行一名（服务端 LIMIT 50 截断）；超 160px 高内部滚动；
+   踩名单仅管理员可见（服务端 down 空数组收口，非管理员不弹踩气泡） */
+.vote_bubble {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%) translateY(4px);
+  background: #1e1f1c;
+  border: 1px solid #656355;
+  border-radius: 3px;
+  padding: 4px 9px;
+  font-size: 12px;
+  font-style: normal;
+  line-height: 1.7;
+  text-align: left;
+  min-width: 64px;
+  max-width: 240px;
+  max-height: 160px;
+  overflow-y: auto;
+  pointer-events: auto;
+  z-index: 9999;
+}
+.vote_bubble_list {
+  display: flex;
+  flex-direction: column;
+}
+.vote_bubble_row {
+  white-space: nowrap;
+  color: #b1b1a4; /* 名字亮灰（pt_bubble 同款） */
+}
+.vote_bubble_empty {
+  white-space: nowrap;
+  color: #75715e; /* 空态暗灰 */
+}
+/* 下指双层三角（同 pt_bubble：外层描边 + 内层实心，内层 top:100% 盖住气泡底边框） */
+.vote_bubble::before,
+.vote_bubble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  border-left: 6px solid transparent;
+  border-right: 6px solid transparent;
+}
+.vote_bubble::before {
+  top: calc(100% + 1px);
+  border-top: 7px solid #656355;
+}
+.vote_bubble::after {
+  top: 100%;
+  border-top: 7px solid #1e1f1c;
 }
 /* 管理员删除小链接（九轮；2026-10-27 改链接形态与赞/踩统一）：感言尾部的暗红小字链 */
 #daily_star .star_speech .star_speech_del {

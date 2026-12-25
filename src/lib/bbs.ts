@@ -547,6 +547,41 @@ async function getMyBbsVotes(
   return new Map(rows.map((r) => [N(r.targetId), r.dir ? "up" : "down"]));
 }
 
+/** 名单显示名（气泡同通知口径：中文名优先，无则「用户N」） */
+function voterDisplayName(u: { chineseName: string | null; englishName: string | null } | null, uid: bigint): string {
+  return u?.chineseName || u?.englishName || `用户${N(uid)}`;
+}
+
+/**
+ * 赞/踩名单（2026-12-25 三轮张老师定：hover 图标气泡呈现名单）。
+ * 返回 { up, down }——名字 + 投票时刻；各 LIMIT 50 按 create_time 降序（新在前）。
+ * 踩名单由调用方控制可见性：API 端仅管理员返回，普通访问者 down 恒空数组。
+ */
+export async function getBbsVoters(
+  kind: BbsVoteKind,
+  targetId: number
+): Promise<{ up: { name: string; t: number }[]; down: { name: string; t: number }[] }> {
+  const kindNum = KIND_NUM[kind];
+  const rows = await prisma.bbsVote.findMany({
+    where: { kind: kindNum, targetId: BigInt(targetId) },
+    select: { user: true, dir: true, createTime: true },
+    orderBy: { createTime: "desc" },
+    take: 100,
+  });
+  const uids = [...new Set(rows.map((r) => r.user))];
+  const users = await prisma.user.findMany({
+    where: { id: { in: uids } },
+    select: { id: true, chineseName: true, englishName: true },
+  });
+  const nameMap = new Map(users.map((u) => [N(u.id), voterDisplayName(u, u.id)]));
+  const pick = (dir: boolean) =>
+    rows
+      .filter((r) => r.dir === dir)
+      .slice(0, 50)
+      .map((r) => ({ name: nameMap.get(N(r.user)) ?? `用户${N(r.user)}`, t: N(r.createTime) }));
+  return { up: pick(true), down: pick(false) };
+}
+
 /**
  * 赞/踩主题或评论（2026-12-25 二轮张老师定：可改票——同方向再点=取消、反方向=改投）。
  * 首次变赞给作者发系统通知；取消赞/改踩撤回本人那条通知（自赞不通知、通知失败不阻断投票）。
@@ -565,6 +600,8 @@ export async function voteBbs(
       ? await prisma.bbsPost.findFirst({ where: { id: BigInt(targetId), status: { in: [0, 5] } } })
       : await prisma.bbsReply.findFirst({ where: { id: BigInt(targetId), status: { in: [0, 5] } } });
   if (!target) return { ok: false, error: "内容不存在" };
+  // 自投闸（2026-12-25 三轮张老师定）：作者本人不能对自己的主题/评论赞踩（前端同步禁点）
+  if (N(target.user) === userId) return { ok: false, error: "不能对自己的内容投票" };
 
   // 可改票口径（2026-12-25 张老师定，同日二轮）：同方向再点=取消、反方向=改投（区别于感言一票定死）。
   // 计数调整与明细行变更原子绑定——deleteMany/updateMany 按行旧 dir 条件命中才动计数，并发不漂移。
@@ -623,8 +660,7 @@ export async function voteBbs(
     }
   });
 
-  // 赞通知联动（踩不发；自赞不发）。异步放事务外——通知失败不影响投票结果。
-  const isSelfLike = N(target.user) === userId;
+  // 赞通知联动（踩不发；自投已在上方被闸拒绝）。异步放事务外——通知失败不影响投票结果。
   if (prevUp === true && myVote !== "up") {
     // 取消赞 / 赞改踩：撤回本人那条赞通知（按投票人显示名前缀限定，防误撤他人通知）
     try {
@@ -634,7 +670,7 @@ export async function voteBbs(
     } catch {
       // 撤回失败不阻断投票
     }
-  } else if (myVote === "up" && prevUp !== true && !isSelfLike) {
+  } else if (myVote === "up" && prevUp !== true) {
     try {
       const [voter, postRow] = await Promise.all([
         prisma.user.findUnique({ where: { id: BigInt(userId) }, select: { chineseName: true, englishName: true } }),

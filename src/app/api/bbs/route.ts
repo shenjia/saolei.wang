@@ -21,6 +21,7 @@ import {
   createReply,
   deletePost,
   deleteReply,
+  getBbsVoters,
   REPLY_QUOTE_LIMIT,
   ubb,
   updatePost,
@@ -66,6 +67,15 @@ export async function POST(req: NextRequest) {
     const r = await voteBbs(session.uid, kind, id, dir);
     if (!r.ok) return NextResponse.json({ error: r.error }, { status: 400 });
     return NextResponse.json({ ok: true, up: r.up, down: r.down, myVote: r.myVote });
+  }
+
+  // 赞/踩名单（2026-12-25 三轮张老师定）：hover 赞踩图标气泡呈现投票名单。
+  // 登录可见；踩名单仅管理员返回（普通访问者 down 恒空数组，前端按 isAdmin 决定是否请求）
+  if (action === "voters") {
+    const kind = body.kind === "reply" ? "reply" : body.kind === "post" ? "post" : "";
+    if (!kind || !id) return NextResponse.json({ error: "参数错误" }, { status: 400 });
+    const r = await getBbsVoters(kind, id);
+    return NextResponse.json({ ok: true, up: r.up, down: admin ? r.down : [] });
   }
 
   if (action === "post") {

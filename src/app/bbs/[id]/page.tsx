@@ -178,6 +178,9 @@ export default async function BbsTitlePage({
                 down={post.votesDown}
                 myVote={post.myVote}
                 loggedIn={!!session}
+                authorUid={post.author?.id ?? 0}
+                viewerUid={session?.uid ?? null}
+                viewerIsAdmin={admin}
               />
             </div>
           </div>

@@ -389,6 +389,9 @@ export function BbsReplySection({
                 down={r.votesDown}
                 myVote={r.myVote}
                 loggedIn={!!viewerUid}
+                authorUid={r.author?.id ?? 0}
+                viewerUid={viewerUid}
+                viewerIsAdmin={isAdmin}
               />
             </div>
           </div>
