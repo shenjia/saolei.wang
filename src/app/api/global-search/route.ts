@@ -69,22 +69,25 @@ export async function GET(req: Request) {
   }
   const url = new URL(req.url);
   const q = (url.searchParams.get("q") ?? "").trim().slice(0, 12);
+  // 管理员（2026-12-25）：搜索放行不公开比赛——结果缓存键必须按身份分化，
+  // 否则管理员命中的草稿比赛会经 60s 共享缓存泄给普通用户
+  const isAdmin = (session.role ?? 0) >= 10;
   // scope=user：只搜玩家（2026-11-30 二轮 # 键入口）。searchUsers 同时覆盖
   // 纯数字 ID 精确匹配与姓名模糊（封禁账号两路都不出），直接单路复用
   const userOnly = url.searchParams.get("scope") === "user";
   if (!q) return NextResponse.json({ results: [] });
 
   // 全局缓存：命中直接回（60s 窗口内同词全站共享一份结果）
-  const cacheKey = `${userOnly ? "u" : "a"}:${q}`;
+  const cacheKey = `${userOnly ? "u" : isAdmin ? "a-admin" : "a"}:${q}`;
   const cached = searchCacheGet(cacheKey);
   if (cached) return NextResponse.json(cached);
 
-  const data = await search(q, userOnly);
+  const data = await search(q, userOnly, isAdmin);
   searchCacheSet(cacheKey, data);
   return NextResponse.json(data);
 }
 
-async function search(q: string, userOnly: boolean): Promise<{ results: unknown[] }> {
+async function search(q: string, userOnly: boolean, isAdmin?: boolean): Promise<{ results: unknown[] }> {
   if (userOnly) {
     // 只搜玩家＝恒「单一类型命中」，pagesize 直接 10（2026-11-30 张老师定）
     const players = await searchUsers(q, 10);
@@ -250,7 +253,8 @@ async function search(q: string, userOnly: boolean): Promise<{ results: unknown[
       take: 10,
     }),
     prisma.tournament.findMany({
-      where: { name: { contains: q }, isPublic: true }, // 公开闸（2026-12-25）：草稿态比赛不进搜索
+      // 公开闸（2026-12-25）：草稿态比赛不进搜索；管理员放行（12-25 补口径）
+      where: { name: { contains: q }, ...(isAdmin ? {} : { isPublic: true }) },
       select: { id: true, name: true, startTime: true, endTime: true },
       orderBy: { startTime: "desc" },
       take: 10,

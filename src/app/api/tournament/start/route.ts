@@ -46,8 +46,9 @@ export async function POST(req: Request) {
     return NextResponse.json({ ok: false, error: "参数错误" }, { status: 400 });
   }
   const comp = await prisma.tournament.findUnique({ where: { id: BigInt(id) } });
-  // 公开闸（2026-12-25 张老师需求）：不公开（草稿态）比赛按不存在处理（防猜 id 直开窗口）
-  if (!comp || !comp.isPublic) {
+  // 公开闸（2026-12-25 张老师需求）：不公开（草稿态）比赛按不存在处理（防猜 id 直开窗口）；
+  // 管理员放行（张老师 12-25 补口径：能进入口就应可看，管理员可预览完整开赛流程）
+  if (!comp || (!comp.isPublic && (session.role ?? 0) < 10)) {
     return NextResponse.json({ ok: false, error: "比赛不存在" }, { status: 404 });
   }
   if ((comp.windowHours ?? 0) <= 0) {

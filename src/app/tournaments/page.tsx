@@ -43,7 +43,11 @@ export default async function CompetitionsPage({
   const now = Math.floor(Date.now() / 1000);
   const { t } = await getI18n();
 
-  const data = await getTournamentPage(page, session?.uid);
+  // 管理员预览（2026-12-25 张老师需求）：未公开比赛前台列表对管理员可见，
+  // 行上 TourBlock 渲染「未公开」标签；普通用户走公开闸
+  const data = await getTournamentPage(page, session?.uid, undefined, {
+    includeHidden: (session?.role ?? 0) >= 10,
+  });
   // 惰性补写本页可见比赛的「正式开始 / 正式结束」动态（详情页渲染期同样兜底）；
   // 窗口赛补写需 scoreMode/scoreConfig/includeLevels → getTournamentPage 行不带，
   // 完赛补写函数内部自行查库，只透传 windowHours 判窗

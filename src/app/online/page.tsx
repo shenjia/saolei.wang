@@ -73,7 +73,8 @@ function compExtraOf(scoreConfig: string): { topn: Record<string, number>; inclu
  *  2026-11-22 扩展：下发 end（倒计时）+ 本人成绩快照（标题行成绩行，张老师需求） */
 async function resolveCompParam(
   raw: string | undefined,
-  uid: number | undefined
+  uid: number | undefined,
+  isAdmin?: boolean
 ): Promise<OnlineCompParam> {
   const cid = parseInt(raw ?? "", 10);
   if (!raw || !Number.isInteger(cid) || cid <= 0) {
@@ -85,8 +86,8 @@ async function resolveCompParam(
     select: { id: true, isPublic: true, shortName: true, code: true, startTime: true, endTime: true, scoreMode: true, scoreConfig: true, includeLevels: true },
   });
   // 公开闸（2026-12-25 张老师需求）：不公开（草稿态）比赛按不存在处理（比赛模式参数仅
-  // 从前台比赛页/详情页入口下发，手工猜 id 直开练习页同样拦）
-  if (!c || !c.isPublic) return { comp: null, compError: "比赛不存在" };
+  // 从前台比赛页/详情页入口下发，手工猜 id 直开练习页同样拦）；管理员放行（12-25 补口径）
+  if (!c || (!c.isPublic && !isAdmin)) return { comp: null, compError: "比赛不存在" };
   const now = Math.floor(Date.now() / 1000);
   if (now < Number(c.startTime)) return { comp: null, compError: `「${c.shortName}」尚未开始` };
   if (now >= Number(c.endTime)) return { comp: null, compError: `「${c.shortName}」已结束` };
@@ -116,7 +117,8 @@ async function resolveCompParam(
  *  隐藏不可用钮/自定义 tab）+ 下发个人窗口 end 与本人成绩快照 */
 async function resolveRaceParam(
   raw: string | undefined,
-  uid: number | undefined
+  uid: number | undefined,
+  isAdmin?: boolean
 ): Promise<{ comp: OnlineCompParam["comp"] } | null> {
   if (!raw || !uid) return null;
   const sess = await prisma.tournamentWindowSession.findUnique({
@@ -129,8 +131,8 @@ async function resolveRaceParam(
     where: { id: sess.tournamentId },
     select: { id: true, isPublic: true, shortName: true, code: true, endTime: true, scoreMode: true, scoreConfig: true, includeLevels: true },
   });
-  // 公开闸（2026-12-25 张老师需求）：不公开比赛按标识失效降级（同过期口径）
-  if (!c || !c.isPublic || now >= Number(c.endTime)) return null;
+  // 公开闸（2026-12-25 张老师需求）：不公开比赛按标识失效降级（同过期口径）；管理员放行
+  if (!c || (!c.isPublic && !isAdmin) || now >= Number(c.endTime)) return null;
   const snapshot = await getMyScoreSnapshot(Number(c.id), uid, {
     start: Number(sess.startTime),
     end: Number(sess.endTime),
@@ -163,9 +165,12 @@ export async function generateMetadata({
   const uid = session?.uid;
   // 标签页标题同页面口径（张老师 15:14 定「Title 由练习变成比赛简称」）：
   // ?race= 命中本人未过期会话 → 同样换简称（2026-11-22 张老师要求）
-  const [, raceHit] = await Promise.all([resolveCompParam(sp.c, uid), resolveRaceParam(sp.race, uid)]);
+  const [, raceHit] = await Promise.all([
+    resolveCompParam(sp.c, uid, (session?.role ?? 0) >= 10),
+    resolveRaceParam(sp.race, uid, (session?.role ?? 0) >= 10),
+  ]);
   if (raceHit?.comp) return { title: raceHit.comp.shortName };
-  const base = await resolveCompParam(sp.c, uid);
+  const base = await resolveCompParam(sp.c, uid, (session?.role ?? 0) >= 10);
   return { title: base.comp ? base.comp.shortName : "练习" };
 }
 
@@ -178,8 +183,8 @@ export default async function OnlinePage({
   const session = await getSession();
   const uid = session?.uid;
   const [base, raceHit] = await Promise.all([
-    resolveCompParam(sp.c, uid),
-    resolveRaceParam(sp.race, uid),
+    resolveCompParam(sp.c, uid, (session?.role ?? 0) >= 10),
+    resolveRaceParam(sp.race, uid, (session?.role ?? 0) >= 10),
   ]);
   // 窗口赛个人标识优先（?race= 命中本人未过期会话）
   const comp = raceHit?.comp ?? base.comp;

@@ -135,6 +135,9 @@ export interface TourRow {
   alias: string; // 比赛代号（""=未设置；详情页链接优先用 /tournaments/<alias>，2026-11-19）
   name: string;
   shortName: string;
+  /** 公开开关（2026-12-25）：false=不公开（草稿态）——仅管理员可见的行/预览，
+   *  TourBlock 据此渲染「未公开」标签；公开行恒 true 不影响前台渲染 */
+  isPublic: boolean;
   /** 英文版四项（2026-12-10 张老师需求：英文站比赛页显示用）。""=未填。
    *  ⚠️ 查询层语言中立——两种语言的原值都带，**由渲染层按 locale 挑**（未填回落中文）。
    *  绝不在查询层按语言挑值：本文件多处结果走 unstable_cache / 跨语言共享。 */
@@ -214,13 +217,20 @@ export interface TourPage {
  *  增量覆盖；readBoard 每次反序列化产出全新对象，原地改写安全）。
  *  ⚠️ 行内 status（tourStatus(now)）随快照冻结 ≤10min——开/结赛边界最多晚 10 分钟翻转。
  *  page>1 / 自定义 pageSize（后台等）保持原路径。 */
-export async function getTournamentPage(page: number, uid?: number, pageSize?: number): Promise<TourPage> {
-  if (page === 1 && pageSize === undefined) {
-    const base = await boardSnapshot("rk-tour", () => getTournamentPageImpl(1, undefined, undefined));
+export async function getTournamentPage(
+  page: number,
+  uid?: number,
+  pageSize?: number,
+  opts?: { includeHidden?: boolean }
+): Promise<TourPage> {
+  // 管理员预览（2026-12-25 张老师需求：未公开比赛前台对管理员可见）不走 home_board
+  // 快照——快照按公开口径构建且跨观看者共享，不能按身份分化；管理员流量小走原路径
+  if (page === 1 && pageSize === undefined && !opts?.includeHidden) {
+    const base = await boardSnapshot("rk-tour", () => getTournamentPageImpl(1, undefined, undefined, false));
     if (!uid) return base;
     return await overlayTournamentUser(base, uid);
   }
-  return getTournamentPageImpl(page, uid, pageSize);
+  return getTournamentPageImpl(page, uid, pageSize, opts?.includeHidden ?? false);
 }
 
 /** 登录态覆盖：我的报名标记 + 我的窗口会话（与 impl 内同口径，行集为快照新副本） */
@@ -261,12 +271,18 @@ async function overlayTournamentUser(base: TourPage, uid: number): Promise<TourP
   return base;
 }
 
-async function getTournamentPageImpl(page: number, uid?: number, pageSize?: number): Promise<TourPage> {
+async function getTournamentPageImpl(
+  page: number,
+  uid?: number,
+  pageSize?: number,
+  includeHidden?: boolean
+): Promise<TourPage> {
   const now = Math.floor(Date.now() / 1000);
   const size = Math.min(Math.max(pageSize ?? TOUR_PAGE_SIZE, 1), 100);
-  // 公开闸（2026-12-25 张老师需求）：不公开（草稿态）比赛前台列表不可见，仅后台可见
+  // 公开闸（2026-12-25 张老师需求）：不公开（草稿态）比赛前台列表不可见；
+  // 管理员预览（includeHidden）放行，行上带 isPublic 供「未公开」标签渲染
   const all = await prisma.tournament.findMany({
-    where: { isPublic: true },
+    where: includeHidden ? {} : { isPublic: true },
     orderBy: { startTime: "asc" },
   });
 
@@ -335,6 +351,7 @@ async function getTournamentPageImpl(page: number, uid?: number, pageSize?: numb
     return {
       id: cid,
       alias: c.alias ?? "",
+      isPublic: c.isPublic,
       name: c.name,
       shortName: c.shortName,
       nameEn: c.nameEn ?? "",
@@ -2913,6 +2930,7 @@ export async function getTournamentDetail(
   return {
     id: c.id.toString(),
     alias: c.alias ?? "",
+    isPublic: c.isPublic,
     name: c.name,
     shortName: c.shortName,
     nameEn: c.nameEn ?? "",

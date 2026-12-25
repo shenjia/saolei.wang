@@ -113,6 +113,16 @@ export function TourBlock({
           {c.joined && c.status === "upcoming" && (
             <span className="comp_status_tag st_joined">{t("已报名✓")}</span>
           )}
+          {/* 未公开标签（2026-12-25 张老师需求）：草稿态比赛仅管理员可见（列表/详情
+              预览），行随管理员视角出现时标注，提醒该比赛前台普通用户不可见 */}
+          {!c.isPublic && (
+            <span
+              className="comp_status_tag"
+              style={{ background: "#4a3b5e", color: "#d0bfff" }}
+            >
+              {t("未公开")}
+            </span>
+          )}
         </div>
         <div className="comp_ctrl">
           {/* 总奖金，hover 出分配方案气泡（朝上） */}
