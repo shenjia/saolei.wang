@@ -3297,6 +3297,7 @@ export function computePlayerScores(
     for (const [uid, levels] of byUserLevel) {
       let sum = 0;
       const calc: PlayerScore["calc"] = [];
+      const detail: ScoreVideoDetail[] = [];
       for (const lv of ["beg", "int", "exp"] as const) {
         const n = conf.topn[lv] ?? 1;
         if (n <= 0 || !lvOn(lv)) continue;
@@ -3318,8 +3319,11 @@ export function computePlayerScores(
         const lvSum = picked.reduce((a, b) => a + b.s, 0);
         sum += lvSum;
         calc.push({ lv, n: picked.length, real: lvSum, fill: 0, floorScore: 0 });
+        // 逐盘明细（2026-12-25 练习页统计格）：value=单盘合计分（数字出现次数），
+        // 与 sum_topn 的 detail 同构（练习页按明细数点亮格子 + hover 单盘成绩）
+        detail.push({ lv, videos: picked.map(({ v, s }) => ({ vid: v.vid ?? 0, value: s })) });
       }
-      if (calc.length) out.set(uid, { score: sum, parts: {}, filled: {}, calc, detail: [] });
+      if (calc.length) out.set(uid, { score: sum, parts: {}, filled: {}, calc, detail });
     }
     return out;
   }

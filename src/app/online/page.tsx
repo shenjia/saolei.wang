@@ -54,13 +54,18 @@ export interface OnlineCompParam {
 }
 
 /** 从 score_config 抽下发字段（topn/includeLevels——底部级别统计区渲染参数）；
+ *  两种形态兼容（2026-12-25 跨年赛判例）：sum_topn 老形态取顶层 beg/int/exp
+ *  （惜步杯）；digit_count 新形态取 o.topn 嵌套对象（parseScoreConfig 同判据）。
  *  scoreConfig 解析失败回退空（客户端不渲染统计区，不炸） */
 function compExtraOf(scoreConfig: string): { topn: Record<string, number>; includeLevels: string[] } {
   try {
     const o = JSON.parse(scoreConfig || "{}") as Record<string, unknown>;
+    // digit_count（2026-12-24 口径「每级别最好 N 盘」）：topn 嵌套对象优先
+    const nested = o.topn && typeof o.topn === "object" ? (o.topn as Record<string, unknown>) : null;
+    const src = nested ?? o;
     const topn: Record<string, number> = {};
     for (const lv of ["beg", "int", "exp"]) {
-      const n = Number(o[lv]);
+      const n = Number(src[lv]);
       if (Number.isFinite(n) && n > 0) topn[lv] = Math.floor(n);
     }
     return { topn, includeLevels: [] };
