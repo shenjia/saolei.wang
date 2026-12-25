@@ -2455,10 +2455,13 @@ export async function getTourScorePreview(
   if (now < Number(comp.startTime) || now >= Number(comp.endTime)) return null;
   const conf = parseScoreConfig(comp.scoreMode ?? "", comp.scoreConfig ?? "");
   if (!conf) return null;
-  // digit_count（2026-12-18）：预演入参只有单盘单值，无法模拟多统计项的「单盘合计
-  // 分取最高 N 盘」（2026-12-24 口径）
-  // 取盘变化（地图还要雷图串）——恒不弹破纪录气泡，成绩以标题行刷新为准
-  if (comp.scoreMode === "digit_count") return null;
+  // digit_count（2026-12-25 张老师反馈「扫完一盘没有恭喜提示」补通预演）：
+  // mVal=客户端 digitScoreOf 现算单盘合计分（与服务端 digitCountValueStr/
+  // countDigitInStr/renderBoard 同源同式零漂移）——池内视频服务端带 vals/board
+  // 重算，本盘经 digitScore 注入（computePlayerScores digit 分支直取），
+  // 「单盘合计分取最高 N 盘」口径与权威算分同一事实源
+  const isDigit = comp.scoreMode === "digit_count" && !!conf;
+  const digitHasMap = isDigit ? (conf.digitItems ?? []).includes("map") : false;
   const levels = (comp.includeLevels ?? "beg,int,exp").split(",").map((s) => s.trim()).filter(Boolean);
   // 本人窗口内录像（getMyScoreValues 同判窗；总分按玩家独立计算，行集收敛到
   // 本人结果等价且省查——computePlayerScores 各玩家互不依赖）
@@ -2485,12 +2488,14 @@ export async function getTourScorePreview(
       });
     }
   }
-  const infos = await tourInfosByIds(inWin.map((r) => r.id));
+  const infos = await tourInfosByIds(inWin.map((r) => r.id), isDigit && digitHasMap);
   const infoMap = new Map(infos.map((i) => [i.id, i]));
-  const needsMetrics = conf.metric !== "time" && conf.metric !== "3bv";
+  // digit_count 池内重算必须带 metrics（stnb 项）；其余模式按 metric 判定
+  const needsMetrics = isDigit ? true : conf.metric !== "time" && conf.metric !== "3bv";
   const metrics = needsMetrics ? await tourMetricsByIds(inWin.map((r) => r.id)) : [];
   const metricMap = new Map(metrics.map((m) => [m.id, m]));
   const valueOf = (vid: bigint): number => {
+    if (isDigit) return 0; // digit_count：合计分走 digitScore 注入，单盘 value 不参与
     if (conf.metric === "time") {
       const info = infoMap.get(vid);
       return info && !info.noRecord ? info.realTime : 0;
@@ -2510,8 +2515,10 @@ export async function getTourScorePreview(
       level: r.level,
       value: valueOf(r.id),
       noRecord: infoMap.get(r.id)?.noRecord ?? false,
+      // digit_count：池内视频挂 vals/board（服务端重算合计分，与权威算分同源）
+      ...(isDigit ? digitAttach(infoMap.get(r.id), metricMap.get(r.id), digitHasMap) : {}),
     }));
-    if (extra) list.push({ user: BigInt(uid), level: extra.level, value: extra.value, noRecord: false });
+    if (extra) list.push({ user: BigInt(uid), level: extra.level, value: extra.value, noRecord: false, ...(isDigit ? { digitScore: extra.value } : {}) });
     return list;
   };
   const base = computePlayerScores(comp.scoreMode ?? "", comp.scoreConfig ?? "", vidsOf(), levels).get(uid);
@@ -3176,6 +3183,11 @@ export interface TourScoreVideo {
   /** digit_count 专用：雷图串（video_info.board，*=雷 / F·X=旗标 / 0-8=数字格）。
    *  仅选中「地图数字」统计项时由加载层带上 */
   board?: string;
+  /** digit_count 专用（2026-12-25 破纪录预演注入）：调用方按同式现算好的单盘
+   *  合计分（>0 才采信）——破纪录预演的「本盘」没有 vals/board（尚未落库），
+   *  客户端 digitScoreOf 与服务端 digitCountValueStr/countDigitInStr/renderBoard
+   *  同源同式（零公式漂移），预演合并时直取，池内视频照常服务端重算 */
+  digitScore?: number;
 }
 
 /** 旧字段名兼容别名：realTime → value（历史调用点迁移期共存） */
@@ -3303,8 +3315,11 @@ export function computePlayerScores(
         if (n <= 0 || !lvOn(lv)) continue;
         const pool = levels.get(lv) ?? [];
         if (!pool.length) continue;
-        // 单盘合计分：同一盘各选中项取值相加；地图每盘只计一次
+        // 单盘合计分：同一盘各选中项取值相加；地图每盘只计一次。
+        // digitScore（2026-12-25 破纪录预演注入）：本盘尚未落库无 vals/board，
+        // 客户端已按同式算好合计分——直取免重算（>0 才采信）
         const scored = pool.map((v) => {
+          if (v.digitScore !== undefined && v.digitScore > 0) return { v, s: v.digitScore };
           let s = 0;
           for (const item of items) {
             if (item === "map") continue;

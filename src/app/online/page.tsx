@@ -17,7 +17,7 @@ import StaleDayGuard from "@/components/StaleDayGuard";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { todayDayIdx } from "@/lib/practice";
-import { getMyScoreSnapshot } from "@/lib/tournament";
+import { getMyScoreSnapshot, parseScoreConfig } from "@/lib/tournament";
 import { parseTourMetric, type TourMetricKey } from "@/lib/tour-metric";
 
 export const dynamic = "force-dynamic";
@@ -45,6 +45,10 @@ export interface OnlineCompParam {
     metric: TourMetricKey;
     /** digit_count（2026-12-18）：成绩=特定数字出现次数（整数），客户端格式化分流用 */
     digitCount?: boolean;
+    /** digit_count（2026-12-25 破纪录预演补通）：特定数字 0-9 与统计项多选——
+     *  客户端 digitScoreOf 现算单盘合计分（mVal）用，与服务端同源 parseScoreConfig */
+    digit?: number;
+    digitItems?: string[];
     topn: Record<string, number>;
     includeLevels: string[];
     scoreSnapshot: { score: number; rank: number; calc: { lv: string; n: number; real: number; fill: number; floorScore: number }[]; detail: { lv: string; videos: { vid: number; value: number }[] }[] } | null;
@@ -108,6 +112,10 @@ async function resolveCompParam(
       // 不是数据项——首次实现误发 scoreMode 致 fmtTourScore 崩，2026-11-22 修）
       metric: parseTourMetric(JSON.parse(c.scoreConfig || "{}").metric),
       digitCount: c.scoreMode === "digit_count",
+      // digit_count 预演参数（2026-12-25）：digit+digitItems 与服务端 parseScoreConfig 同源
+      ...(c.scoreMode === "digit_count"
+        ? (() => { const dc = parseScoreConfig(c.scoreMode, c.scoreConfig); return dc ? { digit: dc.digit, digitItems: dc.digitItems ?? [] } : {}; })()
+        : {}),
       topn: extra.topn,
       includeLevels: (c.includeLevels ?? "beg,int,exp").split(",").map((s) => s.trim()).filter(Boolean),
       scoreSnapshot: snapshot,
@@ -153,6 +161,10 @@ async function resolveRaceParam(
       // metric=计分数据项 key（同 resolveCompParam，scoreConfig.metric）
       metric: parseTourMetric(JSON.parse(c.scoreConfig || "{}").metric),
       digitCount: c.scoreMode === "digit_count",
+      // digit_count 预演参数（2026-12-25）：同 resolveCompParam
+      ...(c.scoreMode === "digit_count"
+        ? (() => { const dc = parseScoreConfig(c.scoreMode, c.scoreConfig); return dc ? { digit: dc.digit, digitItems: dc.digitItems ?? [] } : {}; })()
+        : {}),
       topn: extra.topn,
       includeLevels: (c.includeLevels ?? "beg,int,exp").split(",").map((s) => s.trim()).filter(Boolean),
       scoreSnapshot: snapshot,
