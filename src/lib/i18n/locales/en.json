@@ -616,7 +616,7 @@
   "最终成绩为": "with result ",
   "24小时内第{n}次": "{n} time in 24 hours",
   "全站{lv}{metric}第{n}位": "{n} in {lv} {metric} nationwide",
-  "全站NF{lv}{metric}第{n}位": "{n} in NF {lv} {metric} nationwide",
+  "全站{lv}NF{metric}第{n}位": "{n} in {lv} NF {metric} nationwide",
   "@雷达图": "",
   "实力雷达图": "Skill radar",
   "暂无成绩": "No record yet",

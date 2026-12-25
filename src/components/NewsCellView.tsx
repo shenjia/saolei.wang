@@ -228,10 +228,12 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
               <>
                 {(d.or ?? 0) > 0 ? tr("刷新了") : tr("创造了")}
                 <span className="record person">
-                  {/* NF 独立纪录行（details.nf=1，2026-12-25 张老师需求）：纪录名前 NF 前缀
-                      「刷新了NF高级3BVS纪录」；zh 无空格（NF高级），en 补空格（NF Exp） */}
-                  {d.nf === 1 ? "NF" : ""}
-                  {locale === "en" ? ((d.nf === 1 ? " " : "") + (LEVEL_SHORT[(d.lv ?? "sum") as Level] ?? d.lv)) : (LEVEL_NAMES[(d.lv ?? "sum") as Level] ?? d.lv)}
+                  {/* NF 独立纪录行（details.nf=1，2026-12-25 张老师需求）：NF 紧跟级别名
+                      「刷新了初级NF3BVS纪录」（2026-12-25 二轮张老师定：NF 移到级别名后）；
+                      zh 无空格（初级NF），en 补空格（Exp NF） */}
+                  {locale === "en"
+                    ? (LEVEL_SHORT[(d.lv ?? "sum") as Level] ?? d.lv) + (d.nf === 1 ? " NF" : "")
+                    : (LEVEL_NAMES[(d.lv ?? "sum") as Level] ?? d.lv) + (d.nf === 1 ? "NF" : "")}
                   {/* od 非法时按 3bvs 兜底显示（历史脏数据防御） */}
                   {/* en 级别名后一空格 + Time / 3BV/s（张老师 2026-12-09 定：无 Record 字样） */}
                   {locale === "en" ? " " : ""}
@@ -531,8 +533,8 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
         {/* 单项 TOP10 金标（2026-12-23 张老师需求）：Time/3BV/s/STNB 单项进全站前 10 的
             头条行尾金色「TOPN」徽标，hover 上方 DOM 气泡「全站X级XXXX第N位」
             （xn_tip 同款——data-tip 伪元素在 td 环境计算样式正常但不画，2026-12-12 判例）。
-            2026-12-25 张老师需求：NF 盘（noflag=1）名次按 NF 榜算，气泡文案带 NF 前缀
-            「全站NF高级3BV/s第N位」。
+            2026-12-25 张老师需求：NF 盘（noflag=1）名次按 NF 榜算，气泡文案带 NF 标
+            「全站高级NF3BV/s第N位」（二轮张老师定：NF 紧跟级别名，与纪录行前缀同序）。
             2026-12-24 张老师定「新闻流不出现任何 TOP 标签，头条保留」：topTag 仅头条板块
             由查询层算好传入（PERSON_RECORD 行=本行单项名次；type=60 STNB 行=快照名次
             queries 层并入 row.top，≤10 才挂标），新闻流不传不显示；快照不再自渲染。
@@ -542,9 +544,9 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
           <span className="topn_tag">
             TOP {topTag.rank}
             <span className="topn_tag_tip" aria-hidden="true">
-              {/* NF 盘金标（2026-12-25 张老师需求）：名次按 NF 榜算，文案带 NF 前缀
-                  「全站NF高级3BV/s第N位」；普通盘保持「全站高级3BV/s第N位」 */}
-              {tr(topTag.nf ? "全站NF{lv}{metric}第{n}位" : "全站{lv}{metric}第{n}位", {
+              {/* NF 盘金标（2026-12-25 张老师需求）：名次按 NF 榜算，NF 紧跟级别名
+                  「全站高级NF3BV/s第N位」；普通盘保持「全站高级3BV/s第N位」 */}
+              {tr(topTag.nf ? "全站{lv}NF{metric}第{n}位" : "全站{lv}{metric}第{n}位", {
                 lv: tr(LEVEL_NAMES[(d.lv ?? "exp") as VideoLevel] ?? d.lv ?? ""),
                 // metric 名随语言：zh「时间」en「Time」；3BV/s、STNB 中英同形
                 metric: topTag.metric === "time" ? (locale === "en" ? "Time" : "时间") : topTag.metric === "3bvs" ? "3BV/s" : "STNB",
