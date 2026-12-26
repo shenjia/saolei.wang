@@ -97,6 +97,12 @@ export interface SessionUser {
   role: number;
 }
 
+/** 排行 WS 跨域直连短期票据（2026-12-27）：与 session 同一 HMAC 签名格式、60s 过期，
+ * 供 cookie 带不到的跨域直连 WS（英文站 host-only cookie → *.saolei.wang）以 ?st= 上送。 */
+export function signWsTicket(user: SessionUser, ttlSec = 60): string {
+  return sign(user, ttlSec);
+}
+
 export async function setSession(user: SessionUser, ip = "", ua = ""): Promise<void> {
   const jar = await cookies();
   jar.set(SESSION_COOKIE, sign(user, SESSION_TTL), {
