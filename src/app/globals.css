@@ -3581,6 +3581,11 @@ button.msg_reply_link {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* 2026-12-26 张老师报「纪录页玩家名 hover 气泡不出」：.rec_head 单行省略
+   overflow:hidden 把内嵌 .pt_bubble 朝上弹出整体裁掉（比赛页图表卡外层
+   .comp_chart 同样 overflow:hidden 会二次裁切）。同 .comp_ev_main 先例，
+   hover 人名时瞬态放开，常态省略号与布局不变 */
+.rec_head:has(a.avatar_link:hover) { overflow: visible; }
 .rec_head .rec_name {
   color: #b1b1a4;
 }
@@ -3751,6 +3756,11 @@ button.msg_reply_link {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+/* 2026-12-26 纪录页右栏「纪录保持者」人名气泡防裁：.records_top_sub 与
+   .records_top_who 双层 overflow:hidden 都会裁掉朝上弹出的 .pt_bubble，
+   hover 人名时两层一并瞬态放开 */
+.records_top_sub:has(a.avatar_link:hover),
+.records_top_who:has(a.avatar_link:hover) { overflow: visible; }
 
 /* ---------- 用户主页统计（2026-09-24 张老师要求） ----------
    数字（legacy .table em 本为黄 #fdc61a）默认改亮灰 #b1b1a4；
@@ -19531,6 +19541,8 @@ body #header .nav li a.has_nav_bubble {
   min-height: 60px; display: flex; align-items: stretch; justify-content: center; overflow: hidden;
 }
 .comp_chart:has(.comp_chart_body) { display: block; }
+/* 比赛图表卡标题行人名 hover 气泡外层防裁（配合上方 .rec_head:has 放开） */
+.comp_chart:has(a.avatar_link:hover) { overflow: visible; }
 /* relative：TOP30 截断提示（.comp_chart_topn）的绝对定位基准（2026-11-27）。
    box-sizing 必须显式给（2026-11-29 张老师报「右上角说明文字显示不完整」）：站内无全局
    border-box，.rec_card 的 padding 12px×2 + border 1px×2 在 content-box 下把 width:100%
@@ -19826,8 +19838,10 @@ body #header .nav li a.has_nav_bubble {
 /* 2026-12-18 张老师报：动态行军衔徽章 hover 气泡（.tb_tip 朝上弹出）被本容器
    overflow:hidden 整体裁掉（同 2026-11-22 成绩列省略号容器裁气泡判例）——
    hover 行内徽章时放开本行 overflow 让气泡原位弹出；行文本恒 nowrap，
-   放开仅瞬态生效不引起换行/布局跳动 */
-.comp_ev_main:has(:is(a.title, span.title):hover) { overflow: visible; }
+   放开仅瞬态生效不引起换行/布局跳动。
+   2026-12-26 补：同一容器把玩家名 .pt_bubble 也裁掉（12-18 漏收 a.avatar_link），
+   选择器同步纳入 a.avatar_link */
+.comp_ev_main:has(:is(a.title, span.title, a.avatar_link):hover) { overflow: visible; }
 .comp_ev_user { color: #f8f8f2; font-weight: 700; text-decoration: none; margin-right: 4px; }
 .comp_ev_user:hover { color: #a6e22e; }
 .comp_ev_text { color: #b1b1a4; }
