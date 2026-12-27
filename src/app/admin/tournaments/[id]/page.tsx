@@ -196,6 +196,7 @@ export default async function AdminCompetitionDetailPage({
       level: v.level,
       value: metricValueOf(v.id),
       noRecord: infoMap.get(v.id)?.noRecord ?? false,
+      timeMs: infoMap.get(v.id)?.realTime ?? 0, // 关门成绩闸用（2026-12-27 补漏：此前漏传导致后台计分不过关门闸）
       t: Number(v.createTime), // 同分决胜用：总分出现时刻（2026-11-27 张老师定）
       // digit_count：挂各项原始值与雷图串（2026-12-18）
       ...(isDigit ? digitValsOf(v.id) : {}),
