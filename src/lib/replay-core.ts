@@ -105,11 +105,23 @@ export interface ReplayOptions {
  * 网格状态：0 未开 / 1 已开；flagged / questioned 单独两维（flop Cell.questioned）。
  * 越界点击（i<0）：flop open/openAround 返回 false → 照样计数、计 wasted，不落地。
  */
-export function replayCounts(
+export interface ReplayMachine {
+  /** 按时间序推入一条事件（终局 over 后的事件忽略，与 replayCounts 一致） */
+  push(e: NormEvent): void;
+  /** 取当前累计结果快照（与 replayCounts 同口径） */
+  result(): ReplayCounts;
+}
+
+/**
+ * 可增量推进的 replayCounts 状态机（2026-12-27 实时统计面板抽出）。
+ * replayCounts 本体即由本机器循环 push 实现——对局中实时增量计数与终局重放
+ * 共用**同一份状态机代码**，口径永不分叉。
+ */
+export function createReplayMachine(
   board: ReplayBoard,
-  events: NormEvent[],
   opts?: ReplayOptions
-): ReplayCounts {
+): ReplayMachine {
+
   const W = board.width;
   const H = board.height;
   const N = W * H;
@@ -247,206 +259,219 @@ export function replayCounts(
   let evIdx = -1;
   const safeTotal = N - board.mines;
 
-  for (const e of events) {
-    evIdx++;
-    if (over) break;
-    // 哨兵事件（盘外统一收敛点，语义同 VideoReplay.tsx isSentinelPx）：行程/跨格
-    // **彻底透明**——不计、不跨、锚点保留（411177 案，2026-11-22 张老师报 crossings
-    // 面板 1013 vs 落库 2479）。此前本函数只防 rmv 大哨兵（下方 px<60000 阈值，
-    // 2026-10-23 259991 案），本站 evf 的哨兵 (W*16,H*16)（healLostGesture 自愈补录，
-    // 355154 案上线）远小于阈值——照旧进坐标链：「进段」0.5px 光栅化直线横跨整盘
-    // 逐格 +1（411177 的 38 段虚增 730）、「出段」断链后重起每段无脑 +1（虚增 737），
-    // 411177 实测 1013+730+737=2480≈2479。正确口径=前端 VideoReplay（355571 案已改）
-    // 与 ms-toollib last_in_board_pos_path 同款：哨兵只是键态闭合补录，无位移语义，
-    // 「出去又回来」零行程零跨格。⚠️ 哨兵只跳过下面的坐标链块，**键态推进照常**——
-    // 哨兵 lr/rr 正是清 lp/rp 的事件（healLostGesture 语义），跳过会让后续 rc 被
-    // 卡死的 lp 吞掉、chord 误判提前踩雷终局（第一版踩过：cl 416→116、solvedBv 156→45）。
-    // rmv 大哨兵同样落进本分支（语义等价，一并治）。
-    const sent = e.px >= W * 16 && e.py >= H * 16;
-    if (!sent) {
-    // 鼠标行程：所有带像素坐标的事件按时间序累加欧氏距离（flop mouseMove 同款）。
-    // rmv 哨兵坐标豁免：Vienna 格式在窗口失焦等场景写 ~6552x 的哨兵值（2026-10-23
-    // 实证 259991 库存 path 8249 格 vs 真实 55 格，133/261 条 rmv 的 path 被污染）——
-    // 哨兵本身不计行程，且断开位移链（哨兵前后的正常坐标不跨它连成巨量假位移）
-    if ((e.px !== 0 || e.py !== 0) && e.px < 60000 && e.py < 60000) {
-      if (lastX !== null && lastY !== null) {
-        const seg = Math.hypot(e.px - lastX, e.py - lastY);
-        pathPx += seg;
-        // 跨格光栅化：段内按 0.5px 步长重走一遍（与探针 replayCells 1:1；0.5px 远小于
-        // 16px 格宽，漏检可忽略），每进入一个与上次不同的格 +1。段首先无脑记一次——
-        // 段与段之间必然换坐标，但「是否跨格」由 prevCell 判定，同格抖动不计。
-        const steps = Math.max(1, Math.ceil(seg * 2));
-        let prevCell = lastCell;
-        for (let t = 0; t <= steps; t++) {
-          const px = lastX + ((e.px - lastX) * t) / steps;
-          const py = lastY + ((e.py - lastY) * t) / steps;
-          const idx = cellOf(px, py);
-          if (idx < 0) {
-            // 出界（窗口边缘甩出去的坐标）：断链，回来后重新起算
-            prevCell = -1;
-            continue;
+  return {
+    push(e: NormEvent): void {
+      evIdx++;
+      if (over) return;
+      // 哨兵事件（盘外统一收敛点，语义同 VideoReplay.tsx isSentinelPx）：行程/跨格
+      // **彻底透明**——不计、不跨、锚点保留（411177 案，2026-11-22 张老师报 crossings
+      // 面板 1013 vs 落库 2479）。此前本函数只防 rmv 大哨兵（下方 px<60000 阈值，
+      // 2026-10-23 259991 案），本站 evf 的哨兵 (W*16,H*16)（healLostGesture 自愈补录，
+      // 355154 案上线）远小于阈值——照旧进坐标链：「进段」0.5px 光栅化直线横跨整盘
+      // 逐格 +1（411177 的 38 段虚增 730）、「出段」断链后重起每段无脑 +1（虚增 737），
+      // 411177 实测 1013+730+737=2480≈2479。正确口径=前端 VideoReplay（355571 案已改）
+      // 与 ms-toollib last_in_board_pos_path 同款：哨兵只是键态闭合补录，无位移语义，
+      // 「出去又回来」零行程零跨格。⚠️ 哨兵只跳过下面的坐标链块，**键态推进照常**——
+      // 哨兵 lr/rr 正是清 lp/rp 的事件（healLostGesture 语义），跳过会让后续 rc 被
+      // 卡死的 lp 吞掉、chord 误判提前踩雷终局（第一版踩过：cl 416→116、solvedBv 156→45）。
+      // rmv 大哨兵同样落进本分支（语义等价，一并治）。
+      const sent = e.px >= W * 16 && e.py >= H * 16;
+      if (!sent) {
+      // 鼠标行程：所有带像素坐标的事件按时间序累加欧氏距离（flop mouseMove 同款）。
+      // rmv 哨兵坐标豁免：Vienna 格式在窗口失焦等场景写 ~6552x 的哨兵值（2026-10-23
+      // 实证 259991 库存 path 8249 格 vs 真实 55 格，133/261 条 rmv 的 path 被污染）——
+      // 哨兵本身不计行程，且断开位移链（哨兵前后的正常坐标不跨它连成巨量假位移）
+      if ((e.px !== 0 || e.py !== 0) && e.px < 60000 && e.py < 60000) {
+        if (lastX !== null && lastY !== null) {
+          const seg = Math.hypot(e.px - lastX, e.py - lastY);
+          pathPx += seg;
+          // 跨格光栅化：段内按 0.5px 步长重走一遍（与探针 replayCells 1:1；0.5px 远小于
+          // 16px 格宽，漏检可忽略），每进入一个与上次不同的格 +1。段首先无脑记一次——
+          // 段与段之间必然换坐标，但「是否跨格」由 prevCell 判定，同格抖动不计。
+          const steps = Math.max(1, Math.ceil(seg * 2));
+          let prevCell = lastCell;
+          for (let t = 0; t <= steps; t++) {
+            const px = lastX + ((e.px - lastX) * t) / steps;
+            const py = lastY + ((e.py - lastY) * t) / steps;
+            const idx = cellOf(px, py);
+            if (idx < 0) {
+              // 出界（窗口边缘甩出去的坐标）：断链，回来后重新起算
+              prevCell = -1;
+              continue;
+            }
+            if (idx !== prevCell) {
+              crossings++;
+              prevCell = idx;
+            }
           }
-          if (idx !== prevCell) {
-            crossings++;
-            prevCell = idx;
-          }
+          lastCell = prevCell;
+        } else {
+          lastCell = cellOf(e.px, e.py);
         }
-        lastCell = prevCell;
+        lastX = e.px;
+        lastY = e.py;
       } else {
-        lastCell = cellOf(e.px, e.py);
+        lastX = null;
+        lastY = null;
+        lastCell = -1;
       }
-      lastX = e.px;
-      lastY = e.py;
-    } else {
-      lastX = null;
-      lastY = null;
-      lastCell = -1;
-    }
-    } // !sent 哨兵透明块收口（键态推进继续往下走）
-    if (e.ev === "mt") {
-      marks = !marks;
-      continue;
-    }
-    if (e.ev === "mv") continue;
-    const i = e.y * W + e.x;
-    const inside = i >= 0 && i < N && e.x >= 0 && e.x < W && e.y >= 0 && e.y < H;
-    switch (e.ev) {
-      case "lc":
-        lp = lv = true;
-        break;
-      case "lr": {
-        // flop leftRelease：rp||sv → 双击；否则 lv → 左键开格（松开坐标）
-        if (rp || sv) {
-          clDouble++;
-          if (!openAroundIdx(inside ? i : -1)) wastedDouble++;
-        } else if (lv) {
-          clLeft++;
-          if (!openCell(inside ? i : -1)) wastedLeft++;
+      } // !sent 哨兵透明块收口（键态推进继续往下走）
+      if (e.ev === "mt") {
+        marks = !marks;
+        return;
+      }
+      if (e.ev === "mv") return;
+      const i = e.y * W + e.x;
+      const inside = i >= 0 && i < N && e.x >= 0 && e.x < W && e.y >= 0 && e.y < H;
+      switch (e.ev) {
+        case "lc":
+          lp = lv = true;
+          break;
+        case "lr": {
+          // flop leftRelease：rp||sv → 双击；否则 lv → 左键开格（松开坐标）
+          if (rp || sv) {
+            clDouble++;
+            if (!openAroundIdx(inside ? i : -1)) wastedDouble++;
+          } else if (lv) {
+            clLeft++;
+            if (!openCell(inside ? i : -1)) wastedLeft++;
+          }
+          lp = lv = rv = sv = false; // 不动 rp（flop 原样）
+          break;
         }
-        lp = lv = rv = sv = false; // 不动 rp（flop 原样）
-        break;
-      }
-      case "rc": {
-        if (noflag) {
-          // NF 练习局：live 侧右键被禁（纯抖动），不切旗；计一次 wasted 右键
-          if (!lp) {
+        case "rc": {
+          if (noflag) {
+            // NF 练习局：live 侧右键被禁（纯抖动），不切旗；计一次 wasted 右键
+            if (!lp) {
+              clRight++;
+              wastedRight++;
+            }
+          } else if (!lp) {
+            // flop rightPress：lp 按住时仅视觉（1.5 击里尾随 lc 的 rc 不插旗）；否则按下即刻 toggleLabel
+            if (inside && toggleLabel(i, marks)) {
+              clRight++;
+              rv = false;
+            } else {
+              rv = true;
+            }
+          }
+          rp = true;
+          break;
+        }
+        case "rr": {
+          // flop rightRelease：lp 按住时＝双击（松开坐标）；否则 rv 挂起补记一次 wasted 右键
+          if (lp) {
+            clDouble++;
+            if (!openAroundIdx(inside ? i : -1)) wastedDouble++;
+          } else if (rv) {
             clRight++;
             wastedRight++;
           }
-        } else if (!lp) {
-          // flop rightPress：lp 按住时仅视觉（1.5 击里尾随 lc 的 rc 不插旗）；否则按下即刻 toggleLabel
-          if (inside && toggleLabel(i, marks)) {
-            clRight++;
-            rv = false;
-          } else {
-            rv = true;
-          }
+          rp = lv = rv = sv = false; // 不动 lp（flop 原样）
+          break;
         }
-        rp = true;
-        break;
-      }
-      case "rr": {
-        // flop rightRelease：lp 按住时＝双击（松开坐标）；否则 rv 挂起补记一次 wasted 右键
-        if (lp) {
+        case "mc":
+          // mp = true（flop 中键按住仅视觉，计数在 mr；状态位不影响任何分支，无需维护）
+          break;
+        case "mr": {
+          // flop middleRelease：无条件双击
           clDouble++;
           if (!openAroundIdx(inside ? i : -1)) wastedDouble++;
-        } else if (rv) {
-          clRight++;
-          wastedRight++;
+          break;
         }
-        rp = lv = rv = sv = false; // 不动 lp（flop 原样）
-        break;
+        case "sc":
+          // flop leftPressWithShift：chord 在其后的 lr 生效
+          lp = lv = sv = true;
+          break;
       }
-      case "mc":
-        // mp = true（flop 中键按住仅视觉，计数在 mr；状态位不影响任何分支，无需维护）
-        break;
-      case "mr": {
-        // flop middleRelease：无条件双击
-        clDouble++;
-        if (!openAroundIdx(inside ? i : -1)) wastedDouble++;
-        break;
+      if (openedSafe >= safeTotal) {
+        over = true; // Win
+        winIdx = evIdx;
       }
-      case "sc":
-        // flop leftPressWithShift：chord 在其后的 lr 生效
-        lp = lv = sv = true;
-        break;
-    }
-    if (openedSafe >= safeTotal) {
-      over = true; // Win
-      winIdx = evIdx;
-    }
-    if (dead) over = true; // Blast → Lose
-  }
+      if (dead) over = true; // Blast → Lose
+    },
+    result(): ReplayCounts {
+      let flags = 0;
+      for (let i = 0; i < N; i++) if (flagged[i]) flags++;
+      /* 已完成 3BV（2026-10-30 张老师定：路线规划 bpp 分子用完成 3BV 而非总 3BV）：
+         与站内 3BV 构件（VideoReplay buildBvStructures / 练习页 compute3BV）同法——
+         0 格连通域 region（含边界数字格，归属唯一先到先得）全开算 1，其余非雷格
+         （singles）开算 1。胜局天然 = 全盘 3BV，败局/未完成局只算真实开到的 */
+      const region = new Int32Array(N).fill(-1);
+      let regions = 0;
+      const nbList = (c: number): number[] => {
+        const x = c % W, y = (c / W) | 0;
+        const out: number[] = [];
+        for (let dy = -1; dy <= 1; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dy) continue;
+            const nx = x + dx, ny = y + dy;
+            if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
+            out.push(ny * W + nx);
+          }
+        }
+        return out;
+      };
+      for (let i = 0; i < N; i++) {
+        if (mines[i] || nums[i] !== 0 || region[i] !== -1) continue;
+        const stack = [i];
+        region[i] = regions;
+        while (stack.length) {
+          const c = stack.pop()!;
+          for (const a of nbList(c)) {
+            if (mines[a] || region[a] === regions) continue;
+            region[a] = regions;
+            if (nums[a] === 0) stack.push(a);
+          }
+        }
+        regions++;
+      }
+      let solvedBv = 0;
+      for (let r = 0; r < regions; r++) {
+        let ok = true;
+        for (let c = 0; c < N; c++) {
+          if (region[c] !== r) continue;
+          if (state[c] !== 1) { ok = false; break; }
+        }
+        if (ok) solvedBv++;
+      }
+      for (let c = 0; c < N; c++) {
+        if (mines[c] || region[c] >= 0) continue;
+        if (state[c] === 1) solvedBv++;
+      }
+      const cl = clLeft + clRight + clDouble;
+      const ce = cl - (wastedLeft + wastedRight + wastedDouble);
+      return {
+        width: W,
+        height: H,
+        mines: board.mines,
+        clLeft,
+        clRight,
+        clDouble,
+        ce,
+        wastedLeft,
+        wastedRight,
+        wastedDouble,
+        unflag,
+        pathPx,
+        crossings,
+        flags,
+        flagged,
+        solvedBv,
+        winIdx,
+      };
+    },
+  };
+}
 
-  let flags = 0;
-  for (let i = 0; i < N; i++) if (flagged[i]) flags++;
-  /* 已完成 3BV（2026-10-30 张老师定：路线规划 bpp 分子用完成 3BV 而非总 3BV）：
-     与站内 3BV 构件（VideoReplay buildBvStructures / 练习页 compute3BV）同法——
-     0 格连通域 region（含边界数字格，归属唯一先到先得）全开算 1，其余非雷格
-     （singles）开算 1。胜局天然 = 全盘 3BV，败局/未完成局只算真实开到的 */
-  const region = new Int32Array(N).fill(-1);
-  let regions = 0;
-  const nbList = (c: number): number[] => {
-    const x = c % W, y = (c / W) | 0;
-    const out: number[] = [];
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        if (!dx && !dy) continue;
-        const nx = x + dx, ny = y + dy;
-        if (nx < 0 || nx >= W || ny < 0 || ny >= H) continue;
-        out.push(ny * W + nx);
-      }
-    }
-    return out;
-  };
-  for (let i = 0; i < N; i++) {
-    if (mines[i] || nums[i] !== 0 || region[i] !== -1) continue;
-    const stack = [i];
-    region[i] = regions;
-    while (stack.length) {
-      const c = stack.pop()!;
-      for (const a of nbList(c)) {
-        if (mines[a] || region[a] === regions) continue;
-        region[a] = regions;
-        if (nums[a] === 0) stack.push(a);
-      }
-    }
-    regions++;
-  }
-  let solvedBv = 0;
-  for (let r = 0; r < regions; r++) {
-    let ok = true;
-    for (let c = 0; c < N; c++) {
-      if (region[c] !== r) continue;
-      if (state[c] !== 1) { ok = false; break; }
-    }
-    if (ok) solvedBv++;
-  }
-  for (let c = 0; c < N; c++) {
-    if (mines[c] || region[c] >= 0) continue;
-    if (state[c] === 1) solvedBv++;
-  }
-  const cl = clLeft + clRight + clDouble;
-  const ce = cl - (wastedLeft + wastedRight + wastedDouble);
-  return {
-    width: W,
-    height: H,
-    mines: board.mines,
-    clLeft,
-    clRight,
-    clDouble,
-    ce,
-    wastedLeft,
-    wastedRight,
-    wastedDouble,
-    unflag,
-    pathPx,
-    crossings,
-    flags,
-    flagged,
-    solvedBv,
-    winIdx,
-  };
+export function replayCounts(
+  board: ReplayBoard,
+  events: NormEvent[],
+  opts?: ReplayOptions
+): ReplayCounts {
+  const m = createReplayMachine(board, opts);
+  for (const e of events) m.push(e);
+  return m.result();
 }
 
 /* ---- 结算数据面板行定义（2026-11-08 统一）--------------------------------

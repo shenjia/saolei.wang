@@ -154,7 +154,7 @@ export async function getPracticeSwitches(days = 7): Promise<{
       { label: "旁观状态", value: N(r?.wview) },
       { label: "同练状态", value: N(r?.wpeer) },
       { label: "BV收集墙", value: N(r?.wall) },
-      { label: "数据统计", value: N(r?.stats) },
+      { label: "实时统计", value: N(r?.stats) },
       { label: "自动截屏", value: N(r?.shot) },
       { label: "声音反馈", value: N(r?.sndfb) },
       { label: "显示计时", value: N(r?.time) },
