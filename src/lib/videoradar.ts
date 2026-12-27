@@ -27,6 +27,7 @@ import { rmvToRawvf } from "./rmv";
 import { evfToRawvf } from "./evf";
 import { formatRawvf, type ParsedVideo } from "./rawvf";
 import { replayCounts, type NormEvent, type ReplayCounts } from "./replay-core";
+import { stnbExactOf } from "./format";
 
 /* 指标定义 / 分位评级 / 等级配色已拆到 lib/videoscore.ts（纯函数，客户端可直接引）。
    这里原样再导出一份，scripts/video-metrics.ts、lib/videoanalysis.ts 等老调用方的
@@ -166,20 +167,8 @@ export function qgOf(solved: number, timeMs: number): number {
  * @param bbbv 全盘 3BV，默认等于 solved（胜局）
  */
 export function stnbOf(level: string, solved: number, timeMs: number, bbbv: number = solved): number {
-  if (!Number.isFinite(solved) || !Number.isFinite(timeMs)) return 0;
-  if (solved <= 0) return 0;
-  const t = timeMs / 1000;
-  // 用时有下界才计算速度类指标（qg 在 t→0 时爆掉）。
-  // 下界取 0.01s 而非更保守的值：站内确实有 1534 盘 3BV=2 的极短局（最快 0.09s），是有效成绩
-  if (t < 0.01) return 0;
-  const ln = level === "beg" ? 1 : level === "int" ? 2 : 3;
-  const qg = Math.pow(t, 1.7) / solved;
-  // 完成度因子：作弊式「只开一小片就收工」的半成品局会被按比例打折。
-  // 胜局 solved === bbbv，恒为 1 —— 已入库的三十万盘数值不受影响，不必重算。
-  const completion = bbbv > 0 ? Math.sqrt(solved / bbbv) : 0;
-  // 2026-10-16 张老师定：难度常数更新为 初级 36 / 中级 162 / 高级 435，
-  // 过这三点的二次系数 = (73.5, -94.5, 57)（87.42/-155.829/115.708 是旧常数）。
-  return Math.round(((73.5 * ln * ln - 94.5 * ln + 57) / qg) * completion * 10) / 10;
+  // 精确公式单源收敛到 lib/format.ts stnbExactOf（详情/列表 3 位小数显示也用它），此处保持 1 位小数落库口径不变
+  return Math.round(stnbExactOf(level, solved, timeMs, bbbv) * 10) / 10;
 }
 
 /**

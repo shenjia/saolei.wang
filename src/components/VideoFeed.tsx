@@ -307,7 +307,7 @@ export function VideoFeed({
         <VideoHead hideIoe />
         <tbody>
           {items.map((v) => (
-            <VideoRowLine key={v.id} video={v} hideIoe />
+            <VideoRowLine key={v.id} video={v} hideIoe stnbDigits={1} />
           ))}
           {items.length === 0 && (
             <tr>

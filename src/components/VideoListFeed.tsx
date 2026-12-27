@@ -51,6 +51,7 @@ export function VideoListFeed({
   head,
   noSort3bv,
   hideIoe,
+  stnbDigits,
 }: {
   initial: VideoListItem[];
   /** 当前筛选条件下的录像总数 */
@@ -85,6 +86,8 @@ export function VideoListFeed({
   /** 去掉 IOE 列（2026-10-28 张老师需求：用户主页录像版块；/video 列表页保持全列），
    *  透传 VideoHead/VideoRowLine.hideIoe，空态 colSpan 随列数联动 */
   hideIoe?: boolean;
+  /** STNB 列小数位数（2026-12-27 张老师定）：缺省 3 位；用户主页录像版块传 1 */
+  stnbDigits?: 1 | 3;
 }) {
   const [items, setItems] = useState(initial);
   const t = useT();
@@ -406,7 +409,7 @@ export function VideoListFeed({
         />
         <tbody>
           {items.map((v) => (
-            <VideoRowLine key={v.id} video={v} highlight={highlight} hideIoe={hideIoe} />
+            <VideoRowLine key={v.id} video={v} highlight={highlight} hideIoe={hideIoe} stnbDigits={stnbDigits} />
           ))}
           {items.length === 0 && (
             <tr>

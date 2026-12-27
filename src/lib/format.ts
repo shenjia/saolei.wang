@@ -35,6 +35,28 @@ export function score3bvs(score: number | null | undefined, negative = false): s
   return (score / 1000).toFixed(3);
 }
 
+/** 未舍入的 STNB 精确原值（2026-12-27 张老师需求：列表页/详情页显 3 位小数，首页/个人主页仍 1 位）。
+ *  公式与 videoradar.stnbOf / 回放统计表 statsRows 同源，只是不四舍五入到 1 位小数；
+ *  video_metrics.stnb 与 user_stnb_best.stnb 落库时已被舍入到 1 位，故展示 3 位小数时须由
+ *  (level, solved=board3bv, timeMs=realTime) 现算精确值，不能对 1 位小数 toFixed(3) 造零尾。
+ *  无效输入（solved≤0 或 t<0.01s）返回 0。 */
+export function stnbExactOf(
+  level: string,
+  solved: number,
+  timeMs: number,
+  bbbv: number = solved
+): number {
+  if (!Number.isFinite(solved) || !Number.isFinite(timeMs)) return 0;
+  if (solved <= 0) return 0;
+  const t = timeMs / 1000;
+  if (t < 0.01) return 0;
+  const ln = level === "beg" ? 1 : level === "int" ? 2 : 3;
+  const qg = Math.pow(t, 1.7) / solved;
+  const completion = bbbv > 0 ? Math.sqrt(solved / bbbv) : 0;
+  // 2026-10-16 张老师定：难度常数过 (1,36)/(2,162)/(3,435) 三点 → 73.5/-94.5/57
+  return ((73.5 * ln * ln - 94.5 * ln + 57) / qg) * completion;
+}
+
 /** 地区榜「战力指数」（原综合排行指数，2026-11-02 改称）：1 万以上按 xx.x万 显示（精确到一位小数），否则原样输出（2026-10-14 W→万） */
 export function areaPower(power: number): string {
   return power >= 10000 ? `${(power / 10000).toFixed(1)}万` : String(power);

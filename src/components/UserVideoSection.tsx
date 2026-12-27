@@ -71,6 +71,7 @@ export function UserVideoSection({
       <VideoListFeed
         client
         hideIoe
+        stnbDigits={1}
         initial={initial}
         total={total}
         pageSize={pageSize}

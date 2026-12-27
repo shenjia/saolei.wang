@@ -20,7 +20,7 @@ import {
   isManager,
   type VideoLevel,
 } from "@/lib/config";
-import { score3bvs, scoreTime } from "@/lib/format";
+import { score3bvs, scoreTime, stnbExactOf } from "@/lib/format";
 import { RelTime } from "@/components/RelTime";
 import { AvatarCell, PlayerTip, TitleBadge } from "@/components/Cells";
 import { SoftwareIcon } from "@/components/VideoRows";
@@ -128,6 +128,12 @@ export default async function VideoViewPage({
 
   const level = video.level as VideoLevel;
   const scores = videoScores(video.board3bv, video.realTime, level);
+  // STNB 3 位小数精确值（2026-12-27 张老师定）：video_metrics.stnb 落库为 1 位小数，
+  // 须由未舍入公式按 (level, board3bv, realTime) 现算，不能对 1 位小数 toFixed(3) 补零
+  const stnbExactVal =
+    video.stnb != null && video.stnb > 0
+      ? stnbExactOf(video.level, video.board3bv, video.realTime) || video.stnb
+      : null;
   // 标题成绩按级别配色（2026-10-13 张老师要求：初级绿 / 中级橙 / 高级金，与录像列表 hover 同色阶）
   const lvCls = LV_CLS[level] ?? "";
   // 棋盘空（RMV 旧上传没解析器，board 没落库）→ 从文件现解析兜底并回写库。
@@ -194,13 +200,14 @@ export default async function VideoViewPage({
         best: score3bvs(perf.bvs),
       });
     }
-    if (perf.stnb != null && video.stnb != null && video.stnb > 0) {
+    if (perf.stnb != null && stnbExactVal != null) {
+      const bestStnb = perf.stnbExact ?? perf.stnb;
       perfRows.push({
         key: "STNB",
-        ratio: video.stnb / perf.stnb,
+        ratio: stnbExactVal / bestStnb,
         off: !perfValidStnb,
-        cur: video.stnb.toFixed(1),
-        best: perf.stnb.toFixed(1),
+        cur: stnbExactVal.toFixed(3),
+        best: bestStnb.toFixed(3),
       });
     }
   }
@@ -349,10 +356,10 @@ export default async function VideoViewPage({
               <span className="score_stnb">
                 <span className="term" data-tip={t(TERM_STNB_TIP)}>STNB</span>
                 {video.board3bv >= MIN_3BV_FOR_3BVS[level] && !video.noRecord ? (
-                  <em>{video.stnb.toFixed(1)}</em>
+                  <em>{stnbExactVal?.toFixed(3)}</em>
                 ) : (
                   <del data-tip={t(INVALID_STNB_TIP)} aria-label={t(INVALID_STNB_TIP)}>
-                    {video.stnb.toFixed(1)}
+                    {stnbExactVal?.toFixed(3)}
                   </del>
                 )}
               </span>

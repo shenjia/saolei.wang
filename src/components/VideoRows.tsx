@@ -23,7 +23,7 @@ import {
   type VideoListOrder,
   type VideoListDir,
 } from "@/lib/config";
-import { score3bvs, scoreTime, videoScores, TIME_YEAR, isRecent } from "@/lib/format";
+import { score3bvs, scoreTime, videoScores, stnbExactOf, TIME_YEAR, isRecent } from "@/lib/format";
 import { TOUR_METRIC_SHORT, type TourMetricKey } from "@/lib/tour-metric";
 import { RelTime } from "./RelTime";
 import { AvatarCell, TitleBadge } from "./Cells";
@@ -312,6 +312,7 @@ export function VideoRowLine({
   video: v,
   highlight,
   hideIoe,
+  stnbDigits = 3,
   tourMetric,
   digitScoreCol,
   tourCutoff,
@@ -319,6 +320,9 @@ export function VideoRowLine({
   video: VideoListItem;
   highlight?: VideoHighlight;
   hideIoe?: boolean;
+  /** STNB 列小数位数（2026-12-27 张老师定）：默认 3 位（/video 列表等）；
+   *  首页录像板块与个人主页录像板块传 1。值由公式未舍入原值现算，非对落库 1 位值补零 */
+  stnbDigits?: 1 | 3;
   tourMetric?: TourMetricKey;
   digitScoreCol?: boolean;
   tourCutoff?: Record<string, number>;
@@ -326,6 +330,8 @@ export function VideoRowLine({
   const t = useT();
   const locale = useLocale();
   const scores = videoScores(v.board3bv, v.realTime, v.level as VideoLevel);
+  const stnbText =
+    v.stnb != null ? (stnbExactOf(v.level, v.board3bv, v.realTime) || v.stnb).toFixed(stnbDigits) : "";
   const lvCls = LEVEL_CLS[v.level as VideoLevel] ?? "";
   // 关门成绩（2026-12-25 张老师需求）：超关门的盘分数划掉 + 气泡。按录像 time 判定
   // （v.realTime=毫秒）；noRecord 盘已被运气盘规则全划，不再重复判定
@@ -470,9 +476,9 @@ export function VideoRowLine({
               </del>
             )}
           </td>
-          {/* 指标列（2026-10-20）：IOE 3 位小数 / STNB 1 位小数（与雷达口径一致，
-              见 videoscore BASE_METRICS digits）；无指标行（个别老盘解析失败）显 -。
-              hover 气泡说明指标含义。hideIoe（2026-10-28）：首页/用户主页不输出 */}
+          {/* 指标列（2026-10-20）：IOE 3 位小数；STNB 默认 3 位小数（未舍入原值），
+              首页/个人主页录像板块经 stnbDigits=1 保持 1 位小数（2026-12-27 张老师定）。
+              无指标行（个别老盘解析失败）显 -。hover 气泡说明指标含义 */}
           {!hideIoe && (
             <td className={`c_3bvs ioe c${highlight === "ioe" ? " current" : ""}`}>
               {v.ioe != null ? (
@@ -492,11 +498,11 @@ export function VideoRowLine({
             {v.stnb != null ? (
               v.board3bv >= MIN_3BV_FOR_3BVS[v.level as VideoLevel] && !v.noRecord ? (
                 <span data-tip={t("STNB 判雷：综合评分（越高越强）")} aria-label={t("STNB 判雷")}>
-                  {v.stnb.toFixed(1)}
+                  {stnbText}
                 </span>
               ) : (
                 <del data-tip={t(INVALID_STNB_TIP)} aria-label={t(INVALID_STNB_TIP)}>
-                  {v.stnb.toFixed(1)}
+                  {stnbText}
                 </del>
               )
             ) : (

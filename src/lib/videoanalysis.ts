@@ -28,6 +28,7 @@ import {
 } from "./videoradar";
 import { bucketName, bucketRangeText } from "./videoscore";
 import { LEVEL_NAMES, MIN_3BV_FOR_3BVS, type VideoLevel } from "./config";
+import { stnbExactOf } from "./format";
 import type { MetricKey } from "./videoradar";
 import type { VideoAnalysisPoint } from "./videoscore";
 import { ensureVideoMetrics } from "./videometrics";
@@ -284,11 +285,12 @@ export async function getVideoAnalysis(input: VideoAnalysisInput): Promise<Video
 //   · 任一项缺失（作者此级此模式从未上榜 / 无成绩行）→ null，前端整行不渲染。
 // 查询全是主键 / 联合主键点查（两行），无需缓存。
 
-/** 作者个人最好成绩（毫秒 / ×1000 / 1 位小数，与页面展示同量纲） */
+/** 作者个人最好成绩（time=毫秒 / bvs=原值 / stnb=落库 1 位小数；stnbExact=未舍入精确原值供 3 位小数展示） */
 export interface VideoPerformanceBests {
   time: number | null;
   bvs: number | null;
   stnb: number | null;
+  stnbExact: number | null;
 }
 
 export async function getVideoPerformance(
@@ -296,7 +298,7 @@ export async function getVideoPerformance(
   level: VideoLevel,
   nf: boolean
 ): Promise<VideoPerformanceBests> {
-  if (!userId) return { time: null, bvs: null, stnb: null };
+  if (!userId) return { time: null, bvs: null, stnb: null, stnbExact: null };
   const lv: VideoLevel = level === "beg" || level === "int" ? level : "exp";
   const uid = BigInt(userId);
   const [scores, stnbRow] = await Promise.all([
@@ -316,9 +318,21 @@ export async function getVideoPerformance(
   const s = scores as ScoresRow | null;
   const t = s ? s[`${lv}Time` as "begTime" | "intTime" | "expTime"] : null;
   const b = s ? s[`${lv}3bvs` as "beg3bvs" | "int3bvs" | "exp3bvs"] : null;
+  // 个人最佳 STNB 的未舍入精确值（详情页 3 位小数展示用）：按最优盘 bestVideo 的 3BV + bestTime 现算
+  let stnbExact: number | null = null;
+  if (stnbRow?.stnb && stnbRow.stnb > 0 && stnbRow.bestVideo > BigInt(0)) {
+    const vi = await prisma.videoInfo.findUnique({
+      where: { id: stnbRow.bestVideo },
+      select: { board3bv: true },
+    });
+    if (vi && vi.board3bv > 0 && stnbRow.bestTime > 0) {
+      stnbExact = stnbExactOf(lv, vi.board3bv, stnbRow.bestTime) || null;
+    }
+  }
   return {
     time: t != null && t > 0 ? t : null,
     bvs: b != null && b > 0 ? b : null,
     stnb: stnbRow?.stnb && stnbRow.stnb > 0 ? stnbRow.stnb : null,
+    stnbExact,
   };
 }
