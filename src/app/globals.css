@@ -11819,30 +11819,16 @@ html.op-webfs body #page {
   justify-content: center;
   cursor: wait;
 }
-.board_load_card {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  background: rgba(255, 255, 255, 0.96);
-  border: 2px solid #6ab03b;
-  border-radius: 8px;
-  font-size: 13px;
-  font-weight: 700;
-  color: #2f7d1b;
+/* 复用全站标准绿色等待气泡 .toast_bubble.toast_loading（结构同 Toast.tsx loading 分支：
+   文字「加载中…」+ .toast_spin），这里只把 fixed 屏幕居中改成盘面内静态居中并关掉位移入场动画；
+   严禁在此规则带渐变/投影/伪元素（css_inject 规则审计会扫命中 #gboard 的选择器）。 */
+#online_play #gboard .board_load_bubble {
+  position: static;
+  transform: none;
+  animation: none;
   white-space: nowrap;
-  pointer-events: none;
-}
-.board_load_card .bd_sp {
-  width: 14px;
-  height: 14px;
-  border: 2px solid rgba(106, 176, 59, 0.25);
-  border-top-color: #6ab03b;
-  border-radius: 50%;
-  animation: opBoardLoadSpin 0.8s linear infinite;
-}
-@keyframes opBoardLoadSpin {
-  to { transform: rotate(360deg); }
+  max-width: none;
+  flex-shrink: 0;
 }
 /* 新手提示覆盖层（2026-10-19 张老师定；二版：安全格不闪烁、静态显示）：
    与 vecboard 同形态叠在盘面最上，纯视觉提示——雷用 #cell-mine 半透明
