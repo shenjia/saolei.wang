@@ -135,6 +135,64 @@ export function FlopSprites({ innerRef }: { innerRef?: Ref<SVGSVGElement> } = {}
           <path d="M110 60v10H90v10H80v10H70v20H60v50h10v20h10v10h10v10h20v10h50v-10h20v-10h10v-10h10v-20h10v-50h-10V90h-10V80h-10V70h-20V60h-50z" fill="#ff0" />
           <path d="M100 100v20h20v-20h-20m50 0v20h20v-20h-20m-60 50v10h10v10h10v10h50v-10h10v-10h10v-10h-10v10h-10v10h-50v-10h-10v-10H90z" />
         </symbol>
+        {/* 元扫雷矢量笑脸组（2026-12-27 张老师定：非像素模式下笑脸按钮也换元扫雷矢量图）：
+            1:1 取自 Metasweeper 默认皮肤 src/media/{smileface,clickface,smilefacedown,lostface,winface}.svg，
+            原生 260×260 坐标域，与按钮外层 svg viewBox="0 0 260 260" 直接对齐；
+            不带外框像素阶梯，圆眼/圆弧嘴/墨镜均为真矢量曲线。像素风格仍走原 face-* */}
+        <symbol id="face-normal-hd">
+          <polygon points="0,0 260,0 250,10 10,10 10,250 0,260" fill="#000000" />
+          <polygon points="10,10 250,10 230,30 30,30 30,230 10,250" fill="#ffffff" />
+          <rect x="30" y="30" width="200" height="200" fill="#c0c0c0" />
+          <polygon points="260,260 0,260 30,230 230,230 230,30 260,0" fill="#808080" />
+          <circle cx="135" cy="135" r="80" strokeWidth="7" stroke="#000000" fill="#ffff00" />
+          <path d="M 95 150 Q 110 175, 135 175 T 175 150" fill="transparent" stroke="#000000" strokeWidth="8" />
+          <circle cx="110" cy="110" r="11" fill="#000000" />
+          <circle cx="160" cy="110" r="11" fill="#000000" />
+        </symbol>
+        {/* 按下格子（ooh 张嘴脸）＝ Metasweeper clickface.svg */}
+        <symbol id="face-ooh-hd">
+          <polygon points="0,0 260,0 250,10 10,10 10,250 0,260" fill="#000000" />
+          <polygon points="10,10 250,10 230,30 30,30 30,230 10,250" fill="#ffffff" />
+          <rect x="30" y="30" width="200" height="200" fill="#c0c0c0" />
+          <polygon points="260,260 0,260 30,230 230,230 230,30 260,0" fill="#808080" />
+          <circle cx="135" cy="135" r="80" strokeWidth="7" stroke="#000000" fill="#ffff00" />
+          <circle cx="105" cy="105" r="13" fill="#000000" />
+          <circle cx="165" cy="105" r="13" fill="#000000" />
+          <ellipse cx="135" cy="165" rx="17" ry="20" fill="transparent" strokeWidth="10" stroke="#000000" />
+        </symbol>
+        {/* 按住笑脸按钮自身（press 下沉态）＝ Metasweeper smilefacedown.svg */}
+        <symbol id="face-press-hd">
+          <polygon points="0,0 260,0 250,10 10,10 10,250 0,260" fill="#000000" />
+          <rect x="10" y="10" width="240" height="240" fill="#808080" />
+          <rect x="30" y="30" width="220" height="220" fill="#c0c0c0" />
+          <circle cx="135" cy="135" r="80" strokeWidth="7" stroke="#000000" fill="#ffff00" />
+          <path d="M 95 150 Q 110 175, 135 175 T 175 150" fill="transparent" stroke="#000000" strokeWidth="8" />
+          <circle cx="110" cy="110" r="11" fill="#000000" />
+          <circle cx="160" cy="110" r="11" fill="#000000" />
+        </symbol>
+        <symbol id="face-lose-hd">
+          <polygon points="0,0 260,0 250,10 10,10 10,250 0,260" fill="#000000" />
+          <polygon points="10,10 250,10 230,30 30,30 30,230 10,250" fill="#ffffff" />
+          <rect x="30" y="30" width="200" height="200" fill="#c0c0c0" />
+          <polygon points="260,260 0,260 30,230 230,230 230,30 260,0" fill="#808080" />
+          <circle cx="135" cy="135" r="80" strokeWidth="7" stroke="#000000" fill="#ffff00" />
+          <line x1="91" y1="91" x2="119" y2="119" strokeWidth="7" stroke="#000000" />
+          <line x1="91" y1="119" x2="119" y2="91" strokeWidth="7" stroke="#000000" />
+          <line x1="179" y1="91" x2="151" y2="119" strokeWidth="7" stroke="#000000" />
+          <line x1="151" y1="91" x2="179" y2="119" strokeWidth="7" stroke="#000000" />
+          <path d="M 95 180 Q 110 155, 135 155 T 175 180" fill="transparent" stroke="#000000" strokeWidth="8" />
+        </symbol>
+        <symbol id="face-win-hd">
+          <polygon points="0,0 260,0 250,10 10,10 10,250 0,260" fill="#000000" />
+          <polygon points="10,10 250,10 230,30 30,30 30,230 10,250" fill="#ffffff" />
+          <rect x="30" y="30" width="200" height="200" fill="#c0c0c0" />
+          <polygon points="260,260 0,260 30,230 230,230 230,30 260,0" fill="#808080" />
+          <circle cx="135" cy="135" r="80" strokeWidth="7" stroke="#000000" fill="#ffff00" />
+          <polygon points="55,135 95,105 175,105 215,135 215,145 175,115 95,115 55,145" fill="#000000" />
+          <path d="M 90 113 C 85 153, 130 153, 130 113" fill="#000000" />
+          <path d="M 180 113 C 185 153, 140 153, 140 113" fill="#000000" />
+          <path d="M 105 163 Q 110 178, 135 178 T 165 163" fill="transparent" stroke="#000000" strokeWidth="7" />
+        </symbol>
         <symbol id="face-press-cell">
           <path d="M0 0v250h10v10h250V10h-10V0H0z" fill="gray" />
           <path d="M250 0v10h10V0h-10z" fill="silver" />
@@ -320,10 +378,28 @@ export function FlopSprites({ innerRef }: { innerRef?: Ref<SVGSVGElement> } = {}
           ⚠️ 源文件 mine.svg 的第二条对角刺 line 属性笔误（x2 写两遍，浏览器取首
           值会画出 (0,40)→(40,130) 的歪线），按米字八刺口径修复为反对角
           (130,40)→(40,130)——与 flop 原版雷、Windows 经典雷刺型一致 */}
-      {/* 高清旗（Metasweeper cellflag.svg 面区图形，黑杆黑底座 + 左指红三角旗）：
-          底面沿用 cell-normal-solid 凸起银面（旗格未开，与 flop 版 cell-flag 同构） */}
-      <symbol id="cell-flag-hd" viewBox="0 0 168 168">
-        <use href="#cell-normal-solid" />
+      {/* 高清未开格（2026-12-27 张老师报「未打开格子放大后锯齿明显」，指定换元扫雷矢量图形）：
+          1:1 取自 Metasweeper 默认皮肤 src/media/cellup.svg（160×160 坐标域）——
+          干净 45° 斜接凸角（白左上/灰右下，各 20 单位）+ 实心 #c0c0c0 银面，
+          替代 flop 像素贴图 cell-normal-solid（阶梯缺角 + 17.89/167.89 小数边）；
+          不加 crispEdges，斜接角走原生抗锯齿，任意倍率平滑。像素风格仍走 cell-normal-solid */}
+      <symbol id="cell-normal-hd" viewBox="0 0 160 160">
+        <rect x="0" y="0" width="160" height="160" fill="#c0c0c0" />
+        <polygon points="0,0 160,0 140,20 20,20 20,140 0,160" fill="#ffffff" />
+        <polygon points="160,160 160,0 140,20 140,140 20,140 0,160" fill="#808080" />
+      </symbol>
+      {/* 高清问号（Metasweeper cellquestion.svg，原生 160 坐标域）：
+          底面 cell-normal-hd 与原 SVG 四形铺底像素等价；像素风格仍走 cell-question-solid */}
+      <symbol id="cell-question-hd" viewBox="0 0 160 160">
+        <use href="#cell-normal-hd" />
+        <path d="M60 60 A20 20 0 0 1 100 60 L100 70 L80 85 L80 100" fill="none" stroke="#000000" strokeWidth="20" strokeLinecap="butt" strokeLinejoin="miter" />
+        <rect x="70" y="110" width="20" height="20" fill="#000000" />
+      </symbol>
+      {/* 高清旗（Metasweeper cellflag.svg，原生 160 坐标域）：黑杆黑底座 + 左指红三角旗，
+          底面改用同款 cell-normal-hd 凸起银面——旗格与旁边未开格共用同一边框斜接几何，
+          不再出现旗格 168 旧斜边、空格 160 新斜边的混排错位 */}
+      <symbol id="cell-flag-hd" viewBox="0 0 160 160">
+        <use href="#cell-normal-hd" />
         <rect x="40" y="110" width="80" height="20" fill="#000000" />
         <rect x="60" y="100" width="40" height="10" fill="#000000" />
         <rect x="80" y="40" width="10" height="60" fill="#000000" />
