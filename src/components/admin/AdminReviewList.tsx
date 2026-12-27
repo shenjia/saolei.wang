@@ -18,6 +18,7 @@ import { createPortal } from "react-dom";
 import type { AdminVideoRow } from "@/lib/admin/data";
 import { LevelTag, StatusTag } from "./Widgets";
 import { TitleBadge } from "@/components/TitleBadge";
+import { SoftwareIcon } from "@/components/VideoRows";
 import { postOp, useOp } from "./AdminAction";
 import { onPendingCounts, refreshPendingCounts } from "./PendingCounts";
 import { toast } from "@/components/Toast";
@@ -661,7 +662,10 @@ function ReviewRow({
       <td className="num">{v.board3bv && v.realTime ? score3bvs(Math.round((v.board3bv * 1e6) / v.realTime)) : "—"}</td>
       <td className="num">{v.stnb != null ? v.stnb.toFixed(1) : "—"}</td>
       <td className="c">{v.noflag ? <span className="admin_tag info">NF</span> : <span className="sub">标雷</span>}</td>
-      <td className="sub">{[v.software, v.version].filter(Boolean).join(" ") || "—"}</td>
+      <td className="sub">
+        <SoftwareIcon software={v.software} version={v.version} detail />
+        {[v.software, v.version].filter(Boolean).join(" ") || "—"}
+      </td>
       <td className="c">
         {v.autoFlag === 1 ? (
           <span className="admin_tag ok" title="五类触发器零命中，可批量一键通过（仍需先下载防盲审）">免核定</span>

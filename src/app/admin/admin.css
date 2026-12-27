@@ -446,6 +446,30 @@ table.admin_table td {
   border-bottom: 1px solid #3a3a32;
   vertical-align: middle;
 }
+/* 软件名前缀图标（2026-12-28 张老师需求：审核列表+录像管理列表）：复用前台 SoftwareIcon，
+   口径同前台列表——16px 灰度、Vienna 像素风保硬边、Arbiter 白底压暗，与右侧文字留 5px */
+table.admin_table .sw_icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  line-height: 1;
+  vertical-align: -3px;
+  margin-right: 5px;
+}
+table.admin_table .sw_icon img {
+  width: 16px;
+  height: 16px;
+  display: block;
+  filter: grayscale(1);
+}
+table.admin_table .sw_icon.sw--pixel img {
+  image-rendering: pixelated;
+}
+table.admin_table .sw_icon.sw--dim img {
+  filter: grayscale(1) brightness(0.72);
+}
 /* 玩家列不按字折行（2026-11-03 张老师手机审核反馈）：手机是 980 桌面版式视口，
    15 列宽表里 nowrap 列（表头/数字/操作）占死后弹性列被压到一字宽，
    中文玩家名没有断词点就折成竖条。给玩家列整体 nowrap：名字+军衔徽章同行不拆，

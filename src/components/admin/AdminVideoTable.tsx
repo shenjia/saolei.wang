@@ -12,6 +12,7 @@ import { PlayerTip } from "@/components/Cells";
 import { useState } from "react";
 import type { AdminVideoRow } from "@/lib/admin/data";
 import { LevelTag, StatusTag } from "./Widgets";
+import { SoftwareIcon } from "@/components/VideoRows";
 import { AdminAction, useOp } from "./AdminAction";
 import { score3bvs, scoreTime } from "@/lib/format";
 import { RelTime } from "../RelTime";
@@ -72,7 +73,10 @@ export function AdminVideoTable({
             <td className="num">{v.board3bv && v.realTime ? score3bvs(Math.round((v.board3bv * 1e6) / v.realTime)) : "—"}</td>
             <td className="num">{v.board3bv || "—"}</td>
             <td className="c">{v.noflag ? <span className="admin_tag info">NF</span> : <span className="sub">标雷</span>}</td>
-            <td className="sub">{[v.software, v.version].filter(Boolean).join(" ") || "—"}</td>
+            <td className="sub">
+              <SoftwareIcon software={v.software} version={v.version} detail />
+              {[v.software, v.version].filter(Boolean).join(" ") || "—"}
+            </td>
             <td className="c">
               <StatusTag status={v.status} />
             </td>
