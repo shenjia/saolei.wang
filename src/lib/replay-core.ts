@@ -98,6 +98,12 @@ export interface ReplayOptions {
    * 不在重放盘面留下幽灵旗——否则 chord 会在重放里「假满足」，与玩家真实盘面分叉。
    */
   noflag?: boolean;
+  /**
+   * 局中实时面板专用（createReplayMachine 增量统计）：内部模拟踩雷/通关不置 over、
+   * 不因 over 丢弃后续事件。防止无猜重排后拿新雷区重放旧点击坐标时机器中途误判
+   * 终局而永久冻结计数。终局 replayCounts 不传此参，行为与原版逐字节一致。
+   */
+  ignoreTerminal?: boolean;
 }
 
 /**
@@ -110,6 +116,8 @@ export interface ReplayMachine {
   push(e: NormEvent): void;
   /** 取当前累计结果快照（与 replayCounts 同口径） */
   result(): ReplayCounts;
+  /** 实时面板高频刷新专用：只取 5 个计数标量，跳过 result() 的 3BV 连通域 BFS 与数组分配 */
+  quickCounts(): { clLeft: number; clRight: number; clDouble: number; pathPx: number; crossings: number };
 }
 
 /**
@@ -121,6 +129,7 @@ export function createReplayMachine(
   board: ReplayBoard,
   opts?: ReplayOptions
 ): ReplayMachine {
+  const ignoreTerminal = Boolean(opts?.ignoreTerminal);
 
   const W = board.width;
   const H = board.height;
@@ -262,7 +271,7 @@ export function createReplayMachine(
   return {
     push(e: NormEvent): void {
       evIdx++;
-      if (over) return;
+      if (over && !ignoreTerminal) return;
       // 哨兵事件（盘外统一收敛点，语义同 VideoReplay.tsx isSentinelPx）：行程/跨格
       // **彻底透明**——不计、不跨、锚点保留（411177 案，2026-11-22 张老师报 crossings
       // 面板 1013 vs 落库 2479）。此前本函数只防 rmv 大哨兵（下方 px<60000 阈值，
@@ -384,11 +393,16 @@ export function createReplayMachine(
           lp = lv = sv = true;
           break;
       }
-      if (openedSafe >= safeTotal) {
-        over = true; // Win
-        winIdx = evIdx;
+      if (!ignoreTerminal) {
+        if (openedSafe >= safeTotal) {
+          over = true; // Win
+          winIdx = evIdx;
+        }
+        if (dead) over = true; // Blast → Lose
       }
-      if (dead) over = true; // Blast → Lose
+    },
+    quickCounts() {
+      return { clLeft, clRight, clDouble, pathPx, crossings };
     },
     result(): ReplayCounts {
       let flags = 0;
