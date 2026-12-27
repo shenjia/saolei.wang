@@ -11797,6 +11797,53 @@ html.op-webfs body #page {
   height: 100%;
   pointer-events: none;
 }
+/* SSR 首屏占位空格盘与「加载中」气泡（2026-12-27 张老师定）：
+   加载期显示原版凸起空格图 + 居中绿色转圈气泡遮罩（拦截误点）；canvas 贴图首批就绪并画完首帧后，
+   移除 table 的 .ssr_pre（td 回到 background:none 透明、继续保留布局与 closest('td') 命中），显示 canvas、隐藏遮罩。
+   ⚠️ 规则放外部样式表，绝不往 #gboard 内插 <style>（内联 <style> 曾被 dom_inject 误判「向棋盘插入了外来元素」）。
+   ⚠️ 选择器与声明避开渐变、投影、伪元素（css_inject 规则审计特征词）；转圈用真实元素 border 动画。 */
+#online_play #gboard table.ssr_pre td {
+  width: 16px;
+  height: 16px;
+  background: url(/images/common/block16x16.png?v=5) no-repeat 0 -144px;
+}
+#online_play #gboard .board_load_mask {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: wait;
+}
+.board_load_card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 2px solid #6ab03b;
+  border-radius: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #2f7d1b;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.board_load_card .bd_sp {
+  width: 14px;
+  height: 14px;
+  border: 2px solid rgba(106, 176, 59, 0.25);
+  border-top-color: #6ab03b;
+  border-radius: 50%;
+  animation: opBoardLoadSpin 0.8s linear infinite;
+}
+@keyframes opBoardLoadSpin {
+  to { transform: rotate(360deg); }
+}
 /* 新手提示覆盖层（2026-10-19 张老师定；二版：安全格不闪烁、静态显示）：
    与 vecboard 同形态叠在盘面最上，纯视觉提示——雷用 #cell-mine 半透明
    （opacity 挂在 use 上不影响 symbol 内部），安全格绿色半透明填充+描边
