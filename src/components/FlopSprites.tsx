@@ -140,7 +140,7 @@ export function FlopSprites({ innerRef }: { innerRef?: Ref<SVGSVGElement> } = {}
             原生 260×260 坐标域，与按钮外层 svg viewBox="0 0 260 260" 直接对齐；
             不带外框像素阶梯，圆眼/圆弧嘴/墨镜均为真矢量曲线。像素风格仍走原 face-* */}
         <symbol id="face-normal-hd">
-          <polygon points="0,0 260,0 250,10 10,10 10,250 0,260" fill="#000000" />
+          <polygon points="0,0 260,0 250,10 10,10 10,250 0,260" fill="#808080" />
           <polygon points="10,10 250,10 230,30 30,30 30,230 10,250" fill="#ffffff" />
           <rect x="30" y="30" width="200" height="200" fill="#c0c0c0" />
           <polygon points="260,260 0,260 30,230 230,230 230,30 260,0" fill="#808080" />
@@ -151,7 +151,7 @@ export function FlopSprites({ innerRef }: { innerRef?: Ref<SVGSVGElement> } = {}
         </symbol>
         {/* 按下格子（ooh 张嘴脸）＝ Metasweeper clickface.svg */}
         <symbol id="face-ooh-hd">
-          <polygon points="0,0 260,0 250,10 10,10 10,250 0,260" fill="#000000" />
+          <polygon points="0,0 260,0 250,10 10,10 10,250 0,260" fill="#808080" />
           <polygon points="10,10 250,10 230,30 30,30 30,230 10,250" fill="#ffffff" />
           <rect x="30" y="30" width="200" height="200" fill="#c0c0c0" />
           <polygon points="260,260 0,260 30,230 230,230 230,30 260,0" fill="#808080" />
@@ -162,7 +162,7 @@ export function FlopSprites({ innerRef }: { innerRef?: Ref<SVGSVGElement> } = {}
         </symbol>
         {/* 按住笑脸按钮自身（press 下沉态）＝ Metasweeper smilefacedown.svg */}
         <symbol id="face-press-hd">
-          <polygon points="0,0 260,0 250,10 10,10 10,250 0,260" fill="#000000" />
+          <polygon points="0,0 260,0 250,10 10,10 10,250 0,260" fill="#808080" />
           <rect x="10" y="10" width="240" height="240" fill="#808080" />
           <rect x="30" y="30" width="220" height="220" fill="#c0c0c0" />
           <circle cx="135" cy="135" r="80" strokeWidth="7" stroke="#000000" fill="#ffff00" />
@@ -171,7 +171,7 @@ export function FlopSprites({ innerRef }: { innerRef?: Ref<SVGSVGElement> } = {}
           <circle cx="160" cy="110" r="11" fill="#000000" />
         </symbol>
         <symbol id="face-lose-hd">
-          <polygon points="0,0 260,0 250,10 10,10 10,250 0,260" fill="#000000" />
+          <polygon points="0,0 260,0 250,10 10,10 10,250 0,260" fill="#808080" />
           <polygon points="10,10 250,10 230,30 30,30 30,230 10,250" fill="#ffffff" />
           <rect x="30" y="30" width="200" height="200" fill="#c0c0c0" />
           <polygon points="260,260 0,260 30,230 230,230 230,30 260,0" fill="#808080" />
@@ -183,7 +183,7 @@ export function FlopSprites({ innerRef }: { innerRef?: Ref<SVGSVGElement> } = {}
           <path d="M 95 180 Q 110 155, 135 155 T 175 180" fill="transparent" stroke="#000000" strokeWidth="8" />
         </symbol>
         <symbol id="face-win-hd">
-          <polygon points="0,0 260,0 250,10 10,10 10,250 0,260" fill="#000000" />
+          <polygon points="0,0 260,0 250,10 10,10 10,250 0,260" fill="#808080" />
           <polygon points="10,10 250,10 230,30 30,30 30,230 10,250" fill="#ffffff" />
           <rect x="30" y="30" width="200" height="200" fill="#c0c0c0" />
           <polygon points="260,260 0,260 30,230 230,230 230,30 260,0" fill="#808080" />
