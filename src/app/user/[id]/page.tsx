@@ -559,7 +559,7 @@ export default async function UserViewPage({
             级别筛选靠 title（默认总计）+ 指标筛选靠右（默认 Time），图表复刻
             /records 页 ChartCard；无任何个人纪录点时整块隐藏 */}
         {hasRecordCurves && (
-          <UserRecordsSection sections={recordSections} walls={userRecordWalls} ranges={bbvRanges} />
+          <UserRecordsSection userId={userId} sections={recordSections} walls={userRecordWalls} ranges={bbvRanges} />
         )}
         {news.length > 0 && (
           <div id="news" className="box">

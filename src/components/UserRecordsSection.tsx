@@ -101,11 +101,13 @@ interface WallTip {
  *   全站气泡口径），第一行空间不足时翻到格子下方。
  */
 function RecordBvWall({
+  userId,
   level,
   metric,
   cells,
   range,
 }: {
+  userId: number;
   level: "beg" | "int" | "exp";
   metric: MetricKey;
   cells: UserRecordBvCell[];
@@ -189,11 +191,12 @@ function RecordBvWall({
             const enter = (e: React.SyntheticEvent<HTMLElement>) =>
               showTip(e.currentTarget, bv, prob, v, grade, vid);
             return has ? (
-              /* 2026-12-15 张老师需求：点格子跳该 BV 全部录像列表（成绩升序，与 /records 全站墙同款） */
+              /* 点格子跳本人该 BV 录像列表（成绩升序，带 author 定向视图）；
+                 2026-12-27 张老师修正：个人主页只看自己的，全站同 BV 列表仅 /records 全站墙跳 */
               <Link
                 key={bv}
                 className={cls}
-                href={`/video?level=${level}&3bv=${bv}&order=time&dir=asc`}
+                href={`/video?author=${userId}&level=${level}&3bv=${bv}&order=time&dir=asc`}
                 target="_blank"
                 rel="noopener"
                 prefetch={false}
@@ -240,10 +243,13 @@ function RecordBvWall({
 }
 
 export function UserRecordsSection({
+  userId,
   sections,
   walls,
   ranges,
 }: {
+  /** 本主页玩家 id（BV 纪录墙格子链接 author 定向用） */
+  userId: number;
   sections: MetricSectionData[];
   /** 每 BV 纪录墙（lib/records.ts 同缓存带出；总计级别不渲染墙） */
   walls?: UserRecordBvWalls;
@@ -319,6 +325,7 @@ export function UserRecordsSection({
         {level !== "total" && walls && (
           <RecordBvWall
             key={`wall-${metric}-${level}`}
+            userId={userId}
             level={level}
             metric={metric}
             cells={walls[level] ?? []}
