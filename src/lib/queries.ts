@@ -58,7 +58,7 @@ import { rebuildUserRanksOnce } from "./userrank";
 import { parseScoreConfig, getTourRanking, getTourBestRefreshes, getTourFinishersBulk } from "./tournament";
 import type { TourMetricKey } from "./tour-metric";
 import { subMilestone } from "./sub-milestone";
-import { decodeLegacyEntities, scoreTime, videoCommentNotice } from "./format";
+import { decodeLegacyEntities, scoreTime, stnbExactOf, videoCommentNotice } from "./format";
 import { liftExpiredBans } from "./ban";
 import { AVATAR_UPLOAD_PREFIX } from "./avatar";
 import { bbvRarity, bbvRareValues } from "./bbv-probability";
@@ -6177,7 +6177,7 @@ function boardDenoms(
 /** STNB 榜（2026-12-17 张老师扩展）：第一页快照同 BV 榜口径。 */
 export async function getStnbRanking(by: BvRankingBy, page: number, take?: number, nf = false): Promise<StnbRankingResult> {
   if (page === 1 && take === undefined) {
-    return boardSnapshot(`rk-stnb:${by}:${nf}`, () => getStnbRankingImpl(by, 1, undefined, nf));
+    return boardSnapshot(`rk-stnb-v2:${by}:${nf}`, () => getStnbRankingImpl(by, 1, undefined, nf));
   }
   return getStnbRankingImpl(by, page, take, nf);
 }
@@ -6185,20 +6185,70 @@ export async function getStnbRanking(by: BvRankingBy, page: number, take?: numbe
 async function getStnbRankingImpl(by: BvRankingBy, page: number, take?: number, nf = false): Promise<StnbRankingResult> {
   const all = await fetchStnbCollection(nf);
   const sorted = boardSort(boardPopulation(all, by), by);
-  const { den, totalDen } = boardDenoms(all);
+  const { den: den1, totalDen: totalDen1 } = boardDenoms(all);
   const size = take ?? RANKING_PAGESIZE;
   const pageRows = sorted.slice((page - 1) * RANKING_PAGESIZE, (page - 1) * RANKING_PAGESIZE + size);
   const users = await rankingUserExtras(pageRows.map((e) => e.id));
   // 活跃度（2026-11-04 张老师需求）：随当页实时算，不进 1h/60s 全量缓存
   const acts = await activityInfo(pageRows.map((e) => e.id));
-  const rows = pageRows.map((e, i) => ({
-    ...e,
-    avatar: users.get(e.id)?.avatar ?? "",
-    englishName: users.get(e.id)?.englishName ?? "",
-    rank: (page - 1) * RANKING_PAGESIZE + i + 1,
-    act: acts.get(e.id)?.act,
-    actTip: acts.get(e.id)?.tip,
-  }));
+
+  // 精确 3 位小数 STNB 展示（2026-12-27 张老师定）：落库 stnb 本身只存 1 位小数，
+  // 直接 toFixed(3) 会得到假尾零；这里对当页行与进度条分母的最优盘，按 bestVideo
+  // 主键批量补 board_3bv，再用 best.timeMs 走未舍入公式 stnbExactOf 现算。
+  // 排序、名次、人口、缓存池与 PK 页口径仍用原 1 位小数数组，完全不变。
+  const denRep: Record<VideoLevel, StnbRankingEntry | undefined> = { beg: undefined, int: undefined, exp: undefined };
+  for (const e of all) {
+    if (!denRep.beg && e.beg === den1.beg && e.best.beg) denRep.beg = e;
+    if (!denRep.int && e.int === den1.int && e.best.int) denRep.int = e;
+    if (!denRep.exp && e.exp === den1.exp && e.best.exp) denRep.exp = e;
+    if (denRep.beg && denRep.int && denRep.exp) break;
+  }
+  const vidSet = new Set<bigint>();
+  for (const e of [...pageRows, denRep.beg, denRep.int, denRep.exp]) {
+    if (!e) continue;
+    for (const lv of ["beg", "int", "exp"] as const) {
+      const b = e.best[lv];
+      if (b && b.vid > 0 && b.timeMs > 0) vidSet.add(BigInt(b.vid));
+    }
+  }
+  const b3Map = new Map<number, number>();
+  if (vidSet.size > 0) {
+    const infos = await prisma.videoInfo.findMany({
+      where: { id: { in: [...vidSet] } },
+      select: { id: true, board3bv: true },
+    });
+    for (const r of infos) b3Map.set(Number(r.id), r.board3bv);
+  }
+  const exactBest = (lv: VideoLevel, b: StnbBestVideo | null, fallback: number): number => {
+    if (!b || b.timeMs <= 0) return fallback;
+    const b3 = b3Map.get(b.vid);
+    if (!b3 || b3 <= 0) return fallback;
+    const ex = stnbExactOf(lv, b3, b.timeMs);
+    return ex > 0 ? ex : fallback;
+  };
+  const rows = pageRows.map((e, i) => {
+    const beg = exactBest("beg", e.best.beg, e.beg);
+    const int = exactBest("int", e.best.int, e.int);
+    const exp = exactBest("exp", e.best.exp, e.exp);
+    return {
+      ...e,
+      beg,
+      int,
+      exp,
+      total: beg > 0 && int > 0 && exp > 0 ? beg + int + exp : e.total,
+      avatar: users.get(e.id)?.avatar ?? "",
+      englishName: users.get(e.id)?.englishName ?? "",
+      rank: (page - 1) * RANKING_PAGESIZE + i + 1,
+      act: acts.get(e.id)?.act,
+      actTip: acts.get(e.id)?.tip,
+    };
+  });
+  const den: Record<VideoLevel, number> = {
+    beg: denRep.beg ? exactBest("beg", denRep.beg.best.beg, den1.beg) : den1.beg,
+    int: denRep.int ? exactBest("int", denRep.int.best.int, den1.int) : den1.int,
+    exp: denRep.exp ? exactBest("exp", denRep.exp.best.exp, den1.exp) : den1.exp,
+  };
+  const totalDen = den.beg > 0 && den.int > 0 && den.exp > 0 ? den.beg + den.int + den.exp : totalDen1;
   return { rows, total: sorted.length, pageSize: RANKING_PAGESIZE, den, totalDen };
 }
 

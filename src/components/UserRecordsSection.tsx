@@ -55,12 +55,12 @@ function wallTone(grade: string): string {
 function cellMetric(cell: UserRecordBvCell, metric: MetricKey) {
   if (metric === "time") return { v: cell.time, vid: cell.timeVid, grade: cell.timeGrade };
   if (metric === "3bvs") return { v: cell.bvs, vid: cell.bvsVid, grade: cell.bvsGrade };
-  return { v: cell.stnb, vid: cell.stnbVid, grade: cell.stnbGrade };
+  return { v: cell.stnbExact ?? cell.stnb, vid: cell.stnbVid, grade: cell.stnbGrade };
 }
 
-/** 纪录值显示（与图表 fmtVal 全站口径一致）：time/3bvs ×1000 存储值 ÷1000 三位小数、stnb 原值一位小数 */
+/** 纪录值显示（与图表 fmtVal 全站口径一致）：time/3bvs/stnb 均三位小数（2026-12-27 张老师定） */
 function fmtMetric(metric: MetricKey, v: number): string {
-  if (metric === "stnb") return v.toFixed(1);
+  if (metric === "stnb") return v.toFixed(3);
   return (v / 1000).toFixed(3);
 }
 

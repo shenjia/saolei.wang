@@ -31,6 +31,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { VIDEO_STATUS, MIN_3BV_FOR_3BVS, type VideoLevel } from "./config";
 import { DIST_BUCKET_ALL, MIN_DIST_SIZE, gradeOf } from "./videoscore";
+import { stnbExactOf } from "./format";
 
 /** Prisma 事务类型（与 review.ts / userstnb.ts 同款引用方式） */
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
@@ -298,13 +299,15 @@ async function fetchSiteBvWall(): Promise<Record<WallLevel, SiteBvWallCell[]>> {
     if (r.stnbVid > 0) vids.add(r.stnbVid);
   }
   const holders = new Map<number, SiteBvHolder>();
+  const vidMeta = new Map<number, { rt: number; b3: number }>();
   if (vids.size > 0) {
     const hs = await prisma.$queryRaw<
-      { vid: bigint; uid: bigint; name: string; ename: string; sex: number; et: bigint; vrk: bigint }[]
+      { vid: bigint; uid: bigint; name: string; ename: string; sex: number; et: bigint; vrk: bigint; rt: number | null; b3: number | null }[]
     >`
       SELECT v.id vid, u.id uid, u.chinese_name name, u.english_name ename, u.sex,
-             v.exp_time et, v.ranked vrk
+             v.exp_time et, v.ranked vrk, vi.real_time rt, vi.board_3bv b3
       FROM video v JOIN \`user\` u ON u.id = v.\`user\`
+        LEFT JOIN video_info vi ON vi.id = v.id
       WHERE v.id IN (${Prisma.join([...vids])})
     `;
     for (const h of hs) {
@@ -316,6 +319,7 @@ async function fetchSiteBvWall(): Promise<Record<WallLevel, SiteBvWallCell[]>> {
         expTime: N(h.et),
         ranked: N(h.vrk) === 1,
       });
+      vidMeta.set(N(h.vid), { rt: N(h.rt), b3: N(h.b3) });
     }
   }
 
@@ -366,7 +370,13 @@ async function fetchSiteBvWall(): Promise<Record<WallLevel, SiteBvWallCell[]>> {
       bvsVid: b.vid,
       bvsGrade: b.grade,
       bvsHolder: b.holder,
-      stnb: s.v,
+      stnb: (() => {
+        // 精确 3 位小数展示值（未舍入公式按纪录盘 3BV+用时算），评级 grade 仍按原 1 位小数分位口径
+        if (s.v === null) return null;
+        const m = vidMeta.get(s.vid);
+        const ex = m ? stnbExactOf(lv, m.b3, m.rt) : 0;
+        return ex > 0 ? ex : s.v;
+      })(),
       stnbVid: s.vid,
       stnbGrade: s.grade,
       stnbHolder: s.holder,
@@ -380,7 +390,7 @@ async function fetchSiteBvWall(): Promise<Record<WallLevel, SiteBvWallCell[]>> {
  *  24h TTL + tag records-bv-wall（审核动作在 review.ts revalidateTag 精准打脏——
  *  落盘表本身即维护好，打脏只是让墙面「审完即新」，不依赖 TTL 兜底）。
  *  ⚠️ 改口径（过滤条件/限界/并列语义/返回包）必须升版本号 v1 → v2。 */
-export const getSiteBvWall = unstable_cache(fetchSiteBvWall, ["site-bv-wall-v1"], {
+export const getSiteBvWall = unstable_cache(fetchSiteBvWall, ["site-bv-wall-v2"], {
   revalidate: 86400,
   tags: ["records-bv-wall"],
 });

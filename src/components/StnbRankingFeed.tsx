@@ -78,11 +78,11 @@ function StnbBar({ level, v, b, den, active }: {
       {/* 进度条 title 气泡走翻译层（2026-12-10 英文站漏译修补） */}
       <span
         className={`pbar${active ? " current" : ""}`}
-        title={t("{lv}最高 {v}（全站纪录 {r}）", { lv: t(LEVEL_NAMES[level]), v: v.toFixed(1), r: den.toFixed(1) })}
+        title={t("{lv}最高 {v}（全站纪录 {r}）", { lv: t(LEVEL_NAMES[level]), v: v.toFixed(3), r: den.toFixed(3) })}
       >
         <span className="pnum">
           <Link href={`/video/${b.vid}`} target="_blank" prefetch={false} data-tip={bestTip(level, b, t, locale)}>
-            <em>{v.toFixed(1)}</em>
+            <em>{v.toFixed(3)}</em>
           </Link>
         </span>
         <span className="ptrack">

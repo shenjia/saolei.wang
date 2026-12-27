@@ -123,8 +123,8 @@ function stnbRules(den: Record<VideoLevel, number>, totalDen: number, nf = false
     STNB_RULES[0],
     STNB_RULES[1],
     <>
-      <b>进度条</b>：进度条分母为该难度全站最高 STNB 纪录（当前初级<i>{den.beg.toFixed(1)}</i>、
-      中级 <i>{den.int.toFixed(1)}</i>、高级 <i>{den.exp.toFixed(1)}</i>，总计 <i>{totalDen.toFixed(1)}</i>
+      <b>进度条</b>：进度条分母为该难度全站最高 STNB 纪录（当前初级<i>{den.beg.toFixed(3)}</i>、
+      中级 <i>{den.int.toFixed(3)}</i>、高级 <i>{den.exp.toFixed(3)}</i>，总计 <i>{totalDen.toFixed(3)}</i>
       ）；纪录刷新时分母随之更新。点击数值可查看对应录像。
     </>,
     STNB_RULES[2],
@@ -200,7 +200,7 @@ function stnbRulesEn(den: Record<VideoLevel, number>, totalDen: number, nf = fal
     STNB_RULES_EN_BASE[0],
     STNB_RULES_EN_BASE[1],
     <>
-      <b>Progress bar</b>: the denominator is the site-best STNB record per difficulty (currently Beg <i>{den.beg.toFixed(1)}</i>, Int <i>{den.int.toFixed(1)}</i>, Exp <i>{den.exp.toFixed(1)}</i>, Total <i>{totalDen.toFixed(1)}</i>); it follows record updates. Click a value to open its video.
+      <b>Progress bar</b>: the denominator is the site-best STNB record per difficulty (currently Beg <i>{den.beg.toFixed(3)}</i>, Int <i>{den.int.toFixed(3)}</i>, Exp <i>{den.exp.toFixed(3)}</i>, Total <i>{totalDen.toFixed(3)}</i>); it follows record updates. Click a value to open its video.
     </>,
     STNB_RULES_EN_SORT[0],
     <>

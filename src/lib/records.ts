@@ -22,6 +22,7 @@ import { unstable_cache } from "next/cache";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { MIN_3BV_FOR_3BVS, VIDEO_STATUS } from "./config";
+import { stnbExactOf } from "./format";
 import { DIST_BUCKET_ALL, MIN_DIST_SIZE, gradeOf } from "./videoscore";
 import { getBvRanking } from "./queries";
 
@@ -76,6 +77,27 @@ const B3BV_CASE = Prisma.sql`(CASE v.level WHEN 'beg' THEN 10 ELSE 4 END)`;
  *  初 2/中 30/高 100 的盘）不记成绩，不进任何纪录链。历史录像恒 0 不受影响 */
 const NO_RECORD_EXCLUDED = Prisma.sql`vi.no_record = 0`;
 
+/** 总计 STNB 曲线点保持 1 位小数口径出点不变，展示值改为该时点三级各自最优盘的
+ *  未舍入精确 STNB 之和（stnbExactOf 按 3BV+用时算，与单级 3 位小数点严格自洽）。 */
+function applyExactStnbTotals(
+  pts: { vid: number; val: number; ct: number }[],
+  events: { level: string; vid: bigint | number; b3: number; rt: number; ct: bigint | number }[]
+): void {
+  const evs = events
+    .map((e) => ({ vid: Number(e.vid), ct: Number(e.ct), level: e.level, ex: stnbExactOf(e.level, N(e.b3), N(e.rt)) }))
+    .filter((e) => e.ex > 0)
+    .sort((a, b) => a.ct - b.ct || a.vid - b.vid);
+  const best: Record<string, number> = { beg: 0, int: 0, exp: 0 };
+  let j = 0;
+  for (const pt of pts) {
+    while (j < evs.length && (evs[j].ct < pt.ct || (evs[j].ct === pt.ct && evs[j].vid <= pt.vid))) {
+      const e = evs[j++];
+      if (e.ex > best[e.level]) best[e.level] = e.ex;
+    }
+    if (best.beg > 0 && best.int > 0 && best.exp > 0) pt.val = best.beg + best.int + best.exp;
+  }
+}
+
 /** 九条纪录演变曲线（+总计当前纪录单点）：窗口查询逐级算，总计走快照单点 */
 async function fetchRecordCurves(): Promise<RecordCurveRow[]> {
   // 时间纪录：运行最小 real_time（同值并列也取点，与后台 getRecordCurve 的 `<=` 一致）
@@ -116,13 +138,14 @@ async function fetchRecordCurves(): Promise<RecordCurveRow[]> {
   `;
 
   // STNB 纪录：运行最大 video_metrics.stnb（离线重放引擎算得；board_3bv 同限界口径）
-  const stnbRows = await prisma.$queryRaw<
-    { metric: string; level: string; vid: bigint; uid: bigint; name: string; ename: string; val: number; ct: bigint; sex: number; vrk: bigint; et: bigint }[]
+  const stnbRowsRaw = await prisma.$queryRaw<
+    { metric: string; level: string; vid: bigint; uid: bigint; name: string; ename: string; val: number; b3: number; rt: number; ct: bigint; sex: number; vrk: bigint; et: bigint }[]
   >`
-    SELECT t.metric, t.level, t.vid, t.uid, u.chinese_name name, u.english_name ename, t.val, t.ct, u.sex, t.vrk, t.et
+    SELECT t.metric, t.level, t.vid, t.uid, u.chinese_name name, u.english_name ename, t.val, t.b3, t.rt, t.ct, u.sex, t.vrk, t.et
     FROM (
       SELECT 'stnb' AS metric, v.level, v.id AS vid, v.\`user\` AS uid,
-             m.stnb AS val, v.create_time AS ct, v.exp_time AS et, v.ranked AS vrk,
+             m.stnb AS val, vi.board_3bv AS b3, vi.real_time AS rt,
+             v.create_time AS ct, v.exp_time AS et, v.ranked AS vrk,
              MAX(m.stnb) OVER (PARTITION BY v.level ORDER BY v.create_time, v.id ROWS UNBOUNDED PRECEDING) AS run
       FROM video v JOIN video_info vi ON vi.id = v.id JOIN video_metrics m ON m.id = v.id
       WHERE v.status = ${VIDEO_STATUS.REVIEWED} AND m.stnb > 0 AND vi.board_3bv >= ${B3BV_CASE}
@@ -131,6 +154,11 @@ async function fetchRecordCurves(): Promise<RecordCurveRow[]> {
     JOIN \`user\` u ON u.id = t.uid
     WHERE t.val >= t.run
   `;
+  // 曲线点出点集/顺序不变，展示值改按该盘 3BV+用时算未舍入精确 STNB（3 位小数，2026-12-27 张老师定）
+  const stnbRows = stnbRowsRaw.map((r) => {
+    const ex = stnbExactOf(r.level, N(r.b3), N(r.rt));
+    return { ...r, val: ex > 0 ? ex : Number(r.val) };
+  });
 
   // 总计纪录演变（2026-10-28 张老师追问「为什么总计不能有图表」——能）：
   // user_scores 虽是最新快照，但每位玩家三级「个人纪录事件」全在 video 里，
@@ -190,10 +218,10 @@ async function fetchRecordCurves(): Promise<RecordCurveRow[]> {
   const totalB3Pts = mkReplay(b3Events, (b) => b.beg + b.int + b.exp, (a, b) => a > b);
 
   // ③ 总计 STNB：三级个人最优 video_metrics.stnb 事件流，和取运行最大
-  const stnbEvents = await prisma.$queryRaw<{ uid: bigint; level: string; vid: bigint; val: number; ct: bigint }[]>`
-    SELECT t.uid, t.level, t.vid, t.val, t.ct
+  const stnbEvents = await prisma.$queryRaw<{ uid: bigint; level: string; vid: bigint; val: number; b3: number; rt: number; ct: bigint }[]>`
+    SELECT t.uid, t.level, t.vid, t.val, t.b3, t.rt, t.ct
     FROM (
-      SELECT v.\`user\` uid, v.level, v.id vid, m.stnb val, v.create_time ct,
+      SELECT v.\`user\` uid, v.level, v.id vid, m.stnb val, vi.board_3bv b3, vi.real_time rt, v.create_time ct,
              MAX(m.stnb) OVER (PARTITION BY v.\`user\`, v.level ORDER BY v.create_time, v.id ROWS UNBOUNDED PRECEDING) run
       FROM video v JOIN video_info vi ON vi.id = v.id JOIN video_metrics m ON m.id = v.id
       WHERE v.status = ${VIDEO_STATUS.REVIEWED} AND m.stnb > 0 AND v.level IN ('beg','int','exp')
@@ -201,6 +229,7 @@ async function fetchRecordCurves(): Promise<RecordCurveRow[]> {
     ) t WHERE t.val >= t.run`;
 
   const totalStnbPts = mkReplay(stnbEvents, (b) => b.beg + b.int + b.exp, (a, b) => a > b);
+  applyExactStnbTotals(totalStnbPts, stnbEvents);
 
   // 曲线点创造者信息（三级各取点集批量补名字；点集小）。
   // 称号快照同级别曲线口径：JOIN video 取行内 v.exp_time/v.ranked（上传时刻），
@@ -425,7 +454,7 @@ async function fetchSiteTops(): Promise<SiteTopRow[]> {
  *  2026-11-06 张老师指正） */
 export const getRecordCurves = unstable_cache(
   fetchRecordCurves,
-  ["records-curves-v7"],
+  ["records-curves-v8"],
   { revalidate: 86400, tags: ["records-curves"] }
 );
 
@@ -542,8 +571,10 @@ export interface UserRecordBvCell {
   bvs: number | null;
   bvsVid: number;
   bvsGrade: string;
-  /** 最高 STNB（video_metrics.stnb 原值；null=无） */
+  /** 最高 STNB（video_metrics.stnb 原值，评级分位用；null=无） */
   stnb: number | null;
+  /** 未舍入精确 STNB（3 位小数展示用，2026-12-27 张老师定） */
+  stnbExact: number | null;
   stnbVid: number;
   stnbGrade: string;
 }
@@ -643,13 +674,32 @@ async function fetchUserRecordCurves(userId: number): Promise<UserRecordCurvesBu
       out.push({ metric, level, points: byLevel[level] });
     }
   }
+  // STNB 曲线点展示值改精确原值（出点集/时点不变；总计点=三级精确最优之和）
+  const vidStnbEx = new Map<number, number>();
+  const stEvExact: { level: string; vid: number; b3: number; rt: number; ct: number }[] = [];
+  for (const r of evs) {
+    if (r.nr !== 0 || r.st <= 0 || r.b3 < (r.level === "beg" ? 10 : 4)) continue;
+    const ex = stnbExactOf(r.level, r.b3, r.rt);
+    if (ex > 0) {
+      vidStnbEx.set(r.vid, ex);
+      stEvExact.push({ level: r.level, vid: r.vid, b3: r.b3, rt: r.rt, ct: r.ct });
+    }
+  }
+  for (const c of out) {
+    if (c.metric !== "stnb") continue;
+    if (c.level !== "total") {
+      for (const p of c.points) p.val = vidStnbEx.get(p.vid) ?? p.val;
+    } else {
+      applyExactStnbTotals(c.points, stEvExact);
+    }
+  }
 
   // ---------- 每 BV 纪录墙（2026-11-16 张老师需求）----------
   // 同批 evs 行内存聚合（零额外主查询）：每 (级别, 3BV) 三指标各取最优
   // （time 取最小 rt / bvs·stnb 取最大），过滤条件与上面三个 build 完全一致。
   // nf 跟着纪录盘走：评级按「该盘自己的级别×模式」组取分位基准（与录像页
   // 雷达「速度」轴/收集墙 PB 评级同算法）。
-  type BvRec = { v: number; vid: number; nf: number };
+  type BvRec = { v: number; vid: number; nf: number; ex?: number };
   type BvAcc = { time?: BvRec; bvs?: BvRec; stnb?: BvRec };
   const accs: Record<WallLevel, Map<number, BvAcc>> = { beg: new Map(), int: new Map(), exp: new Map() };
   for (const r of evs) {
@@ -665,7 +715,7 @@ async function fetchUserRecordCurves(userId: number): Promise<UserRecordCurvesBu
     if (r.nr === 0 && r.rt > 0 && r.b3 >= MIN_3BV_FOR_3BVS[r.level]) {
       const bvs = Math.round((r.b3 * 1e6) / r.rt);
       if (bvs > 0 && (c.bvs === undefined || bvs > c.bvs.v)) c.bvs = { v: bvs, vid: r.vid, nf: r.nf };
-      if (r.st > 0 && (c.stnb === undefined || r.st > c.stnb.v)) c.stnb = { v: r.st, vid: r.vid, nf: r.nf };
+      if (r.st > 0 && (c.stnb === undefined || r.st > c.stnb.v)) c.stnb = { v: r.st, vid: r.vid, nf: r.nf, ex: stnbExactOf(r.level, r.b3, r.rt) };
     }
   }
 
@@ -699,6 +749,7 @@ async function fetchUserRecordCurves(userId: number): Promise<UserRecordCurvesBu
         bvsVid: c.bvs?.vid ?? 0,
         bvsGrade: c.bvs ? rate(c.bvs.v / 1000, dists.get(`${lv}:${c.bvs.nf ? 1 : 0}`)?.bvs, true) : "",
         stnb: c.stnb ? c.stnb.v : null,
+        stnbExact: c.stnb ? (c.stnb.ex && c.stnb.ex > 0 ? c.stnb.ex : c.stnb.v) : null,
         stnbVid: c.stnb?.vid ?? 0,
         stnbGrade: c.stnb ? rate(c.stnb.v, dists.get(`${lv}:${c.stnb.nf ? 1 : 0}`)?.stnb, true) : "",
       });
@@ -717,6 +768,6 @@ async function fetchUserRecordCurves(userId: number): Promise<UserRecordCurvesBu
 export const getUserRecordCurves = (userId: number) =>
   unstable_cache(
     async () => fetchUserRecordCurves(userId),
-    ["user-records-curves-v3", String(userId)],
+    ["user-records-curves-v4", String(userId)],
     { revalidate: 86400, tags: ["user-records-curves"] }
   )();

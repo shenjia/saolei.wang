@@ -88,11 +88,11 @@ const PAD_X = 8;
 /** 滚动兜底阈值（三轮：≤600 点一律压缩进容器宽不出滚动条；>600 点极罕见才滚） */
 const SCROLL_THRESHOLD = 600;
 
-/** 纪录值显示：与全站口径一致（time 3 位小数秒精确显示（2026-11-05 口径）/ 3bvs 3 位小数 / stnb 1 位小数=STNB 榜同款） */
+/** 纪录值显示：与全站口径一致（time 3 位小数秒 / 3bvs 3 位小数 / stnb 3 位小数，2026-12-27 张老师定） */
 function fmtVal(metric: CurveChart["metric"], v: number): string {
   if (metric === "time") return (v / 1000).toFixed(3);
   if (metric === "3bvs") return (v / 1000).toFixed(3);
-  return v.toFixed(1);
+  return v.toFixed(3);
 }
 
 /** 轴/浮层通用格式（Y 轴刻度 2 位足够读） */
@@ -668,11 +668,11 @@ function siteCellMetric(cell: SiteBvCellDTO, metric: "time" | "3bvs" | "stnb") {
   return { v: cell.stnb, vid: cell.stnbVid, grade: cell.stnbGrade, h: cell.stnbH };
 }
 
-/** 纪录值显示（全站口径同个人墙）：time 走 scoreTime / 3bvs ×1000 三位小数 / stnb 一位小数 */
+/** 纪录值显示（全站口径同个人墙）：time 走 scoreTime / 3bvs ×1000 三位小数 / stnb 三位小数 */
 function fmtSiteMetric(metric: "time" | "3bvs" | "stnb", v: number): string {
   if (metric === "time") return scoreTime(v);
   if (metric === "3bvs") return (v / 1000).toFixed(3);
-  return v.toFixed(1);
+  return v.toFixed(3);
 }
 
 /** 悬停气泡状态：坐标相对墙容器（同个人墙——行首/行尾格子气泡夹回墙内） */
