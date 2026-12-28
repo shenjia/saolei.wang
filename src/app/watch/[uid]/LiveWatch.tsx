@@ -40,7 +40,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Board } from "@/components/Board";
 import { FlopSprites } from "@/components/FlopSprites";
 import { DefaultAvatar } from "@/components/DefaultAvatar";
 import { GenderMark } from "@/components/GenderMark";
@@ -210,6 +209,70 @@ const FACE_MAP: Record<string, string> = {
   smile: "face-normal", ooh: "face-press-cell", dead: "face-lose",
   win: "face-win", press: "face-press-normal",
 };
+/* 与练习页 OnlinePlay 同源（2026-12-27 口径）：非像素默认 HD 笑脸，像素开关打开回落 FACE_MAP */
+const FACE_HD_MAP: Record<string, string> = {
+  smile: "face-normal-hd", ooh: "face-ooh-hd", dead: "face-lose-hd",
+  win: "face-win-hd", press: "face-press-hd",
+};
+/* 练习页 OnlinePlay VEC_MAP / HD_MARKS / bombSym 同源（像素风格开关分支一致） */
+const LIVE_VEC_MAP: Record<string, string> = {
+  bb: "cell-normal-solid", bf: "cell-flag-solid", bq: "cell-question-solid",
+  b0: "cell-number-0", b1: "cell-number-1", b2: "cell-number-2", b3: "cell-number-3",
+  b4: "cell-number-4", b5: "cell-number-5", b6: "cell-number-6", b7: "cell-number-7",
+  b8: "cell-number-8", bm: "cell-mine", bn: "cell-flag-wrong", bmb: "cell-mine-bomb",
+};
+const LIVE_HD_MARKS: Record<string, string> = {
+  bb: "cell-normal-solid", bq: "cell-question-solid",
+  bf: "cell-flag-solid", bm: "cell-mine-hd", bn: "cell-flag-wrong-hd",
+};
+const LEVEL_MINES: Record<VideoLevel, number> = { beg: 10, int: 40, exp: 99 };
+
+/* 小格原版直角数字 symbol（cell-num-grid-1..8）运行时注入——与 OnlinePlay canvasLoadSymbols
+   逐行同构：克隆 #cell-number-N 的非 use 子节点（保留 fill 与银色内孔），底用 #cell-press，
+   字形包 crispEdges，viewBox 160。不注入会导致旁观页小格数字引用不存在的 symbol 变空白。 */
+function ensureGridNumSymbols(rootSvg: SVGSVGElement | null) {
+  if (!rootSvg) return;
+  const NS = "http://www.w3.org/2000/svg";
+  for (let n = 1; n <= 8; n++) {
+    const gid = "cell-num-grid-" + n;
+    if (document.getElementById(gid)) continue;
+    const srcSym = document.getElementById("cell-number-" + n);
+    if (!srcSym) continue;
+    const sym = document.createElementNS(NS, "symbol");
+    sym.setAttribute("id", gid);
+    sym.setAttribute("viewBox", "0 0 160 160");
+    const bgUse = document.createElementNS(NS, "use");
+    bgUse.setAttribute("href", "#cell-press");
+    bgUse.setAttribute("width", "160");
+    bgUse.setAttribute("height", "160");
+    sym.appendChild(bgUse);
+    const g = document.createElementNS(NS, "g");
+    g.setAttribute("shape-rendering", "crispEdges");
+    for (const ch of Array.from(srcSym.children)) {
+      if (ch.tagName.toLowerCase() === "use") continue;
+      g.appendChild(ch.cloneNode(true));
+    }
+    sym.appendChild(g);
+    rootSvg.appendChild(sym);
+  }
+}
+
+/** 练习页 numSym 同源的格子 symbol 解析（含像素开关与物理格宽 ≤24px 分支） */
+function liveCellSymbol(cls: string, pixelStyle: boolean, scope: HTMLElement | null): string {
+  if (cls === "bmb") return pixelStyle ? "cell-mine-bomb" : "cell-mine-bomb-hd";
+  const sym = LIVE_VEC_MAP[cls] ?? "cell-normal-solid";
+  if (pixelStyle) return sym;
+  if (/^[1-8]$/.test(cls.slice(1))) {
+    let cw = 32; // SSR/量不到时按大格处理
+    const td = scope?.querySelector<HTMLTableCellElement>("tbody tr td");
+    if (td && td.offsetWidth > 0) {
+      /* td 自身无 zoom，rect.width 已含所有祖先 zoom（Chromium/WebKit 一致） */
+      cw = (td.getBoundingClientRect().width / td.offsetWidth) * 16 * (window.devicePixelRatio || 1);
+    }
+    return cw <= 24 ? "cell-num-grid-" + cls.slice(1) : sym + "-hd";
+  }
+  return LIVE_HD_MARKS[cls] ?? sym;
+}
 
 /**
  * 真实屏幕矩形（2026-11-28 张老师 Safari 旁观报障「滚轮放大后结算/数据面板错位」根修）。
@@ -399,7 +462,10 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   }, []);
   /* 玩家离开（2026-11-27 张老师 13:01 定）：不再用红气泡——直接切换到
      「XXX没有在练习」引导页形态（与未关注引导页同版式） */
-  const [stopped, setStopped] = useState(false);
+  /* 初值跟 SSR initiallyLive 走：进页时玩家已离线直接出「没有在练习」引导页，
+     不再先画一张空白初级盘干等（2026-12-29 根修「进去一个录像也看不见、卡在初级盘不动」）；
+     引导页非终态，轮询 j.live 恢复即自动撤回 */
+  const [stopped, setStopped] = useState(!initiallyLive);
   /* 中途被拒（2026-11-27 20:23 张老师定）：观看中被玩家拉黑 → feed 403
      ＝终态拒绝，整页切「由于该玩家的隐私设置，你无法旁观」（与 SSR 入口面板
      同文案）；轮询照跑——解除拉黑后 200 自动恢复观看。
@@ -407,7 +473,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   const [denied, setDenied] = useState<string | null>(null);
   /* stopped 的 ref 镜像：轮询回调里判「已停止」（避免依赖数组加 stopped
      导致轮询 effect 重建）；玩家恢复旁观时复位（15:11 张老师定） */
-  const stoppedRef = useRef(false);
+  const stoppedRef = useRef(!initiallyLive);
   /* 服务端选定的下一条待播录像（2026-11-27 19:31 张老师定：feed 只回一条
      决策结果，不再下发全量队列）；null＝没有该看的（对局中/未开始） */
   const [nextRep, setNextRep] = useState<FeedRep | null>(null);
@@ -419,6 +485,12 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
      （没有可播 rep）时 playNext 从不执行，空白棋盘恒画初级盘，直到第一局封口
      起播才跳成正确尺寸。null（离线/无 state）退回 "beg" */
   const [level, setLevel] = useState<VideoLevel>(initialLevel ?? "beg");
+  /* 棋盘行列数独立状态：起播时以 EVF 真实 w/h 为准（防止 seal 时 state.level 与盘面尺寸不符
+     导致 tbody 行列与引擎 rows/cols 错位），非播放等待态随 hostLevel 同步 */
+  const [boardWh, setBoardWh] = useState<{ w: number; h: number }>(() => {
+    const d = BOARD_SIZE[initialLevel ?? "beg"] ?? BOARD_SIZE.beg;
+    return { w: d.x, h: d.y };
+  });
   const [stats, setStats] = useState<ReplayStats | null>(null);
   const [countdown, setCountdown] = useState<number | null>(null); // null=不倒计时（hover 或无下一局）
   /* 最近起播过的一局（2026-12-01 张老师需求「试玩本局/下载录像」）：playNext
@@ -441,7 +513,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
 
   const rootRef = useRef<HTMLDivElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
-  const boardRef = useRef<HTMLDivElement | null>(null);
+  const flopSvgRef = useRef<SVGSVGElement | null>(null);
   const gwrapRef = useRef<HTMLDivElement | null>(null);
   const gameAreaRef = useRef<HTMLDivElement | null>(null);
   const reportRef = useRef<HTMLDivElement | null>(null);
@@ -450,6 +522,8 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   const ledTimeRef = useRef<SVGSVGElement | null>(null);
   const faceUseRef = useRef<SVGUseElement | null>(null);
   const engineRef = useRef<ReturnType<typeof runReplay> | null>(null);
+  const phaseRef = useRef<Phase>("waiting");
+  useEffect(() => { phaseRef.current = phase; }, [phase]);
   const cursorRef = useRef<HTMLElement | null>(null);
   /* playNext 重入闸（loading 阶段 engineRef 还是 null） */
   const playBusyRef = useRef(false);
@@ -483,10 +557,24 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   useEffect(() => { nextRepRef.current = nextRep; }, [nextRep]);
   useEffect(() => { skippedRef.current = skipped; }, [skipped]);
 
+  const faceKindRef = useRef("smile");
+  const wpFaceKindRef = useRef("smile");
+
   const setFace = useCallback((k: string) => {
+    if (k !== "press") faceKindRef.current = k;
+    const map = settingsRef.current?.pixelStyle ? FACE_MAP : FACE_HD_MAP;
     const el = faceUseRef.current;
-    if (el) el.setAttribute("href", "#" + (FACE_MAP[k] ?? FACE_MAP.smile));
+    if (el) el.setAttribute("href", "#" + (map[k] ?? map.smile));
   }, []);
+
+  const symbolForMain = useCallback(
+    (cls: string) => liveCellSymbol(cls, settingsRef.current?.pixelStyle ?? false, wrapRef.current),
+    [],
+  );
+  const symbolForPlay = useCallback(
+    (cls: string) => liveCellSymbol(cls, settingsRef.current?.pixelStyle ?? false, document.getElementById("wplay_board")),
+    [],
+  );
 
   useEffect(() => {
     const s = readSettings();
@@ -835,20 +923,17 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           }
           }
         }
-        /* 玩家停止练习（2026-11-27 张老师定）：开过旁观（曾 live）后转为不 live
-           ＝玩家退出练习页或关闭允许旁观——直接切换到「XXX没有在练习」引导页。
-           切换前先把终局面板收干净（14:51 张老师定：遮罩面板一并消失）：
-           遮罩形态下面板被 place() appendChild 挪进 body #gr_modal（React
-           树外），分支切换卸载旧树时 React 挪走的节点删不掉会残留——
-           先搬回 game_area（React 记录的父位）再摘遮罩，卸载即可正常回收。
-           19:02 张老师定：**还有待播录像（服务端决策候选在）或引擎正在播时
-           不切 stopped**——玩家玩完最后一局就走，观众要等最后一局放完再切
-           引导页，否则最后一局看不到；玩家断线未发 final 的超时局由观众
-           轮询 sealIfStale 兜底封口，≤12s 必进队列，不会永远卡住 */
-        if (!j.live && liveOnceRef.current && !stoppedRef.current) {
-          if (nextRepRef.current === null && engineRef.current === null) {
-            /* 清理逻辑（面板搬回/退全屏/停引擎/清状态）已抽至 teardownPlayback
-               （2026-11-27 20:23：与中途被拒 denied 分支共用） */
+        /* 玩家停止练习（2026-11-27 张老师定）：不 live 即切换到「XXX没有在练习」
+           引导页（19:02 补充：**还有待播录像或引擎正在播/起播中或刚播完结算面板
+           时不切**——玩家玩完最后一局就走，观众要等最后一局放完再切引导页）。
+           2026-12-29 根修：此前要求 liveOnceRef（进页曾 live）才切，而离线进页时
+           currentSessionReps 恒空（服务端不下发已离线玩家的封口录像）→ 永远卡在
+           「正在练习」空白初级盘。现在不再依赖 liveOnceRef，进页离线直接进引导页；
+           遮罩面板搬回/退全屏/停引擎/清状态收口在 teardownPlayback。 */
+        if (!j.live && !stoppedRef.current) {
+          const busy = engineRef.current !== null || playBusyRef.current;
+          const showEndPanel = phaseRef.current === "ended" && lastStatsRef.current !== null;
+          if (!busy && !showEndPanel && nextRepRef.current === null) {
             teardownPlayback();
           }
         }
@@ -856,7 +941,6 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
            停止期间轮询照跑，live 一恢复马上撤引导页回到观看。18:39 定：
            恒回 waiting 空白地图（面板已在停止时清空），有未播局起播无则等新局 */
         if (j.live) {
-          liveOnceRef.current = true;
           if (stoppedRef.current) {
             stoppedRef.current = false;
             setStopped(false);
@@ -871,7 +955,6 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     const timer = window.setInterval(poll, 3000);
     return () => { alive = false; window.clearInterval(timer); };
   }, [uid, applyWebFs, stopEngine, teardownPlayback]);
-  const liveOnceRef = useRef(initiallyLive);
   /* ⚠️ 续播存档**不能**在卸载时清（2026-11-29 无头实证踩到）：dev StrictMode 下
    * 首次挂载即 mount→unmount→mount 一轮，卸载清理会在 playNext 跑之前把刚刷新
    * 带过来的存档清掉（removeItem 在 t≈168ms 命中两次）——续播永远失效。生产
@@ -886,8 +969,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     if (engineRef.current || playBusyRef.current) return;
     const next = nextRepRef.current;
     const wrap = wrapRef.current;
-    const boardEl = boardRef.current;
-    if (!next || !wrap || !boardEl) {
+    if (!next || !wrap) {
       setPhase("waiting");
       return;
     }
@@ -939,9 +1021,9 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     setNextRep(null);
     skippedRef.current = [];
     setSkipped([]);
-    const tbody = boardEl.querySelector("tbody");
-    if (!tbody) { playBusyRef.current = false; return; }
     setLevel(next.level);
+    const initDim = BOARD_SIZE[next.level] ?? BOARD_SIZE.beg;
+    setBoardWh({ w: initDim.x, h: initDim.y });
     /* 试玩/下载按钮行数据源（2026-12-01）：起播即登记本局 */
     setLastGame({ gameId: next.gameId, url: next.url, level: next.level });
     setLastPlayedId(next.gameId); /* 最近看完的局（22:29 张老师定：与 curGameId 对比判「等待玩家开始」） */
@@ -964,17 +1046,38 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         lastRepBytesRef.current = { gameId: next.gameId, buf: raw }; /* 试玩/下载免二次拉取 */
       }
       if (seq !== fetchSeq.current || !wrap.isConnected) return;
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-      const rows = tbody.rows.length;
-      const cols = rows ? tbody.rows[0].cells.length : 0;
-      if (!rows || !cols || seq !== fetchSeq.current) return;
+      /* 以 EVF 真实宽高为准同步级别/面板/radar 口径（seal 时 level 取当前 state.level，
+         玩家切级别或 state 丢失时可能与 EVF 尺寸不一致）；等 React 把 <tbody>/<use>
+         行列数更新到位（轮帧复核一致，最多 10 帧）再起播，杜绝行列与引擎 N 错位 */
+      const realLv: VideoLevel = data.w === 8 && data.h === 8 ? "beg"
+        : data.w === 16 && data.h === 16 ? "int"
+        : data.w === 30 && data.h === 16 ? "exp" : next.level;
+      setLevel(realLv);
+      setBoardWh({ w: data.w, h: data.h });
+      let tbody: HTMLTableSectionElement | null = null;
+      for (let i = 0; i < 10; i++) {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+        if (seq !== fetchSeq.current || !wrap.isConnected) return;
+        const cand = wrap.querySelector<HTMLTableSectionElement>("tbody");
+        const rr = cand ? cand.rows.length : 0;
+        const cc = cand && rr > 0 ? cand.rows[0].cells.length : 0;
+        const uses = wrap.querySelectorAll("svg.vecboard > use").length;
+        if (cand && rr === data.h && cc === data.w && uses === data.w * data.h) {
+          tbody = cand;
+          break;
+        }
+      }
+      if (!tbody || seq !== fetchSeq.current) throw new Error("棋盘行列同步超时");
+      ensureGridNumSymbols(flopSvgRef.current);
+      setFace("smile");
       engineRef.current = runReplay({
         wrap,
-        tbody: tbody as HTMLTableSectionElement,
-        rows,
-        cols,
+        tbody,
+        rows: data.h,
+        cols: data.w,
         data,
         startAt,
+        symbolFor: symbolForMain,
         onEnd: () => {
           stopEngine();
           endedAtRef.current = Date.now(); /* 22:29 张老师定：倒计时 3 秒窗口起点 */
@@ -1014,7 +1117,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     } finally {
       playBusyRef.current = false;
     }
-  }, [stopEngine, setFace]);
+  }, [stopEngine, setFace, symbolForMain]);
 
   /* 等待态有候选即起播（候选由 feed 轮询送达；每次轮询候选对象身份更新，
      waiting 下逐轮重试起播） */
@@ -1253,16 +1356,26 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   }, [loggedIn, uid, viewerId]);
 
   /* 级别状态（起播时随录像切换，见 playNext）：驱动棋盘尺寸/级别切换。
-     空白棋盘跟随玩家当前所练级别（2026-11-30 张老师报）：引擎不在（从未起播 /
-     已 stopEngine 定格）且玩家此刻所练级别已知时，空白盘按它画——玩家切级别后
-     新局还没封口，标题已显示新级别，棋盘不应还停在上一级别尺寸。
+     空白棋盘跟随玩家当前所练级别（2026-11-30 张老师报）：仅非播放/非起播中/
+     非终局定格态（phase !== "ended"）时把空白盘切到玩家当前级别——终局面板展示
+     期间绝不因玩家下一局切级别而洗掉刚播完定格的棋盘。
      ⚠️ 只在 engineRef 为空时生效：引擎在播时 tbody 行列必须与 runReplay 起播
-     时的 rows/cols 一致，中途改 Board 尺寸会让引擎的 cellTd 索引越界 */
+     时的 rows/cols 一致，中途改尺寸会让引擎的 cellTd 索引越界 */
   useEffect(() => {
-    if (hostLevel && !engineRef.current) setLevel(hostLevel);
-  }, [hostLevel]);
-  const dim = BOARD_SIZE[level] ?? BOARD_SIZE.beg;
-  const seed = "b".repeat(dim.x * dim.y);
+    if (hostLevel && !engineRef.current && !playBusyRef.current && phase !== "ended") {
+      setLevel(hostLevel);
+      const d = BOARD_SIZE[hostLevel] ?? BOARD_SIZE.beg;
+      setBoardWh({ w: d.x, h: d.y });
+    }
+  }, [hostLevel, phase]);
+
+  /* 等待态计数条对齐练习页新局：雷数 LED 显示当前级别初始雷数（10/40/99）、计时归零
+     （此前恒 000，直到 onStats 首次回调才更新） */
+  useEffect(() => {
+    if (phase !== "waiting" || engineRef.current) return;
+    ledRender(ledMinesRef.current, LEVEL_MINES[level] ?? LEVEL_MINES.beg);
+    ledRender(ledTimeRef.current, 0);
+  }, [level, phase]);
 
   useEffect(() => {
     levelRef.current = level;
@@ -1670,23 +1783,29 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   /* 面板只在终局态显示（2026-11-27 19:06 张老师定：播放过程中统计/结算
      面板都隐藏——收回 18:39 的「持续可见」口径） */
   const statRows: [string, string, string][] | null = stats && phase === "ended"
-    ? statsRows({
-        t: stats.ms / 1000,
-        board3bv: stats.board3bv,
-        solvedBv: stats.solvedBv,
-        solvedOps: stats.solvedOps,
-        totalOps: stats.totalOps,
-        solvedIsls: stats.solvedIsls,
-        totalIsls: stats.totalIsls,
-        clLeft: stats.clLeft,
-        clRight: stats.clRight,
-        clDouble: stats.clDouble,
-        ce: stats.ce,
-        pathPx: stats.path,
-        crossings: stats.cp,
-        flags: stats.flags,
-        ln: level === "beg" ? 1 : level === "int" ? 2 : 3,
-      } satisfies StatsRowSource)
+    ? (() => {
+        const rows: [string, string, string][] = statsRows({
+          t: stats.ms / 1000,
+          board3bv: stats.board3bv,
+          solvedBv: stats.solvedBv,
+          solvedOps: stats.solvedOps,
+          totalOps: stats.totalOps,
+          solvedIsls: stats.solvedIsls,
+          totalIsls: stats.totalIsls,
+          clLeft: stats.clLeft,
+          clRight: stats.clRight,
+          clDouble: stats.clDouble,
+          ce: stats.ce,
+          pathPx: stats.path,
+          crossings: stats.cp,
+          flags: stats.flags,
+          ln: level === "beg" ? 1 : level === "int" ? 2 : 3,
+        } satisfies StatsRowSource);
+        /* 练习页同口径（2026-12-08 张老师定）：DOMS 行直接剔除，不显示 "*" */
+        const di = rows.findIndex((r) => r[0] === "DOMS");
+        if (di >= 0) rows.splice(di, 1);
+        return rows;
+      })()
     : null;
   /* 结算雷达与评级（练习页终局口径）；面板只在 ended 态显示 */
   const showEnd = phase === "ended" && !!stats;
@@ -1901,6 +2020,26 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
      StrictMode 双挂载安全：首遍 rAF 被 cleanup 取消，二遍的 rAF 完成装配 */
   const wpFaceUseRef = useRef<SVGUseElement | null>(null);
   const wpEngineRef = useRef<{ destroy: () => void } | null>(null);
+
+  /* 像素风格开关即时生效（此前是死开关）：注入 cell-num-grid-*，重刷当前笑脸与
+     主棋盘/试玩盘已画 <use>（按 td 语义类名映射，引擎运行中也安全） */
+  const pixelStyle = settings?.pixelStyle ?? false;
+  useEffect(() => {
+    ensureGridNumSymbols(flopSvgRef.current);
+    const map = pixelStyle ? FACE_MAP : FACE_HD_MAP;
+    setFace(faceKindRef.current);
+    const syncBoard = (board: HTMLElement | null, resolver: (cls: string) => string) => {
+      if (!board) return;
+      const tds = board.querySelectorAll("tbody td");
+      const uses = board.querySelectorAll<SVGUseElement>("svg.vecboard > use");
+      tds.forEach((td, i) => { uses[i]?.setAttribute("href", "#" + resolver(td.className || "bb")); });
+    };
+    syncBoard(wrapRef.current, symbolForMain);
+    if (tryPlay !== null) {
+      syncBoard(document.getElementById("wplay_board"), symbolForPlay);
+      if (wpFaceUseRef.current) wpFaceUseRef.current.setAttribute("href", "#" + (map[wpFaceKindRef.current] ?? map.smile));
+    }
+  }, [pixelStyle, setFace, symbolForMain, symbolForPlay, tryPlay, stopped]);
   useEffect(() => {
     if (!tryPlay) return;
     let cancelled = false;
@@ -1939,12 +2078,15 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         cols,
         data: tryPlay.data,
         onFace: (k) => {
-          wpFaceUseRef.current?.setAttribute("href", "#" + (FACE_MAP[k] ?? "face-normal"));
+          if (k !== "press") wpFaceKindRef.current = k;
+          const map = settingsRef.current?.pixelStyle ? FACE_MAP : FACE_HD_MAP;
+          wpFaceUseRef.current?.setAttribute("href", "#" + (map[k] ?? map.smile));
         },
         onStats: () => {}, /* LED 由引擎直写（#fs_led_mines/#fs_led_time），弹层无数据面板 */
         onFinish: () => {}, /* 终局由 onFace（win/dead）呈现——纯娱乐局无评级面板 */
         getModes: readModes,
         level: wpLevel,
+        symbolFor: symbolForPlay,
       });
     });
     return () => {
@@ -1953,7 +2095,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
       wpEngineRef.current?.destroy();
       wpEngineRef.current = null;
     };
-  }, [tryPlay, wpNonce]);
+  }, [tryPlay, wpNonce, symbolForPlay]);
 
   /* 试玩弹层滚轮缩放（2026-12-01 张老师需求）：上滚放大/下滚缩小，0.1 一档、
      [0.5, 3] 限界，滚动量 100px 一档累加——与旁观棋盘 wheelZoom 同口径。
@@ -2034,7 +2176,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
 
   return (
     <div className="op_root live_watch" ref={rootRef}>
-      <FlopSprites />
+      <FlopSprites innerRef={flopSvgRef} />
       {/* 标题行：「旁观」（黄 h1）+ 副标题「YYY正在练习X级」（头像/中文名/性别/
           军衔徽章+称号）+ 状态点紧靠「正在练习X级」右侧；右上 gicon 永远右对齐 */}
       <div className="news_head live_head">
@@ -2149,7 +2291,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
               <use className="d" href="#count-0" x="280" y="20" />
             </svg>
             <button className="face" type="button" aria-label={t("表情")}>
-              <svg viewBox="0 0 260 260" width="26" height="26"><use ref={faceUseRef} href="#face-normal" /></svg>
+              <svg viewBox="0 0 260 260" width="26" height="26"><use ref={faceUseRef} href="#face-normal-hd" /></svg>
             </button>
             <svg className="ledc" ref={ledTimeRef} viewBox="0 0 410 250" role="img" aria-label={t("计时")}>
               <use href="#top-counters" />
@@ -2160,28 +2302,58 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
           </div>
           <div className="gframe">
             <div className="gboard_wrap">
-              <div className="board size16 game" ref={wrapRef}>
-                <div ref={boardRef}>
-                  <Board id={`live_${uid}`} level={level} board={seed} size={16} vec />
-                </div>
+              {/* 与练习页 gboard 同构的单层 .board（原外层多套一层 .board 壳 + <Board>
+                  内层再带 .board，边框/背景与光标偏移都隔了一层）：.vecboard 直挂
+                  .board 下，boardVecUse(tbody) 与引擎光标偏移精确对应 */}
+              <div className="board size16 game vec" ref={wrapRef}>
+                <table cellPadding={0} cellSpacing={0}>
+                  <tbody>
+                    {Array.from({ length: boardWh.h }).map((_, y) => (
+                      <tr key={y}>
+                        {Array.from({ length: boardWh.w }).map((_, x) => (
+                          <td key={x} className="bb" />
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <svg className="vecboard" viewBox={`0 0 ${boardWh.w * 16} ${boardWh.h * 16}`} preserveAspectRatio="none" aria-hidden="true">
+                  <rect x="0" y="0" width="100%" height="100%" fill="#808080" />
+                  {Array.from({ length: boardWh.w * boardWh.h }).map((_, i) => (
+                    <use key={i} href="#cell-normal-solid" x={(i % boardWh.w) * 16} y={((i / boardWh.w) | 0) * 16} width={16} height={16} />
+                  ))}
+                </svg>
               </div>
             </div>
           </div>
         </div>
-        {/* 左：数据统计面板（练习页 .greport 同款悬浮；ended 态显示，受「数据统计」
-            开关控制——2026-11-30 00:17 张老师定：开关只管这一块，结算面板不受影响） */}
-        <div className={`greport live_report${showEnd && statRows && settings?.stats !== false ? " show" : ""}`} ref={reportRef}>
+        {/* 左：数据统计面板（练习页 .greport 同构 DOM：gr_title「数据统计」+ td.gt
+            + td.gv(width:72px) + span.tip 气泡 + 剔除 DOMS 行；ended 态显示，受
+            「数据统计」开关控制——2026-11-30 00:17 张老师定） */}
+        <div
+          className={`greport live_report${showEnd && statRows && settings?.stats !== false ? " show" : ""}`}
+          ref={reportRef}
+          onMouseOver={(e) => {
+            /* 练习页同款气泡越界翻转：底部行加 .tip-up 向上弹出 */
+            const row = (e.target as HTMLElement).closest("tr") as HTMLTableRowElement | null;
+            if (!row || !row.querySelector("td.gv .tip")) return;
+            row.classList.toggle("tip-up", row.getBoundingClientRect().bottom + 34 > window.innerHeight);
+          }}
+        >
           {statRows && (
-            <table cellPadding={0} cellSpacing={0}>
-              <tbody>
-                {statRows.map(([k, v, tip]) => (
-                  <tr key={k} title={tip}>
-                    <td>{k}</td>
-                    <td className="gv">{v}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <>
+              <div className="gr_title">{t("数据统计")}</div>
+              <table cellPadding={0} cellSpacing={0}>
+                <tbody>
+                  {statRows.map(([k, v, tip]) => (
+                    <tr key={k}>
+                      <td className="gt">{k}</td>
+                      <td className="gv" style={{ width: 72 }}>{v}<span className="tip">{t(tip)}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </>
           )}
         </div>
         {/* 右：结算面板（练习页 .gresult 同款悬浮：标题评级 + 雷达 + 下一局按钮；
@@ -2291,7 +2463,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
                   </svg>
                   {/* 笑脸＝重开本局（wpNonce 触发装配 effect 销毁重建引擎） */}
                   <button className="face" type="button" aria-label={t("重新开始")} onClick={() => setWpNonce((n) => n + 1)}>
-                    <svg viewBox="0 0 260 260" width="26" height="26"><use ref={wpFaceUseRef} href="#face-normal" /></svg>
+                    <svg viewBox="0 0 260 260" width="26" height="26"><use ref={wpFaceUseRef} href="#face-normal-hd" /></svg>
                   </button>
                   <svg className="ledc" id="fs_led_time" viewBox="0 0 410 250" role="img" aria-label={t("计时")}>
                     <use href="#top-counters" />

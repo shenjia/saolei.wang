@@ -300,8 +300,12 @@ export function runReplay(opts: {
   /** DOMS 精确最少点击数（2026-12-02 替换 ZiNi 估计）：服务端求解落库
    *  （video_info.min_clicks）由页面经 provider 透传；缺省/非法（≤0）面板显示 "*" */
   minClicks?: number | null;
+  /** 自定义矢量 symbol 解析（cls 形如 bb/bf/bq/b0..b8/bm/bn/bmb）：缺省走
+   *  CELL_VEC_MAP（录像页原版数字口径不变）；旁观页传入练习页 numSym 同源
+   *  解析器以对齐练习页渲染 */
+  symbolFor?: (cls: string) => string;
 }): Engine {
-  const { wrap, tbody, rows, cols, data, onEnd, onStats, onFace, onButtons, getHostZoom, coverBoard, startAt, minClicks } = opts;
+  const { wrap, tbody, rows, cols, data, onEnd, onStats, onFace, onButtons, getHostZoom, coverBoard, startAt, minClicks, symbolFor } = opts;
   const N = rows * cols;
   const mines = new Uint8Array(N);
   const nums = new Uint8Array(N);
@@ -354,7 +358,7 @@ export function runReplay(opts: {
     else if (rstate[i] === 3) cls = "bq";
     td.className = cls;
     /* 覆盖层同步（位图棋盘 vecUse 空，直接跳过）；bmb 红雷也走这里（vecSet） */
-    if (vecUse.length) vecSet(i, CELL_VEC_MAP[cls] ?? "cell-normal-solid");
+    if (vecUse.length) vecSet(i, symbolFor ? symbolFor(cls) : (CELL_VEC_MAP[cls] ?? "cell-normal-solid"));
     /* 清掉可能残留的内嵌红雷 SVG（旧位图棋盘 paintBombCell 遗留路径；重置/seek/重播） */
     if (td.innerHTML) td.innerHTML = "";
   }
@@ -555,11 +559,11 @@ export function runReplay(opts: {
       if (mines[i]) {
         if (rstate[i] !== 2 && rstate[i] !== 3) {
           cellTd(i).className = "bm";
-          if (vecUse.length) vecSet(i, CELL_VEC_MAP.bm);
+          if (vecUse.length) vecSet(i, symbolFor ? symbolFor("bm") : CELL_VEC_MAP.bm);
         }
       } else if (rstate[i] === 2) {
         cellTd(i).className = "bn";
-        if (vecUse.length) vecSet(i, CELL_VEC_MAP.bn);
+        if (vecUse.length) vecSet(i, symbolFor ? symbolFor("bn") : CELL_VEC_MAP.bn);
       }
     }
     /* 被踩中的雷：红底雷（#cell-mine-bomb-hd，与练习页踩雷同图）——
@@ -567,7 +571,7 @@ export function runReplay(opts: {
     const td = cellTd(hitIdx);
     td.className = "bmb";
     td.innerHTML = "";
-    if (vecUse.length) vecSet(hitIdx, CELL_VEC_MAP.bmb);
+    if (vecUse.length) vecSet(hitIdx, symbolFor ? symbolFor("bmb") : CELL_VEC_MAP.bmb);
   }
   /* 胜局检测（十七期：全安全格开完 → win 脸 + 自动补旗揭示，练习页 checkWin 同款；
      胜局录像收尾大多是滑键/chord 收官，事件流天然开满——补旗纯视觉不进事件） */
@@ -596,7 +600,7 @@ export function runReplay(opts: {
     const td = cellTd(i);
     td.className = "b0";
     td.innerHTML = "";
-    if (vecUse.length) vecSet(i, "cell-number-0");
+    if (vecUse.length) vecSet(i, symbolFor ? symbolFor("b0") : "cell-number-0");
   }
   function clearPressV() {
     for (const i of pressList) {
@@ -1338,8 +1342,10 @@ export function runPlayGame(opts: {
   /** DOMS 精确最少点击数（2026-12-02 替换 ZiNi 估计）：同 runReplay 口径，
    *  缺省/非法（≤0）面板显示 "*" */
   minClicks?: number | null;
+  /** 自定义矢量 symbol 解析（同 runReplay.symbolFor；缺省行为不变） */
+  symbolFor?: (cls: string) => string;
 }): { destroy: () => void } {
-  const { boardHost, tbody, rows, cols, data, onFace, onStats, onFinish, getModes, onNfBlocked, level, minClicks } = opts;
+  const { boardHost, tbody, rows, cols, data, onFace, onStats, onFinish, getModes, onNfBlocked, level, minClicks, symbolFor } = opts;
   const N = rows * cols;
   const mines = new Uint8Array(N);
   const nums = new Uint8Array(N);
@@ -1382,7 +1388,7 @@ export function runPlayGame(opts: {
     const cls = state[i] === 1 ? "b" + nums[i] : state[i] === 2 ? "bf" : state[i] === 3 ? "bq" : "bb";
     td.className = cls;
     td.innerHTML = "";
-    if (vecUse.length) vecSet(i, CELL_VEC_MAP[cls] ?? "cell-normal-solid");
+    if (vecUse.length) vecSet(i, symbolFor ? symbolFor(cls) : (CELL_VEC_MAP[cls] ?? "cell-normal-solid"));
   }
   /* 按下态（练习页 pressPaint 同款：平面下沉底 b0） */
   let pressCell: number | null = null;
@@ -1391,7 +1397,7 @@ export function runPlayGame(opts: {
     const td = cellTd(c);
     td.className = "b0";
     td.innerHTML = "";
-    if (vecUse.length) vecSet(c, "cell-number-0");
+    if (vecUse.length) vecSet(c, symbolFor ? symbolFor("b0") : "cell-number-0");
   }
   function clearPress() {
     if (pressCell !== null && state[pressCell] === 0) paint(pressCell);
@@ -1669,7 +1675,7 @@ export function runPlayGame(opts: {
     td.innerHTML = "";
     if (vecUse.length) {
       const i = (td.parentElement as HTMLTableRowElement).rowIndex * cols + td.cellIndex;
-      vecSet(i, CELL_VEC_MAP[cls] ?? "cell-normal-solid");
+      vecSet(i, symbolFor ? symbolFor(cls) : (CELL_VEC_MAP[cls] ?? "cell-normal-solid"));
     }
   }
   /* ---- 事件绑定（练习页 mousedown/mouseover/mouseup 口径 + 三模式） ---- */
