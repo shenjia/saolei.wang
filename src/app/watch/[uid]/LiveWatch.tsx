@@ -14,12 +14,12 @@
 //   左侧数据统计面板受「数据统计」开关控制（练习页同口径：showStats 只管
 //   paintStatPanel，gresult 从不看它——2026-11-30 00:17 张老师定，此前两面板
 //   绑在同一开关上是首版理解偏差）。
-// · 结算面板「下一局」按钮：队列有未看录像＝金色可点（亮起时开始
-//   倒计时）；倒计时内嵌按钮文本「下一局(3)」——统一 N=3 秒（21:44 张老师定，
-//   原「短踩雷局<15% 3 秒、其余 5 秒」两档收并）；hover 后倒计时停止并从文本
-//   消失，只能手动点击。ended 态下玩家新完一局＝按钮再亮再计时。
-//   2026-12-01 扩：鼠标在结算面板区域内移动（不止按钮）即停倒计时，本轮
-//   只能手动进下一局；「下一局」态按钮文案前加 [空格] 键帽，按空格＝点下一局。
+// · 结算面板「下一局」按钮：队列有未看录像＝金色可点。2026-12-27 张老师定
+//   新口径（废 12-01「碰面板本轮只能手动」）：有候选录像后，鼠标在页面任何
+//   地方连续 3 秒不动就自动进下一局（内嵌按钮文本「下一局(3)」实时倒数
+//   3→2→1）；鼠标移动/点击/触摸/按键则重新计 3 秒静默。起算点取「候选就绪
+//   时刻」与「最近一次全局鼠标活动」的较晚者——本局放完至少给满 3 秒看结算。
+//   试玩弹层打开期间暂停自动倒计时；「下一局」态按钮前加 [空格] 键帽手动切。
 //   主按钮下一行新增「试玩本局」（T）/「下载录像」（D）：试玩＝本页弹层原地
 //   试玩（录像页全屏层同款试玩引擎 runPlayGame，盘面锁死不录不传；Safari 下
 //   跳页导入链路异常已废弃）；下载＝直接保存本局 rep 原始 EVF 文件。
@@ -121,10 +121,9 @@ const EXP_DIM = { x: 30, y: 16 };
    级别、都应保证显示比例不低于 1.71」）：fitZoom 结果与切级别读回的记忆倍率都
    以此兜底；全屏态不受此限（全屏有自己的 fit） */
 const MIN_WINDOW_ZOOM = 1.71;
-/* 「面板悬停＝手动模式」的主动位移阈值（2026-12-04）：结算面板出现后鼠标在面板内
-   移动累计不足此像素＝「面板自己撞上鼠标」而非用户主动悬停，不停倒计时。
-   8px ≈ 手部微抖上限，远小于「把鼠标挪到面板上看数据」的正常行程 */
-const PANEL_HOVER_MOVE_PX = 8;
+/* 「下一局」自动连播静默时长（2026-12-27 张老师定）：有候选录像且鼠标全局连续
+   不动满 3 秒即自动切下一局（替代 12-01「面板内移动停本轮倒计时」口径） */
+const NEXT_AUTO_IDLE_MS = 3000;
 
 /* 刷新续播（2026-11-29 张老师需求「旁观页看到一半原地刷新，feed 还是同一局，
  * 应该续上之前的进度」）。根因：刷新后 played 集清空 → feed 按「played 为空＝
@@ -437,7 +436,6 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   useEffect(() => { lastPlayedIdRef.current = lastPlayedId; }, [lastPlayedId]);
   /* 录像放完时刻（22:29 张老师定倒计时规则）：ended 后 ≤3s 内候选到达
      才出倒计时，>3s 直接连播不出倒计时 */
-  const endedAtRef = useRef<number | null>(null);
   /* 旁观者已看完局数（2026-11-29 张老师需求：看完三局且未关注 → 下一局起播时
      弹关注引导）。只在引擎 onEnd（真正放完）计数——AFK 切局/跳播不算看完 */
   const [endedCount, setEndedCount] = useState(0);
@@ -492,7 +490,7 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     return { w: d.x, h: d.y };
   });
   const [stats, setStats] = useState<ReplayStats | null>(null);
-  const [countdown, setCountdown] = useState<number | null>(null); // null=不倒计时（hover 或无下一局）
+  const [countdown, setCountdown] = useState<number | null>(null); // null=不倒计时（无候选/试玩中/非 ended）
   /* 最近起播过的一局（2026-12-01 张老师需求「试玩本局/下载录像」）：playNext
      起播时登记，结算面板按钮行（试玩/下载）的数据源；raw EVF 字节缓存在
      lastRepBytesRef（仅保留最近一局，试玩/下载命中缓存免二次拉取） */
@@ -1080,7 +1078,6 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         symbolFor: symbolForMain,
         onEnd: () => {
           stopEngine();
-          endedAtRef.current = Date.now(); /* 22:29 张老师定：倒计时 3 秒窗口起点 */
           setPhase("ended");
           setEndedCount((n) => n + 1); /* 旁观者看完一局（关注引导计数） */
           /* 后台「今日旁观」埋点（2026-11-30 张老师定「X局」口径＝看完才计，与此处同一信号）：
@@ -1125,35 +1122,8 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     if (phase === "waiting" && nextRep !== null) void playNext();
   }, [nextRep, phase, playNext]);
 
-  /* 倒计时 tick：每秒递减，归零自动播下一局；hover「下一局」按钮时暂停
-     （张老师 2026-11-27 定：提示消失、只能手动点击） */
-  useEffect(() => {
-    if (countdown === null) {
-      if (countdownTimerRef.current !== null) {
-        clearInterval(countdownTimerRef.current);
-        countdownTimerRef.current = null;
-      }
-      return;
-    }
-    if (countdown <= 0) {
-      setCountdown(null);
-      void playNext();
-      return;
-    }
-    countdownTimerRef.current = window.setInterval(() => {
-      setCountdown((c) => {
-        if (c === null) return null;
-        if (c <= 1) return 0; // 归零：下一轮 effect 触发自动播
-        return c - 1;
-      });
-    }, 1000);
-    return () => {
-      if (countdownTimerRef.current !== null) {
-        clearInterval(countdownTimerRef.current);
-        countdownTimerRef.current = null;
-      }
-    };
-  }, [countdown, playNext]);
+  /* 自动连播倒计时统一由下方「候选就绪 + 全局鼠标静默 3 秒」interval 驱动
+     （2026-12-27 口径，不再按 countdown 每秒重建 interval） */
 
   /* 手动点「下一局」：回 waiting（面板随即隐藏，19:06 张老师定） */
   const onNextClick = useCallback(() => {
@@ -1166,20 +1136,6 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
     setPhase("waiting");
   }, []);
 
-  /* hover 下一局按钮（2026-11-27 14:25 张老师定）：倒计时停止并从按钮
-     文本消失，只能手动点击。hover 后 countdown 恒置 null（onEnd 不再重启
-     ——本轮 effect 依赖 countdown=null 清 interval；离开按钮也不恢复，
-     直到下次 ended） */
-  const onNextHover = useCallback((on: boolean) => {
-    if (on) {
-      hoverHoldRef.current = true; /* hover 保持：pending 不变不复活计时 */
-      if (countdownTimerRef.current !== null) {
-        clearInterval(countdownTimerRef.current);
-        countdownTimerRef.current = null;
-      }
-      setCountdown(null);
-    }
-  }, []);
 
   /* ---- 试玩本局 / 下载录像（2026-12-01 张老师需求）----
      「试玩本局」＝**原地弹层**试玩：录像详情页全屏层同款试玩引擎（runPlayGame，
@@ -1814,74 +1770,58 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
   /* 是否有待播候选（服务端决策结果，19:31 张老师定单条下发） */
   const hasPending = nextRep !== null;
   /* 下一局亮起计时的辅助 ref（见下方 effect：hover 保持/新一轮判定） */
-  const prevPendingRef = useRef(false);
-  const hoverHoldRef = useRef(false);
-  /* 鼠标此刻是否在结算面板区域内（2026-12-01 张老师定「鼠标在结算面板区域内
-     移动就停止倒计时，只能手动进入下一局」）：panel 内 enter/move 置 true、
-     leave 置 false——计数启动 effect 里据此拦住「hover 期间候选到达」的自动
-     重启；配合 hoverHoldRef（本计过一轮停过即整轮手动）
-   *
-   * ⚠️ 「面板撞上鼠标」不算悬停（2026-12-04 张老师报「网页全屏的状态下不能
-   * 倒计时自动下一局，每次都要手动点」根修）：网页全屏时布局是「统计面板 |
-   * 棋盘铺满 | 结算面板」三块横向顶满，结算面板紧贴棋盘右缘（+14px）——观众
-   * 点完全屏/调完倍率鼠标正停在棋盘右半边，一局放完面板**凭空出现在鼠标底下**，
-   * 浏览器随即补派 mouseenter/mousemove → 首版（12-01）onMouseEnter 直接置
-   * panelHoverRef+hoverHoldRef → 倒计时被拦、只能手动。窗口态面板离棋盘远，
-   * 鼠标不常落在那儿，所以只有全屏态「每次都要手动点」。
-   * 判据：面板进入可见态时对鼠标位置拍快照（panelBornMouseRef），面板内
-   * mousemove 与快照比——位移 < PANEL_HOVER_MOVE_PX 视为「面板自己撞上来」
-   * 不置位；真动过才算主动悬停（12-01 语义不变）。enter 不再直接置位 */
-  const panelHoverRef = useRef(false);
-  const panelBornMouseRef = useRef<{ x: number; y: number } | null>(null);
-  const lastMouseRef = useRef<{ x: number; y: number } | null>(null);
+  /* 全局最近一次鼠标/输入活动时间（2026-12-27 张老师定「鼠标没有移动的情况下
+     自动倒计时 3 秒后下一局」）：只写 ref 不触发渲染，鼠标移动零 setState。
+     同时收 mousedown/touchstart/keydown——点「关闭试玩」等不动鼠标仅点击的操作
+     也算活动，避免刚关弹层 0.1s 就被自动切走 */
+  const lastMouseActRef = useRef<number>(Date.now());
   useEffect(() => {
-    const onMove = (e: MouseEvent) => { lastMouseRef.current = { x: e.clientX, y: e.clientY }; };
-    window.addEventListener("mousemove", onMove, { passive: true });
-    return () => window.removeEventListener("mousemove", onMove);
+    const onAct = () => { lastMouseActRef.current = Date.now(); };
+    window.addEventListener("mousemove", onAct, { passive: true });
+    window.addEventListener("mousedown", onAct, { passive: true });
+    window.addEventListener("touchstart", onAct, { passive: true });
+    window.addEventListener("keydown", onAct);
+    return () => {
+      window.removeEventListener("mousemove", onAct);
+      window.removeEventListener("mousedown", onAct);
+      window.removeEventListener("touchstart", onAct);
+      window.removeEventListener("keydown", onAct);
+    };
   }, []);
-  /* 面板出现时拍快照：phase 进 ended 的那一拍记下此刻鼠标坐标（place() 的
-   * 阶梯重测会多次搬动面板，快照只拍一次——以首次进入 ended 为准） */
+  /* 自动下一局倒计时（2026-12-27 张老师定，废 12-01「碰面板本轮只能手动」与
+     11-27「超 3s 到候选直接秒切不出倒计时」）：
+     · 条件：ended + 有候选录像（hasPending）+ 试玩弹层未打开（tryPlay===null）；
+     · 起算点＝max(本轮候选就绪时刻, 最近一次全局活动时刻)——鼠标全程没动也
+       保证结算面板完整展示满 3 秒倒数（3→2→1）再切，绝不 0ms 跳过结算；
+     · 鼠标在页面任何地方移动/点击即把静默起点推到现在，倒数回 3 重新计；
+     · 150ms 节拍读 ref，仅在整秒数字变化时 setCountdown（同值 React 自动 bailout）；
+     · 旧 hoverHoldRef/panelHoverRef 全撤——顺带根治「panelHoverRef 只有
+       onPanelLeave 清、appendChild 搬家丢 leave 后永久卡 true 不再倒计时」bug。 */
   useEffect(() => {
-    if (phase === "ended") panelBornMouseRef.current = lastMouseRef.current ? { ...lastMouseRef.current } : null;
-  }, [phase]);
-  /* 面板内移动：与快照比位移。够大＝主动悬停（置位 + 停表）；不够大＝面板
-   * 撞上来/手抖，不置位。已置位后不再比较（本轮恒手动，与 12-01 一致） */
-  const onPanelMove = useCallback((e: React.MouseEvent) => {
-    if (panelHoverRef.current) return;
-    const born = panelBornMouseRef.current;
-    if (born) {
-      const dx = e.clientX - born.x, dy = e.clientY - born.y;
-      if (dx * dx + dy * dy < PANEL_HOVER_MOVE_PX * PANEL_HOVER_MOVE_PX) return;
+    if (phase !== "ended" || !hasPending || tryPlay !== null) {
+      setCountdown(null);
+      return;
     }
-    panelHoverRef.current = true;
-    onNextHover(true);
-  }, [onNextHover]);
-  const onPanelLeave = useCallback(() => { panelHoverRef.current = false; }, []);
-  /* ended 态下候选到达（2026-11-27 14:54 张老师报：玩家打完新一局「下一局」
-     亮起但没有倒计时）。口径：**按钮亮起即开始计时**——统一 N=3 秒
-     （21:44 张老师定：原「短踩雷局<15% 3 秒、其余 5 秒」的两档收并，5 秒偏长）；
-     hover 停过的同轮不复活，候选出现＝新一轮重启。候选可能晚于 onEnd 才到
-     （服务端选局走轮询），统一在此启动倒计时 */
-  useEffect(() => {
-    if (phase !== "ended") { prevPendingRef.current = hasPending; return; }
-    if (hasPending !== prevPendingRef.current) hoverHoldRef.current = false; /* 新一轮 */
-    prevPendingRef.current = hasPending;
-    if (!hasPending) return;
-    if (hoverHoldRef.current) return; /* hover 保持手动 */
-    if (panelHoverRef.current) return; /* 鼠标仍在结算面板内＝手动模式（2026-12-01 张老师定） */
-    if (countdown !== null) return; /* 已在计时 */
-    /* 倒计时窗口规则（2026-11-27 22:29 张老师定）：上一录像放完 ≤3s 内候选
-       到达 → 照常 3 秒倒计时；>3s 才到 → 不再显示倒计时直接连播（观众等了
-       半天，倒计时纯属折磨） */
-    const endedAt = endedAtRef.current;
-    if (endedAt !== null && Date.now() - endedAt >= 3000) { void playNext(); return; }
-    setCountdown(3);
-  }, [phase, hasPending, countdown, playNext]);
-  /* 「数据统计关＝0.7s 自动连播」已撤（2026-11-30 00:17 张老师定结算面板恒显示
-     后二者必居其一）：面板恒在 → 「下一局」按钮带 3 秒倒计时就在面板上，已覆盖
-     「不看结算直接下一局」的需求；0.7s 抢跑会让面板刚出来就消失、按钮都看不到。
-     连播节奏统一走上方倒计时效果（≤3s 到候选→倒计时 3 / >3s 到→直接连播），
-     与数据统计开关无关 */
+    lastMouseActRef.current = Date.now();
+    setCountdown(Math.ceil(NEXT_AUTO_IDLE_MS / 1000));
+    const timer = window.setInterval(() => {
+      const idleMs = Date.now() - lastMouseActRef.current;
+      const remainMs = NEXT_AUTO_IDLE_MS - idleMs;
+      if (remainMs <= 0) {
+        window.clearInterval(timer);
+        if (countdownTimerRef.current === timer) countdownTimerRef.current = null;
+        setCountdown(null);
+        void playNext();
+        return;
+      }
+      setCountdown(Math.ceil(remainMs / 1000));
+    }, 150);
+    countdownTimerRef.current = timer;
+    return () => {
+      window.clearInterval(timer);
+      if (countdownTimerRef.current === timer) countdownTimerRef.current = null;
+    };
+  }, [phase, hasPending, tryPlay, playNext]);
   // 结算标题级别名随语言（英文站缩写 Beg/Int/Exp，与练习页结算标题同口径）
   const lvName = isEn ? (LIVE_LV_EN[level] ?? level) : (LEVEL_NAMES as Record<string, string>)[level] ?? "";
   /* 比赛剩余时间括号（2026-11-27 21:25 张老师定）：色阶同比赛页——
@@ -2358,15 +2298,10 @@ export function LiveWatch({ uid, host, initiallyLive, metricDists, initialComp, 
         </div>
         {/* 右：结算面板（练习页 .gresult 同款悬浮：标题评级 + 雷达 + 下一局按钮；
             仅 ended 态显示——播放中隐藏，19:06 张老师定）。
-            鼠标在面板区域内主动移动即停倒计时（2026-12-01 张老师定：不止按钮，整块
-            面板——本轮只手动；鼠标停留期间候选到达也不自动重启）。2026-12-04 修：
-            面板在鼠标底下**冒出来**不算悬停（见 panelHoverRef 注释），只有真动过
-            （位移 ≥ PANEL_HOVER_MOVE_PX）才进手动模式 */}
+            2026-12-27 起倒计时改看「全局鼠标静默 3 秒」，面板不再挂 hover/move 拦截 */}
         <div
           className={`gresult live_result${showEnd && stats ? " show" : ""}`}
           ref={resultRef}
-          onMouseMove={onPanelMove}
-          onMouseLeave={onPanelLeave}
         >
           {showEnd && stats && (
             <>
