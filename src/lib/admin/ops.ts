@@ -286,7 +286,8 @@ export type OpResult =
 export const OP_LEVELS: Record<string, AdminLevel> = {
   "user.setStatus": "administrator",
   "user.setRole": "administrator",
-  "user.resetPassword": "administrator",
+  // 重置密码（2026-12-29 张老师定）：普通管理员可重置普通玩家；目标角色限制在 dispatch 内校验
+  "user.resetPassword": "manager",
   "user.delete": "administrator",
   // 账户合并（2026-11-01 张老师需求）：全数据并入目标账户后注销源账户；不可逆重操作，超管专属
   "user.merge": "administrator",
@@ -419,7 +420,11 @@ export async function runOp(
   const level = OP_LEVELS[op];
   if (!level) return { ok: false, error: `未知操作：${op}` };
   const allowed = level === "administrator" ? actor.role === USER_ROLE.ADMINISTRATOR : isManager(actor.role);
-  if (!allowed) return { ok: false, error: "权限不足：该操作仅超级管理员可用" };
+  if (!allowed)
+    return {
+      ok: false,
+      error: level === "administrator" ? "权限不足：该操作仅超级管理员可用" : "权限不足：该操作仅管理员可用",
+    };
 
   const res = await dispatch(op, params, actor);
   if (res.ok) {
@@ -741,6 +746,11 @@ async function dispatch(
       if (!id) return { ok: false, error: "参数错误：缺少玩家 ID" };
       const auth = await prisma.userAuth.findUnique({ where: { id: BigInt(id) } });
       if (!auth) return { ok: false, error: "该玩家没有账号记录" };
+      // 普通管理员（role 10）只能重置普通用户（role 0）密码，不能动自己或其他管理员/超管账号；
+      // 超管（role 100）不受目标角色限制（2026-12-29 张老师定）
+      if (actor.role !== USER_ROLE.ADMINISTRATOR && auth.role !== USER_ROLE.PLAYER) {
+        return { ok: false, error: "权限不足：管理员只能重置普通用户的密码" };
+      }
       const given = toText(p.password, 32);
       // 未指定则生成 10 位随机密码（去掉易混字符 0/O/1/l/I）
       const password = given || randomPassword(10);

@@ -58,6 +58,31 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
   /* 2026-10-27 张老师实测：看自己的详情页也要能解除反作弊标记——处置面板本人也渲染，
      但隐藏自伤性操作（封禁/改管理员/注销），防自杀式误操作守卫收窄到操作级 */
   const isSelf = u.id === session?.uid;
+  // 普通管理员（role 10）也可重置普通用户（role 0）密码；重置表单在超管「账号处置」卡内
+  // 与管理员独立卡片间复用（2026-12-29 张老师定）
+  const showManagerReset = !isSuper && u.role === USER_ROLE.PLAYER;
+  const resetPasswordForm = (
+    <>
+      <AdminForm
+        op="user.resetPassword"
+        params={{ id: u.id }}
+        layout="row"
+        fields={[
+          {
+            name: "password",
+            label: "重置密码",
+            placeholder: "留空则随机生成 10 位",
+            width: "search",
+          },
+        ]}
+        submitLabel="执行重置"
+        confirm={`确认重置「${u.chineseName}」的密码？旧密码立即失效，全部已登录设备将被吊销。`}
+      />
+      <div className="admin_hint" style={{ marginTop: 8 }}>
+        重置结果（含新密码）会以气泡提示显示，请复制后转告玩家；同时会使所有未过期的找回密码链接失效、吊销该玩家全部已登录会话（需重新登录）。操作日志只留「已重置」事实，不记密码明文。
+      </div>
+    </>
+  );
 
   return (
     <>
@@ -258,8 +283,8 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
 
       {/* ---------- 发送系统通知（manager 及以上）+ 账号处置（仅超管）----------
           2026-10-23 张老师要求：并排放置，通知在左、处置在右（ops_notify 栅格）；
-          非超管视角无处置面板，通知卡单独一行（栅格单卡自动占满） */}
-      <div className={`admin_grid${isSuper ? " ops_notify" : ""}`}>
+          非超管视角无账号处置面板；目标是普通用户时右侧给「重置密码」卡（2026-12-29） */}
+      <div className={`admin_grid${isSuper || showManagerReset ? " ops_notify" : ""}`}>
         <AdminCard title="发送系统通知">
           <AdminForm
             op="user.sendSystemMessage"
@@ -429,24 +454,14 @@ export default async function AdminUserDetailPage({ params }: { params: Promise<
                 confirm={`确认吊销「${u.chineseName}」的全部已登录会话？该玩家所有已登录设备将在 1 分钟内被迫退出（含可能的盗号者），需重新登录；不动密码不封号。`}
               />
             )}
-            <AdminForm
-              op="user.resetPassword"
-              params={{ id: u.id }}
-              layout="row"
-              fields={[
-                {
-                  name: "password",
-                  label: "重置密码",
-                  placeholder: "留空则随机生成 10 位",
-                  width: "search",
-                },
-              ]}
-              submitLabel="执行重置"
-              confirm="确认重置该玩家密码？旧密码立即失效。"
-            />
-            <div className="admin_hint" style={{ marginTop: 8 }}>
-              重置结果（含新密码）会以气泡提示显示，请复制后转告玩家；同时会使所有未过期的找回密码链接失效、吊销该玩家全部已登录会话（需重新登录）。操作日志只留「已重置」事实，不记密码明文。
-            </div>
+            {resetPasswordForm}
+          </AdminCard>
+        )}
+
+        {/* 普通管理员视角：普通用户单独给「重置密码」卡（账号处置其余项仍仅超管） */}
+        {showManagerReset && (
+          <AdminCard title="重置密码" more="普通管理员可重置普通用户密码，全部操作记入日志">
+            {resetPasswordForm}
           </AdminCard>
         )}
       </div>
