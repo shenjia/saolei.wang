@@ -126,6 +126,10 @@ export interface NewsItem {
    *  「24小时内第N次」；被合并掉的更早各条不进首页行集（newsHomeExtraSql）；未过 3BV/s 全站前 500 名闸的
    *  3BV/s 纪录行同样不进首页 */
   recordTimes24h: number;
+  /** 首页同人合并行的累计提升幅度（score 域千分制原值：毫秒 / 3BV/s×1000，2026-12-29 张老师定）：
+   *  recordTimes24h>1 时带出——xN 行变动幅度取窗口内同项（od 相同）合并各条提升幅度之和，
+   *  而非仅最新一条；未合并/非首页口径不带 */
+  recordDelta24h?: number;
   /** 头条 BV 极值行（2026-12-12 张老师定）：该行因「级别全站 3BV 最大/最小录像」进头条时
    *  换形态渲染「刷新了 最大高级BV纪录 275」，成绩位显示 BV 数字（无提升值/SUB 标签）；
    *  仅头条板块带出（含 2026-12-13 起 ② 独立 video 路的合成行；getNews 路径恒 undefined） */
@@ -641,10 +645,11 @@ const RANKING_SNAPSHOT_TTL = 600;
 // v7=12-15 窗口改「过滤口径产出+渐进翻倍」；v8=12-15 四修窗口 7 天放宽到 30 天；
 // v10=12-23 首页白名单扩入 STNB 纪录新闻（type=60，张老师需求）——行集变必须升键。
 // v11=12-25 NF 纪录动态入流 + 同人合并 NF 同键隔离（NF 行不与 flag 行互并）——行集变必须升键。
+// v12=12-29 行载荷变：STNB 3 位小数精确值 crx/orx + xN 合并行提升幅度和 recordDelta24h（张老师定）。
 export async function getHomeNews(salt = "", limit = HOME_NEWS_NUMBER): Promise<NewsItem[]> {
   if (limit !== HOME_NEWS_NUMBER) return getNews({ limit, home: true }); // 非默认 limit 无既有调用方，防御性直查
   return readBoard(
-    "home-news-live-v11",
+    "home-news-live-v12",
     () => getNews({ limit, home: true }),
     salt,
     REVALIDATE_HOME_CACHE
@@ -661,6 +666,7 @@ export async function getNewbies(salt = "", limit = HOME_NEWBIE_NUMBER): Promise
 // 演进史：v2=12-15 新闻流窗口化；v4=12-15 四修窗口 7 天放宽到 30 天；
 // v6=12-23 白名单扩入 STNB 纪录新闻（type=60）——阶段档行集同变，必须升键。
 // v7=12-25 NF 纪录动态入流 + 同人合并 NF 同键隔离——阶段档行集同变，必须升键。
+// v8=12-29 行载荷变：STNB 3 位小数精确值 + xN 提升幅度和（张老师定）。
 export async function getHomeNewsFeed(
   salt: string,
   stage: FeedStage,
@@ -672,7 +678,7 @@ export async function getHomeNewsFeed(
     return getNews({ limit, home: true, stage });
   }
   return readBoard(
-    `home-news-stage-v7:${stage}`,
+    `home-news-stage-v8:${stage}`,
     () => getNews({ limit, home: true, stage }),
     salt,
     REVALIDATE_HOME_CACHE
@@ -940,6 +946,42 @@ function newsTimesMap(rows: { id: bigint; times?: bigint | null }[]): Map<number
       .filter((r) => r.times !== undefined && r.times !== null)
       .map((r) => [N(r.id), N(r.times as bigint)] as [number, number])
   );
+}
+
+/** 合并行提升幅度之和批量查询（2026-12-29 张老师定：xN 行变动幅度＝多项之和而非最后一次）。
+ *  只对当前页 recordTimes24h>1 的破纪录行补查一次（外层 n.id IN 主键点查）；
+ *  同伴窗口/可见性条件与 newsRecordTimesSql 完全同款（复用 newsMergePeerSql），
+ *  另限 details.od 与本行相同——同项（time 或 3bvs）才累加，跨单位不混加。
+ *  单条提升取 ABS(cr-or)（与渲染层 formatDelta 绝对量同口径），返回 score 域千分制原值之和。 */
+async function fetchMergedDeltaSum(
+  ids: number[],
+  stage: FeedStage | "",
+  gate: HomeBvsGate
+): Promise<Map<number, number>> {
+  const map = new Map<number, number>();
+  if (!ids.length) return map;
+  const join = stage ? " LEFT JOIN video_info vi3 ON vi3.id = n3.reference" : "";
+  const peer = newsMergePeerSql(stage, "n3", "vi3", gate);
+  const cr3 = newsCrSql("n3");
+  const or3 = newsOrNumSql("n3");
+  const sub =
+    `(SELECT COALESCE(SUM(ABS(${cr3} - ${or3})), 0) FROM news n3${join}` +
+    ` WHERE n3.user = n.user AND ${peer.sql}` +
+    ` AND n3.create_time >= n.create_time - ${NEWS_MERGE_WINDOW} AND n3.create_time <= n.create_time` +
+    ` AND (n3.create_time < n.create_time OR (n3.create_time = n.create_time AND n3.id <= n.id))` +
+    ` AND ${newsFieldSql("n3", "lv")} = ${newsFieldSql("n", "lv")}` +
+    ` AND ${newsFieldSql("n3", "od")} = ${newsFieldSql("n", "od")})`;
+  const inMarks = ids.map(() => "?").join(",");
+  const rows = await prisma.$queryRawUnsafe<{ id: bigint; dsum: unknown }[]>(
+    `SELECT n.id AS id, ${sub} AS dsum FROM news n WHERE n.id IN (${inMarks})`,
+    ...peer.params,
+    ...ids.map((id) => BigInt(id))
+  );
+  for (const r of rows) {
+    const v = Number(r.dsum ?? 0);
+    if (v > 0) map.set(N(r.id), v);
+  }
+  return map;
 }
 
 // ---------- 首页头条板块（2026-12-12 四类新口径 + 全部/纪录/比赛筛选器；
@@ -1812,11 +1854,12 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
 //        自渲染删除），行结构变升键。
 //    v28：2026-12-25 张老师需求「NF TOP10 也有金标」——news 行带 nf（vi.noflag）、
 //        row.top 加 nf 位，NF 盘金标名次/文案切 NF 榜池（user_scores_nf），行结构变升键。
+//    v30：2026-12-29 张老师定 STNB 成绩 3 位小数——news 回填携带精确 STNB（crx），行载荷变升键。
 /** 首页头条板块（2026-12-12 四类口径）：rows=全部档统一动态排序前 9；
  *  subRows=晋升档独立列表（SUB 候选同算法重排前 9，12-12 五轮定）；
  *  compRows=比赛档独立列表（③⑤⑥按动态时刻倒序前 9，不与新闻抢席位） */
 export async function getHomeHeadlines(salt = ""): Promise<{ rows: HeadlineRow[]; subRows: HeadlineRow[]; compRows: HeadlineRow[] }> {
-  return readBoard("home-headlines-v29", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
+  return readBoard("home-headlines-v30", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
 }
 registerPreheat("home-headlines", REVALIDATE_HOME_CACHE, () => getHomeHeadlines());
 
@@ -2100,6 +2143,7 @@ export async function getNews(opts: {
   // 成绩类动态带出关联录像 real_time（2026-10-30）：双破录像的 3bvs 纪录行动态
   // details 不带时间成绩，军衔评定需按录像 real_time 判「本盘之后实际最好成绩」
   const recordVideoRt = new Map<number, number>();
+  const recordVideoB3 = new Map<number, number>();
   {
     const recordTypes: number[] = [NEWS_TYPE.PERSON_RECORD, NEWS_TYPE.AREA_RECORD, NEWS_TYPE.NATION_RECORD, NEWS_TYPE.STNB_RECORD];
     const recordRefs: number[] = [
@@ -2113,9 +2157,62 @@ export async function getNews(opts: {
     if (recordRefs.length) {
       const vids = await prisma.videoInfo.findMany({
         where: { id: { in: recordRefs.map(BigInt) } },
-        select: { id: true, realTime: true },
+        select: { id: true, realTime: true, board3bv: true },
       });
-      for (const v of vids) recordVideoRt.set(N(v.id), v.realTime);
+      for (const v of vids) {
+        recordVideoRt.set(N(v.id), v.realTime);
+        recordVideoB3.set(N(v.id), v.board3bv);
+      }
+    }
+  }
+  // 首页合并行提升幅度之和（xN 行用）：仅首页口径且本页真有合并行时才补查一次
+  const mergedRecordIds: number[] = [];
+  if (opts.home) {
+    for (const r of rows) {
+      if (r.type === NEWS_TYPE.PERSON_RECORD && newsRowTimes(r, opts.times24h) > 1) {
+        mergedRecordIds.push(N(r.id));
+      }
+    }
+  }
+  const mergedDeltaMap = mergedRecordIds.length
+    ? await fetchMergedDeltaSum(mergedRecordIds, opts.stage ?? "", await getHomeBvsGate())
+    : new Map<number, number>();
+  // 存量 STNB 纪录新闻（2026-12-29 前写入，details 无 orx）旧成绩精确值补算：
+  // 按 m.stnb 一位小数原值 ±0.05 走 video_metrics_stnb_idx 极窄区间（EXPLAIN 实测 ~20 索引行、
+  // v/vi 主键 eq_ref），取该区间的最大值录像（即原 MAX(stnb) 那盘）现算 stnbExactOf。
+  // 新写入点 stnbnews.ts 已直接落 orx，存量翻篇后本查询自然归零调用。
+  const legacyOrxMap = new Map<number, number>();
+  {
+    const legacyRows = rows
+      .filter((r) => {
+        if (r.type !== NEWS_TYPE.STNB_RECORD) return false;
+        const d = safeJson(r.detailsData);
+        return Number(d.or ?? 0) > 0 && !(typeof d.orx === "number" && (d.orx as number) > 0);
+      })
+      .slice(0, 30);
+    if (legacyRows.length) {
+      const found = await Promise.all(
+        legacyRows.map(async (r) => {
+          const d = safeJson(r.detailsData);
+          const or1 = Number(d.or ?? 0);
+          const lv = typeof d.lv === "string" ? d.lv : "";
+          const cand = await prisma.$queryRaw<{ b3: number | null; rt: number | null }[]>`
+            SELECT vi.board_3bv AS b3, vi.real_time AS rt
+            FROM video_metrics m
+            JOIN video v ON v.id = m.id
+            JOIN video_info vi ON vi.id = m.id
+            WHERE m.stnb >= ${or1 - 0.05} AND m.stnb <= ${or1 + 0.05}
+              AND v.\`user\` = ${r.user} AND v.level = ${lv} AND m.id <> ${r.reference}
+              AND v.status = ${VIDEO_STATUS.REVIEWED} AND vi.board_3bv >= ${MIN_3BV_FOR_STNB} AND vi.no_record = 0
+            ORDER BY m.stnb DESC, m.id ASC
+            LIMIT 1
+          `;
+          const c = cand[0];
+          const ex = c?.b3 && c.rt ? stnbExactOf(lv, c.b3, c.rt) : 0;
+          return ex > 0 ? ([N(r.id), ex] as const) : null;
+        })
+      );
+      for (const item of found) if (item) legacyOrxMap.set(item[0], item[1]);
     }
   }
   const authors = await usersByIds([...new Set(rows.map((r) => N(r.user)))]);
@@ -2296,6 +2393,24 @@ export async function getNews(opts: {
       (r.type === NEWS_TYPE.FOLLOW || r.type === NEWS_TYPE.UNFOLLOW) && N(r.reference) > 0
         ? followeeMap.get(N(r.reference)) ?? null
         : null;
+    // STNB 纪录新闻 3 位小数精确值注入 details（不改动 or/cr 原字段，兼容军衔/后台/标题闸）：
+    // crx 恒由本盘 video_info.board_3bv + real_time 现算 stnbExactOf（免对落库 1 位值补零尾）；
+    // orx 优先新行自带值，缺省用上方存量补算值。
+    let outDetails = d;
+    if (r.type === NEWS_TYPE.STNB_RECORD) {
+      const lv = typeof d.lv === "string" ? d.lv : "";
+      const b3 = recordVideoB3.get(N(r.reference)) ?? 0;
+      const rt = recordVideoRt.get(N(r.reference)) ?? 0;
+      const exCr = b3 > 0 && rt > 0 ? stnbExactOf(lv, b3, rt) : 0;
+      const exOr =
+        legacyOrxMap.get(N(r.id)) ??
+        (typeof d.orx === "number" && (d.orx as number) > 0 ? (d.orx as number) : 0);
+      outDetails = {
+        ...d,
+        ...(exCr > 0 ? { crx: exCr } : {}),
+        ...(exOr > 0 ? { orx: exOr } : {}),
+      };
+    }
     return {
       id: N(r.id),
       type: r.type,
@@ -2303,9 +2418,10 @@ export async function getNews(opts: {
       expTime: N(r.expTime),
       videoRealTime: recordVideoRt.get(N(r.reference)) ?? 0,
       reference: N(r.reference),
-      details: d,
+      details: outDetails,
       createTime: N(r.createTime),
       recordTimes24h: newsRowTimes(r, opts.times24h),
+      recordDelta24h: mergedDeltaMap.get(N(r.id)),
       author: authors.get(N(r.user)) ?? null,
       authorTitles: pairList[i] ?? null,
       videoOwner: owner,

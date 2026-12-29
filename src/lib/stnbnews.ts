@@ -28,6 +28,7 @@
 import { prisma } from "./db";
 import { NEWS_TYPE, MIN_3BV_FOR_STNB, VIDEO_STATUS } from "./config";
 import { publishNews } from "./news";
+import { stnbExactOf } from "./format";
 
 type Tx = Parameters<Parameters<typeof prisma.$transaction>[0]>[0];
 type Db = typeof prisma | Tx;
@@ -46,7 +47,7 @@ export async function publishStnbRecordNewsIfNeeded(db: Db, videoId: number): Pr
         where: { id },
         select: { user: true, level: true, createTime: true, status: true },
       }),
-      db.videoInfo.findUnique({ where: { id }, select: { board3bv: true, noRecord: true } }),
+      db.videoInfo.findUnique({ where: { id }, select: { board3bv: true, realTime: true, noRecord: true } }),
       db.videoMetrics.findUnique({ where: { id }, select: { stnb: true } }),
     ]);
     if (!v || !info || !m) return;
@@ -56,14 +57,16 @@ export async function publishStnbRecordNewsIfNeeded(db: Db, videoId: number): Pr
     if (info.board3bv < MIN_3BV_FOR_STNB) return; // 2026-12-23 张老师定：3BV<10 的图 STNB 不算
     const uid = BigInt(v.user);
     // ② 个人纪录（严格更优）：本人该级别其余过审胜局的最好 STNB
-    const prevRows = await db.$queryRaw<{ best: number | null }[]>`
-      SELECT MAX(m2.stnb) AS best
+    const prevRows = await db.$queryRaw<{ best: number | null; b3: number | null; rt: number | null }[]>`
+      SELECT m2.stnb AS best, vi2.board_3bv AS b3, vi2.real_time AS rt
       FROM video_metrics m2
       JOIN video v2 ON v2.id = m2.id
       JOIN video_info vi2 ON vi2.id = v2.id
       WHERE v2.\`user\` = ${uid} AND v2.level = ${level} AND v2.id <> ${id}
         AND v2.status = ${VIDEO_STATUS.REVIEWED} AND m2.stnb > 0
         AND vi2.board_3bv >= ${MIN_3BV_FOR_STNB} AND vi2.no_record = 0
+      ORDER BY m2.stnb DESC, m2.id ASC
+      LIMIT 1
     `;
     const prev = prevRows[0]?.best ?? 0;
     if (!(m.stnb > prev)) return;
@@ -94,7 +97,18 @@ export async function publishStnbRecordNewsIfNeeded(db: Db, videoId: number): Pr
       userId: Number(v.user),
       expTimeOverride: snap,
       reference: videoId,
-      details: { lv: level, od: "stnb", or: prev, cr: m.stnb, top: rank, nf: 0 },
+      // crx/orx＝未舍入精确 STNB（2026-12-29 张老师定动态/新闻/头条显 3 位小数；
+      // or/cr 保留原 1 位落库口径，展示层优先取 crx/orx 经 stnbExactOf 现算值）
+      details: {
+        lv: level,
+        od: "stnb",
+        or: prev,
+        cr: m.stnb,
+        crx: stnbExactOf(level, info.board3bv, info.realTime) || m.stnb,
+        orx: (prevRows[0]?.b3 ? stnbExactOf(level, prevRows[0].b3, prevRows[0].rt ?? 0) : 0) || prev,
+        top: rank,
+        nf: 0,
+      },
       createTime: Number(v.createTime),
     });
   } catch {

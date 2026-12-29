@@ -78,6 +78,9 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
     vn?: string;
     /** STNB 纪录新闻（type=60）：写入时刻的全站名次（严格更优数+1，lib/stnbnews.ts 快照） */
     top?: number;
+    /** STNB 未舍入精确原值（cr 新成绩 / or 旧成绩；queries.getNews / stnbnews 注入，2026-12-29 3 位小数口径） */
+    crx?: number;
+    orx?: number;
   };
   // BV 收集动态（type=57，2026-11-19）：kind=first 首收（绿✓下标）/ kind=pb 破本BV最好成绩
   const isBv = news.type === NEWS_TYPE.BV_RECORD;
@@ -148,6 +151,17 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
       extra.style.display = "";
     };
   }, []);
+
+  // 合并行提升幅度（2026-12-29 张老师定）：xN（recordTimes24h>1）时取窗口内同项各条提升幅度之和
+  // （服务端 recordDelta24h，score 域千分制原值），不再只显示最后一次的提升值
+  const personDeltaText =
+    news.recordTimes24h > 1 && typeof news.recordDelta24h === "number"
+      ? (news.recordDelta24h / 1000).toFixed(3)
+      : formatDelta(d.od ?? "time", d.or ?? 0, d.cr ?? 0);
+  // STNB 3 位小数（2026-12-29 张老师定）：优先取未舍入精确值 crx/orx（非对 1 位值补零尾），
+  // 旧缓存载荷未带 crx 时退化 cr/or 兜底仍显 3 位
+  const stnbCr = typeof d.crx === "number" && d.crx > 0 ? d.crx : (d.cr ?? 0);
+  const stnbOr = typeof d.orx === "number" && d.orx > 0 ? d.orx : (d.or ?? 0);
 
   return (
     <tr>
@@ -258,7 +272,7 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
                     <span className="record_extra" ref={extraRef}>
                       <span className="delta">
                         <DeltaArrow dir={(d.od ?? "time") === "time" ? "down" : "up"} />
-                        {formatDelta(d.od ?? "time", d.or!, d.cr!)}
+                        {personDeltaText}
                       </span>
                       {/* SUB 大关标签（2026-10-16 张老师定；2026-10-25 SUB60 以下改 5s 一档）：
                           高级时间破纪录跨过整数大关时显示（≥60 每 10s、<60 每 5s 一档），
@@ -300,7 +314,7 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
         {/* STNB 纪录新闻（type=60，2026-12-23 张老师需求）：个人 STNB 纪录且进该级别
             全站 TOP200（rating 页同源池，写入点 stnbnews.ts 定名次）才发——「额外」于
             时间/3BV/s 纪录动态，不参与同人合并（recordTimes24h 恒 0）。
-            渲染同破纪录行形态：STNB 原值一位小数（全站 fmtMetric 口径）、
+            渲染同破纪录行形态：STNB 成绩与提升值均 3 位小数（未舍入精确值，2026-12-29 张老师定）、
             提升值 ▲（STNB 越高越强）。行尾金标=头条板块经 topTag prop 显示
             （快照 top 由 queries 层并入 row.top，≤10 才挂标）——快照不再在此
             自渲染（2026-12-24 张老师定：新闻流不出现任何 TOP 标签） */}
@@ -314,13 +328,13 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
               {tr("STNB纪录")}
             </span>
             <Link href={`/video/${news.reference}`} target="_blank" prefetch={false} className="score record_score">
-              {(d.cr ?? 0).toFixed(1)}
+              {stnbCr.toFixed(3)}
             </Link>
             {(d.or ?? 0) > 0 && (
               <span className="record_extra" ref={extraRef}>
                 <span className="delta">
                   <DeltaArrow dir="up" />
-                  {Math.abs((d.cr ?? 0) - (d.or ?? 0)).toFixed(1)}
+                  {Math.abs(stnbCr - stnbOr).toFixed(3)}
                 </span>
               </span>
             )}
