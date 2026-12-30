@@ -290,28 +290,27 @@ export function TourEventsFeed({
                       {/* 提升箭头按 metric 方向（desc=true 越大越好→up，否则 down）；
                           2026-11-22 张老师定（crossings1 张一零判例）：成绩下降也发动态——
                           下降行渲染反向灰箭头（.delta.worse），数字与气泡照常。
-                          digit_count：次数差为整数，直接显示差值不除 1000（2026-12-18） */}
-                      {scoreDesc ? e.totalMs > e.prevTotalMs : e.totalMs < e.prevTotalMs ? (
+                          ⚠️ 2026-12-30 判例修复：三元条件表达式必须整体加括号——原写
+                          scoreDesc ? A>B : A<B ? (...) : ... 因 ?: 右结合被解析成
+                          scoreDesc ? (A>B) : (...)，scoreDesc=true 时整个表达式只返回
+                          布尔值 true/false（React 不渲染布尔），导致 digit_count/STNB/3BVS
+                          等「越大越好」比赛所有成绩动态从来不显示提升/下降幅度（new2027 实证）。
+                          提升值格式同新闻流 formatDelta（2026-12-30 张老师定）：固定 3 位小数保留尾零；
+                          digit_count：次数差为整数，直接显示差值不除 1000（2026-12-18）。
+                          首批成绩无上一批基准（prevTotalMs=null）不显示提升值，同新闻流首创行。 */}
+                      {(scoreDesc ? e.totalMs > e.prevTotalMs : e.totalMs < e.prevTotalMs) ? (
                         <span className="delta">
                           <DeltaArrow dir={scoreDesc ? "up" : "down"} />
                           {scoreMode === "digit_count"
                             ? String(Math.abs(e.totalMs - e.prevTotalMs))
-                            : Math.abs(e.totalMs - e.prevTotalMs) / 1000 <= 0
-                              ? "0"
-                              : (Math.abs(e.totalMs - e.prevTotalMs) / 1000)
-                                  .toFixed(3)
-                                  .replace(/\.?0+$/, "")}
+                            : (Math.abs(e.totalMs - e.prevTotalMs) / 1000).toFixed(3)}
                         </span>
-                      ) : scoreDesc ? e.totalMs < e.prevTotalMs : e.totalMs > e.prevTotalMs ? (
+                      ) : (scoreDesc ? e.totalMs < e.prevTotalMs : e.totalMs > e.prevTotalMs) ? (
                         <span className="delta worse">
                           <DeltaArrow dir={scoreDesc ? "down" : "up"} />
                           {scoreMode === "digit_count"
                             ? String(Math.abs(e.totalMs - e.prevTotalMs))
-                            : Math.abs(e.totalMs - e.prevTotalMs) / 1000 <= 0
-                              ? "0"
-                              : (Math.abs(e.totalMs - e.prevTotalMs) / 1000)
-                                  .toFixed(3)
-                                  .replace(/\.?0+$/, "")}
+                            : (Math.abs(e.totalMs - e.prevTotalMs) / 1000).toFixed(3)}
                         </span>
                       ) : null}
                     </>
