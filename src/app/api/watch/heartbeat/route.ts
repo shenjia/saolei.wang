@@ -8,7 +8,7 @@
 
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
-import { heartbeat, activeViewersWithNames, viewerCount } from "@/lib/live-rep";
+import { heartbeat, activeViewersWithNames, viewerCount, touchStreamerViewerDisplay } from "@/lib/live-rep";
 import { LEVELS, type VideoLevel } from "@/lib/config";
 import { liveUnder16Of } from "@/lib/live-age";
 
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   if (!liveEnabled()) return NextResponse.json({ error: "Not Found" }, { status: 404 });
   const session = await getSession();
   if (!session) return NextResponse.json({ error: "请先登录" }, { status: 401 });
-  let body: { gameId?: unknown; level?: unknown; final?: unknown; allow?: unknown; compId?: unknown; compEnd?: unknown };
+  let body: { gameId?: unknown; level?: unknown; final?: unknown; allow?: unknown; compId?: unknown; compEnd?: unknown; inGame?: unknown };
   try {
     body = await req.json();
   } catch {
@@ -53,6 +53,11 @@ export async function POST(req: Request) {
     : undefined;
   const result = await heartbeat(session.uid, body.gameId, level, final, allow, compId, compEnd);
   if (!result.ok) return NextResponse.json({ error: result.error || "心跳失败" }, { status: 400 });
+  /* 观众减少局内压住、局终统一释放（2026-12-30 张老师定）：inGame=true 对局进行中
+     展示名单只增不减（新观众仍即时加入）；inGame=false（局终 final / 结算面板心跳）
+     立即清除离场者。旧客户端不带 inGame 按 false 处理（退回原口径）。不受 allow 闸
+     影响——allow=false 时只是响应不返回名单，底层展示状态照常结算防残留。 */
+  touchStreamerViewerDisplay(session.uid, body.inGame === true);
   /* 观众数（2026-11-27 14:12 张老师需求）：练习页「自定义」tab 变「x人旁观」
       ——非 0 时客户端换文案（live=true 且 allow 才有意义；关旁观/离线恒 0） */
   const viewers = allow ? viewerCount(session.uid) : 0;

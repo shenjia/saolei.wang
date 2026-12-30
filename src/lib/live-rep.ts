@@ -103,18 +103,23 @@ function dropSnapCache(uid: number, gameId: string) {
  * feed 路由每次被粉丝拉取时上报（feedViewerTouch）；心跳响应带回
  * viewers（练习页「自定义」tab 变「x人旁观」）。内存单例（dev 单进程
  * 足够，不落盘）：key＝`<被旁观玩家uid>:<观众uid>` → { first, last }，
- * 超过 VIEWER_TTL_MS 的对子视为离场（名单/计数口径不变）；离场后宽限
- * VIEWER_GRACE_MS 内回来沿用原 first（气泡「真实旁观时长」，2026-11-30），
- * 超宽限才清档；viewerCount 按被旁观玩家聚合去重。
+ * 超过 VIEWER_TTL_MS 的对子视为离场；离场后宽限 VIEWER_GRACE_MS 内回来
+ * 沿用原 first（气泡「真实旁观时长」，2026-11-30），超宽限才清档；
+ * 对外展示的名单/人数统一走 displayedViewerSessions（见下方对局保留层）。
  * ⚠️ 单例必须挂 globalThis（2026-11-27 15:15 实证）：Turbopack dev 下
  * page bundle 与 API route bundle 各自实例化本模块，模块级变量不互通
  * （feed touch 写入、user page SSR 读到 0）——globalThis 强制跨 bundle
  * 共享同一 Map。 */
-const VIEWER_TTL_MS = 15_000;
+/* 判活 TTL＝75s（2026-12-30 由 15s 上调）：Chrome 对隐藏 >5min 的后台标签页做
+ * 密集定时器节流，把旁观页 setInterval(3000) 的 feed 轮询压成 60s 一跳（实测生产
+ * 日志间隔精确 59–62s 且对齐每分钟固定秒数）。15s TTL 会把一直开着的后台观众
+ * 每 60s 误判成「进场 15s → 离场 45s」循环弹「XX来了」。75s 大于节流周期并留余量，
+ * 后台挂着的观众不再误掉线；真关页的人由对局保留层在局终统一摘除。 */
+const VIEWER_TTL_MS = 75_000;
 /** 断档宽限（2026-11-30 张老师定「气泡改成真实旁观时长」）：心跳断档超 VIEWER_TTL_MS
  *  即离场（名单/人数不再含他，判活口径不变），但**宽限期内回来沿用原 first**——
- *  后台标签页被浏览器节流、网络抖动、短暂离开页面都不算「重新旁观」，气泡里的
- *  「已旁观 N 分钟」不归 1 重走；断档超宽限才真正清档，再看算新一轮 */
+ *  网络抖动、短暂离开页面都不算「重新旁观」，气泡里的「已旁观 N 分钟」不归 1 重走；
+ *  断档超宽限才真正清档，再看算新一轮 */
 const VIEWER_GRACE_MS = 5 * 60_000;
 /** 观众在场记录：last＝最近一次拉 feed 的时刻（TTL 判活），first＝本轮连续
  *  在场的起始时刻（旁观时长口径，2026-11-28 张老师定）。离场超 TTL 即出名单，
@@ -147,10 +152,10 @@ export function feedViewerTouch(streamerUid: number, viewerUid: number): void {
   }
 }
 
-/** 当前活跃观众 uid（被旁观玩家侧名单气泡用）——与 viewerCount 共用同一 Map、同一 TTL，
+/** 当前活跃观众 uid（被旁观玩家侧名单气泡用）——与 viewerCount 共用同一展示名单、同一 TTL，
  *  不在线观众不会出现在名单里；数组按 uid 升序，最终展示顺序由名单接口按军衔排。 */
 export function activeViewerIds(streamerUid: number): number[] {
-  return activeViewerSessions(streamerUid).map((s) => s.uid);
+  return displayedViewerSessions(streamerUid).map((s) => s.uid);
 }
 
 /** 当前活跃观众及其连续在场起始时刻（名单气泡「旁观 N 分钟」用）——与 activeViewerIds
@@ -167,9 +172,90 @@ export function activeViewerSessions(streamerUid: number): { uid: number; firstA
   return out.sort((a, b) => a.uid - b.uid);
 }
 
-/** 当前观众数（被旁观玩家侧：心跳响应带回）——按被旁观玩家聚合最近活跃的独立观众 */
+/** 当前观众数（被旁观玩家侧：心跳响应带回）——与展示名单 displayedViewerSessions 同一口径 */
 export function viewerCount(streamerUid: number): number {
-  return activeViewerIds(streamerUid).length;
+  return syncViewerDisplay(streamerUid, false).size;
+}
+
+/* ---- 展示名单对局保留层（2026-12-30 张老师定）----
+ * 张老师原话：「新观众可以及时显示，观众离开，就算真的检测到了，也应该等到这一局完了
+ * 后再显示，不要在对局过程中减少观众人数」。
+ * 口径：
+ *  1) 新观众（在 75s 活跃表内）合并进展示名单即刻生效——所有读路径（心跳、feed、
+ *     hover 名单、在线练习列表人数）共享同一张 displayed 表，天然一致；
+ *  2) 对局进行中（心跳带 inGame=true）只增不减：离场者保留在展示名单里（firstAt 也
+ *     沿用首次进入时刻，回来不归零）；非心跳读路径只合并不删（唯一天然释放条件是
+ *     心跳报告本局已结束，或下方安全兜底）；
+ *  3) 局终/结算期心跳（inGame=false，含 final 心跳与结算面板前 3 分钟每 3s 心跳）到达时
+ *     立即把展示名单清除到当前活跃名单——本局内累积的真实离场统一在这一刻释放；
+ *  4) 安全兜底：①某观众持续缺席超 VIEWER_HOLD_MAX_MS（15min）强制清除；②玩家自身
+ *     心跳停发超 VIEWER_HOLD_STREAMER_OFF_MS（30s，关页/掉线/结算挂 3 分钟后停发）→
+ *     展示名单自动对齐活跃表，防玩家关页后残留名单永久僵死。
+ *  兼容旧 bundle：旧客户端心跳不带 inGame → 路由按 inGame=false 处理（每次心跳都清除），
+ *  行为退化为旧即时口径（叠加 75s TTL 后后台观众本就不再闪）。 */
+const VIEWER_HOLD_MAX_MS = 15 * 60_000;
+const VIEWER_HOLD_STREAMER_OFF_MS = 30_000;
+type ViewerDisplayState = {
+  viewers: Map<number, number>;
+  lastHeartbeatAt: number;
+  absentSince: Map<number, number>;
+};
+const displayG = globalThis as typeof globalThis & { __liveViewerDisplay?: Map<number, ViewerDisplayState> };
+const viewerDisplayMap: Map<number, ViewerDisplayState> =
+  displayG.__liveViewerDisplay ?? (displayG.__liveViewerDisplay = new Map<number, ViewerDisplayState>());
+
+function ensureViewerDisplay(streamerUid: number): ViewerDisplayState {
+  let st = viewerDisplayMap.get(streamerUid);
+  if (!st) {
+    st = { viewers: new Map(), lastHeartbeatAt: 0, absentSince: new Map() };
+    viewerDisplayMap.set(streamerUid, st);
+  }
+  return st;
+}
+
+function syncViewerDisplay(streamerUid: number, pruneDepartures: boolean): Map<number, number> {
+  const now = Date.now();
+  const st = ensureViewerDisplay(streamerUid);
+  const active = activeViewerSessions(streamerUid);
+  const activeIds = new Set(active.map((a) => a.uid));
+  for (const a of active) {
+    const prev = st.viewers.get(a.uid);
+    st.viewers.set(a.uid, prev !== undefined ? Math.min(prev, a.firstAt) : a.firstAt);
+    st.absentSince.delete(a.uid);
+  }
+  const streamerOffline = st.lastHeartbeatAt > 0 && now - st.lastHeartbeatAt > VIEWER_HOLD_STREAMER_OFF_MS;
+  if (pruneDepartures || streamerOffline) {
+    for (const uid of [...st.viewers.keys()]) {
+      if (!activeIds.has(uid)) st.viewers.delete(uid);
+    }
+    st.absentSince.clear();
+  } else {
+    for (const [uid] of st.viewers) {
+      if (activeIds.has(uid)) continue;
+      const since = st.absentSince.get(uid) ?? now;
+      st.absentSince.set(uid, since);
+      if (now - since > VIEWER_HOLD_MAX_MS) {
+        st.viewers.delete(uid);
+        st.absentSince.delete(uid);
+      }
+    }
+  }
+  return st.viewers;
+}
+
+/** 练习者心跳上报对局进行中标记：inGame=true 对局中只增不减；inGame=false 局终/结算即清离场 */
+export function touchStreamerViewerDisplay(streamerUid: number, inGame: boolean): void {
+  const st = ensureViewerDisplay(streamerUid);
+  st.lastHeartbeatAt = Date.now();
+  syncViewerDisplay(streamerUid, !inGame);
+}
+
+/** 展示中观众及其连续旁观起始时刻（心跳/feed 的 viewerList、hover 名单、viewerCount 同源） */
+export function displayedViewerSessions(streamerUid: number): { uid: number; firstAt: number }[] {
+  const map = syncViewerDisplay(streamerUid, false);
+  return [...map.entries()]
+    .map(([uid, firstAt]) => ({ uid, firstAt }))
+    .sort((a, b) => a.uid - b.uid);
 }
 
 /** 心跳/feed 响应下发的观众行（2026-11-30「xx来了」用）：uid + 姓名 + 军衔
@@ -194,12 +280,12 @@ const viewerNameG = globalThis as typeof globalThis & ViewerNameGlobal;
 const viewerNameCache: Map<number, { name: string; en: string; title: string; at: number }> =
   viewerNameG.__liveViewerNames ?? (viewerNameG.__liveViewerNames = new Map());
 
-/** 活跃观众名单 + 姓名 + 军衔（心跳/feed 响应 viewerList）：与 activeViewerSessions 同一
- *  判活口径，姓名/军衔走短缓存——未命中/过期的 uid 合并一次 findMany 回填（user 与
+/** 活跃观众名单 + 姓名 + 军衔（心跳/feed 响应 viewerList）：与 viewerCount / displayedViewerSessions
+ *  同一展示名单口径（局内只增不减），姓名/军衔走短缓存——未命中/过期的 uid 合并一次 findMany 回填（user 与
  *  user_scores 两条查询并行，总司令阈值走 unstable_cache 不打库）。查不到的 uid（已注销）
  *  姓名落空串，客户端不显示该行。 */
 export async function activeViewersWithNames(streamerUid: number): Promise<LiveViewerRow[]> {
-  const rows = activeViewerSessions(streamerUid);
+  const rows = displayedViewerSessions(streamerUid);
   if (!rows.length) return [];
   const now = Date.now();
   const missing = rows
