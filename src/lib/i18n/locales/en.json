@@ -1490,6 +1490,7 @@
   "将于{n}天后开始": "will start in {n} days",
   "将于明天开始": "will start tomorrow",
   "将于今天{hm}开始": "will start today at {hm}",
+  "将于今天开始": "will start today",
   "开始了！": "has started!",
   "已报名「{name}」": "Joined “{name}”",
   "报名失败，请重试": "Signup failed, please retry",

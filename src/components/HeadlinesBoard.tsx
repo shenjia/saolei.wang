@@ -32,6 +32,7 @@ import { localizedText } from "@/lib/i18n/core";
 import { TIME_YEAR, isRecent } from "@/lib/format";
 import { fmtTourScore } from "@/lib/tour-metric";
 import { HeadlinesTabs } from "./HeadlinesTabs";
+import { HeadlineWhen } from "./HeadlineWhen";
 
 type HeadlineTourKindRow = Extract<HeadlineRow, { kind: "tour" | "tourStart" | "tourEnd" }>;
 
@@ -147,7 +148,12 @@ export async function HeadlinesBoard({
               {fullName}
             </Link>
             {locale === "en" ? " " : ""}
-            <b className="comp_ev_official">{started ? t("开始了！") : when}</b>
+            {/* 窄宽分级（2026-12-30 张老师定）：宽度不够折行时先藏具体时间（仅当天未开赛有钟点可藏，
+                「将于今天20:00开始」→「将于今天开始」）；其余倒计时/已开赛文案无钟点原样显示 */}
+            <HeadlineWhen
+              full={started ? t("开始了！") : when}
+              short={!started && st.days === 0 ? t("将于今天开始") : undefined}
+            />
             {paren && <span className="comp_start_count">{paren}</span>}
           </td>
           {timeCell}
@@ -201,6 +207,7 @@ export async function HeadlinesBoard({
         classic={metaOf(metas, i).classic}
         rank={i + 1}
         topTag={row.kind === "news" ? row.top : undefined}
+        stagedFit
       />
     ) : (
       tourRowNode(row, metaOf(metas, i), i + 1)
@@ -218,6 +225,7 @@ export async function HeadlinesBoard({
         classic={meta.classic}
         rank={i + 1}
         topTag={row.top}
+        stagedFit
       />
     ) : null;
   });

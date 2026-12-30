@@ -53,7 +53,7 @@ function ordinalEn(n: number): string {
   return `${n}${(["th", "st", "nd", "rd"] as const)[n % 10] ?? "th"}`;
 }
 
-export function NewsCellView({ news, title, classic, rank, topTag }: { news: NewsItem; title: string; classic?: { name: string; color: string } | null; rank?: number; /** 单项 TOP10 金标（2026-12-23 张老师需求）：仅头条板块由查询层算好传入，新闻流不传不显示（2026-12-24 张老师定：只撤新闻流，头条保留）；nf=true=NF 盘按 NF 榜名次，气泡文案带 NF 前缀（2026-12-25 张老师需求） */ topTag?: { rank: number; metric: "time" | "3bvs" | "stnb"; nf?: boolean } }) {
+export function NewsCellView({ news, title, classic, rank, topTag, stagedFit }: { news: NewsItem; title: string; classic?: { name: string; color: string } | null; rank?: number; /** 单项 TOP10 金标（2026-12-23 张老师需求）：仅头条板块由查询层算好传入，新闻流不传不显示（2026-12-24 张老师定：只撤新闻流，头条保留）；nf=true=NF 盘按 NF 榜名次，气泡文案带 NF 前缀（2026-12-25 张老师需求） */ topTag?: { rank: number; metric: "time" | "3bvs" | "stnb"; nf?: boolean }; /** 分级窄宽降级（2026-12-30 张老师定，仅头条传）：先藏进步幅度，不够再依次藏 SUB、TOP 标签；不传保持新闻流原「提升值+SUB 整段一起藏」逻辑 */ stagedFit?: boolean }) {
                                                                                                                                              const tr = useTR();
   const locale = useLocale();
   const d = news.details as {
@@ -104,13 +104,16 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
 
   // 破纪录行按行自适应（2026-10-15）：离屏克隆整格内容量单行宽度，放不下则隐藏箭头+提升值。
   // 克隆用 absolute+nowrap，不参与表格布局（table-layout:auto 改真节点会牵动整表列宽抖动）；
-  // 行宽变化（窗口缩放/翻页换列宽）由 ResizeObserver 兜底重测
+  // 行宽变化（窗口缩放/翻页换列宽）由 ResizeObserver 兜底重测。
+  // 头条分级降级（2026-12-30 张老师定，stagedFit）：完整放不下 → 先只藏进步幅度（保留 SUB/TOP 标签）→
+  // 仍放不下再藏 SUB 标签 → 最后才藏 TOP 标签。解决原「record_extra 整段一起藏」把本放得下的
+  // SUB 标签一并误藏、行尾留一大片空白的问题。
   const cellRef = useRef<HTMLTableCellElement>(null);
   const extraRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     const cell = cellRef.current;
-    const extra = extraRef.current;
-    if (!cell || !extra) return;
+    if (!cell) return;
+    if (!stagedFit && !extraRef.current) return;
 
     const evaluate = () => {
       const ghost = document.createElement("span");
@@ -118,6 +121,47 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
       ghost.style.visibility = "hidden";
       ghost.style.whiteSpace = "nowrap";
       for (const node of Array.from(cell.childNodes)) ghost.appendChild(node.cloneNode(true));
+
+      if (stagedFit) {
+        const extra = cell.querySelector<HTMLElement>(".record_extra");
+        const delta = cell.querySelector<HTMLElement>(".delta");
+        const sub = cell.querySelector<HTMLElement>(".sub_tag");
+        const top = cell.querySelector<HTMLElement>(".topn_tag");
+        for (const el of [extra, delta, sub, top]) if (el) el.style.display = "";
+
+        // 克隆会带上隐藏时的 inline display:none，量宽前全部恢复完整态
+        const gExtra = ghost.querySelector<HTMLElement>(".record_extra");
+        const gDelta = ghost.querySelector<HTMLElement>(".delta");
+        const gSub = ghost.querySelector<HTMLElement>(".sub_tag");
+        const gTop = ghost.querySelector<HTMLElement>(".topn_tag");
+        for (const el of [gExtra, gDelta, gSub, gTop]) if (el) el.style.display = "";
+
+        cell.appendChild(ghost);
+        const cs = getComputedStyle(cell);
+        const avail = cell.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+        const fits = () => ghost.offsetWidth <= avail + 1;
+        let hideDelta = false;
+        let hideSub = false;
+        let hideTop = false;
+        if (!fits()) {
+          hideDelta = true;
+          if (gDelta) gDelta.style.display = "none";
+          if (!fits()) {
+            hideSub = true;
+            if (gSub) gSub.style.display = "none";
+            if (!fits()) {
+              hideTop = true;
+              if (gTop) gTop.style.display = "none";
+            }
+          }
+        }
+        ghost.remove();
+        if (delta) delta.style.display = hideDelta ? "none" : "";
+        if (sub) sub.style.display = hideSub ? "none" : "";
+        if (top) top.style.display = hideTop ? "none" : "";
+        return;
+      }
+
       // 始终按完整内容（含箭头+提升值）量宽：克隆会带上隐藏时的 inline display:none
       const ghostExtra = ghost.querySelector(".record_extra") as HTMLElement | null;
       if (ghostExtra) ghostExtra.style.display = "";
@@ -126,7 +170,8 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
       const avail = cell.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
       const overflow = ghost.offsetWidth > avail + 1;
       ghost.remove();
-      extra.style.display = overflow ? "none" : "";
+      const extra = extraRef.current;
+      if (extra) extra.style.display = overflow ? "none" : "";
     };
 
     evaluate();
@@ -148,9 +193,14 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
     return () => {
       if (raf) cancelAnimationFrame(raf);
       ro.disconnect();
-      extra.style.display = "";
+      if (extraRef.current) extraRef.current.style.display = "";
+      for (const sel of [".delta", ".sub_tag", ".topn_tag"]) {
+        cell.querySelectorAll<HTMLElement>(sel).forEach((el) => {
+          el.style.display = "";
+        });
+      }
     };
-  }, []);
+  }, [stagedFit]);
 
   // 合并行提升幅度（2026-12-29 张老师定）：xN（recordTimes24h>1）时取窗口内同项各条提升幅度之和
   // （服务端 recordDelta24h，score 域千分制原值），不再只显示最后一次的提升值
@@ -277,7 +327,8 @@ export function NewsCellView({ news, title, classic, rank, topTag }: { news: New
                       {/* SUB 大关标签（2026-10-16 张老师定；2026-10-25 SUB60 以下改 5s 一档）：
                           高级时间破纪录跨过整数大关时显示（≥60 每 10s、<60 每 5s 一档），
                           形态同首页论坛新帖 board_tag 徽章，字色 inline 按军衔档色传入；
-                          置于 record_extra 内，窄屏自适应隐藏时与提升值一起收起 */}
+                          置于 record_extra 内：新闻流窄屏与提升值一起收起；头条（stagedFit）分级降级，
+                          先只藏提升值保留本标签 */}
                       {subGate && (
                         <span className="sub_tag" style={{ color: subGateColor(subGate) }}>
                           SUB {subGate}
