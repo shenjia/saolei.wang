@@ -1774,12 +1774,19 @@ export interface TourListChartData {
 }
 
 export async function getTourListChart(compId: number): Promise<TourListChartData> {
-  const list = await getTourRanking(compId, 30);
+  const [list, comp] = await Promise.all([
+    getTourRanking(compId, 30),
+    prisma.tournament.findUnique({ where: { id: BigInt(compId) }, select: { scoreMode: true } }),
+  ]);
   const first = list[0];
+  // digit_count（2026-12-31 格子杯列表图表大量 0 判例）：总分=数字次数原值（非 ×1000 域），
+  // 与详情页 getTournamentDetail 同口径分流——若 ÷1000 会变成 0.0x~0.x，digits=0 四舍五入后
+  // 散点 hover 全显示 0，且 sPad 下限 1 把纵轴跨度撑大百倍压扁折线
+  const digitChart = comp?.scoreMode === "digit_count";
   return {
     points: list.map((x) => ({
       rank: x.rank,
-      score: x.time / 1000,
+      score: digitChart ? x.time : x.time / 1000,
       name: x.name,
       uid: x.uid,
       englishName: x.englishName,
@@ -1810,7 +1817,8 @@ const fetchTourListChartCached = (compId: number) => {
   const cached = unstable_cache(
     async (cid: number) => getTourListChart(cid),
     // v3（2026-12-30）：STNB 落库改 3 位小数，digit_count 总分变化换键
-    ["tour-list-chart-v3", String(compId)],
+    // v4（2026-12-31）：digit_count 散点 score 不再误除 1000，换键立即弃用错误缓存
+    ["tour-list-chart-v4", String(compId)],
     { revalidate: 300 }
   );
   return cached(compId);
