@@ -19944,7 +19944,9 @@ body #header .nav li a.has_nav_bubble {
    「动态」「录像」等板块 h2 走 legacy 默认 20px/30px，本就正常无需覆写 */
 
 /* 最新排名（详情页右栏）：名次 / 玩家 / 成绩 */
-.comp_rank { margin: 0; padding: 0; list-style: none; counter-reset: none; }
+/* container-type: inline-size：排行榜盒成为容器查询上下文，按盒实际宽度分级降级
+   （不依赖视口媒体查询——桌面侧栏固定 210px、移动端单列变宽盒各自自适应） */
+.comp_rank { margin: 0; padding: 0; list-style: none; counter-reset: none; container-type: inline-size; }
 /* 排行榜行（2026-11-18 晚张老师定：小字紧凑，参考首页热门录像 VideoHot）——
    行 13px、姓名/军衔小号（姓名 #b1b1a4、军衔徽章 title_classic 小号自适应），
    性别图标走 gender small 档；成绩亮灰贴行尾 */
@@ -19982,7 +19984,23 @@ body.en .fit_scope_hidden .title em {
 }
 .comp_rank_name:hover { color: #a6e22e; }
 /* 军衔徽章小号（comp_rank_row 内压过全局 .title 尺寸，向 VideoHot 紧凑行看齐） */
-.comp_rank_row .title { font-size: 12px; line-height: 18px; }
+/* flex-shrink:0 + nowrap：军衔块永不被压缩折行（原「大元/帅」断行根因）；
+   em 12px 用 #page 提特异性压过 #home .title em{14px}（111），兑现原 12px 小号意图 */
+.comp_rank_row .title { font-size: 12px; line-height: 18px; flex-shrink: 0; white-space: nowrap; }
+#page .comp_rank_row .title em { font-size: 12px; white-space: nowrap; }
+/* 窄宽分级降级（2026-12-29 张老师需求）：宽度不够优先隐藏性别标记，保证人名与军衔名
+   完整单行显示；空间仍不够再隐藏军衔名称只显示徽章图标。
+   纯 CSS 容器查询（零 JS 零回流，守 12-11「不测量」铁律）；整榜统一档位使徽章列对齐。
+   阈值实测定：12px em 下最坏 4字名+GG+大元帅 全显 223.3px、藏性别 199.2px——
+   桌面侧栏 210px 恰落第一档（只藏性别，人名/军衔名完整）。旧称号 title_classic 无徽章，
+   第二档不藏其文字防整段空白。 */
+@container (max-width: 224px) {
+  .comp_rank_row > .gender,
+  .comp_rank_row > .gender_txt { display: none; }
+}
+@container (max-width: 200px) {
+  .comp_rank_row > .title:not(.title_classic) em { display: none; }
+}
 .comp_rank_time { margin-left: auto; color: #b1b1a4; font-weight: 700; text-decoration: none; flex-shrink: 0; }
 .comp_rank_time:hover { color: #a6e22e; }
 /* 成绩计算过程气泡（2026-11-18 晚张老师定：hover 成绩出气泡，各级别分行分色；
