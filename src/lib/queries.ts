@@ -1278,6 +1278,8 @@ export interface HeadlineTourRow {
    *  digit_count=数字次数原值整数） */
   score: number;
   metric: TourMetricKey;
+  /** 2026-12-31 张老师定：true=追平赛事纪录（文案「追平了」），false=刷新赛事纪录 */
+  tied: boolean;
   /** digit_count（2026-12-18）：成绩=数字次数，渲染端按此分流格式化 */
   digit?: boolean;
   /** 排序时刻＝本次刷新所用录像的上传时刻（总分出现时刻口径），钳 ≤ 比赛结束时刻 */
@@ -1445,12 +1447,15 @@ async function getHeadlineCompRows(
           // 合并后再取最近三条。刷新玩家理论上必在排名里（有有效盘才有刷新），
           // 快照里查不到的极端态丢弃
           const raw = await getTourBestRefreshes(cid);
-          const reigns: { uid: number; score: number; t: number }[] = [];
+          const reigns: { uid: number; score: number; t: number; tied: boolean }[] = [];
           for (const rf of raw) {
             const last = reigns[reigns.length - 1];
             if (last && last.uid === rf.uid) {
+              // 同人连续事件合并取段末（2026-12-31：tied 也随段末事件更新——
+              // 先追平后又突破时终态是刷新，不把旧追平标记留到最后）
               last.score = rf.score;
               last.t = rf.t;
+              last.tied = rf.tied;
             } else {
               reigns.push({ ...rf });
             }
@@ -1465,6 +1470,7 @@ async function getHeadlineCompRows(
                 player: { uid: rr.uid, name: rr.name, englishName: rr.englishName, sex: rr.sex, title: rr.title, classic: rr.classic },
                 score: rf.score,
                 metric,
+                tied: rf.tied,
                 digit: c.scoreMode === "digit_count",
                 createTime: Math.min(rf.t, N(c.endTime)), // 钳 ≤ 结束时刻（金羊杯 10-21 补插批次判例）
               },
@@ -1855,11 +1861,13 @@ async function getHomeHeadlinesImpl(): Promise<{ rows: HeadlineRow[]; subRows: H
 //    v28：2026-12-25 张老师需求「NF TOP10 也有金标」——news 行带 nf（vi.noflag）、
 //        row.top 加 nf 位，NF 盘金标名次/文案切 NF 榜池（user_scores_nf），行结构变升键。
 //    v30：2026-12-29 张老师定 STNB 成绩 3 位小数——news 回填携带精确 STNB（crx），行载荷变升键。
+//    v31：2026-12-31 张老师定「比赛追平赛事纪录也应该有头条，后来者文案为追平了赛事纪录」——
+//        ③路纳入追平事件且 HeadlineTourRow 新增 tied 字段，行集/结构变升键。
 /** 首页头条板块（2026-12-12 四类口径）：rows=全部档统一动态排序前 9；
  *  subRows=晋升档独立列表（SUB 候选同算法重排前 9，12-12 五轮定）；
  *  compRows=比赛档独立列表（③⑤⑥按动态时刻倒序前 9，不与新闻抢席位） */
 export async function getHomeHeadlines(salt = ""): Promise<{ rows: HeadlineRow[]; subRows: HeadlineRow[]; compRows: HeadlineRow[] }> {
-  return readBoard("home-headlines-v30", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
+  return readBoard("home-headlines-v31", () => getHomeHeadlinesImpl(), salt, REVALIDATE_HOME_CACHE);
 }
 registerPreheat("home-headlines", REVALIDATE_HOME_CACHE, () => getHomeHeadlines());
 

@@ -768,17 +768,18 @@ async function rankTourPlayers(cid: bigint) {
   return [...scores.entries()].sort((a, b) => compareTourScores(a[1], b[1], parseScoreConfig(input.comp.scoreMode, input.comp.scoreConfig)?.desc ?? false, tMap.get(a[0]), tMap.get(b[0])));
 }
 
-/** 首页头条③路「刷新第一名成绩」时间线（2026-12-12 张老师定：每赛最近三条指的是
+/** 首页头条③路「第一名成绩刷新/追平」时间线（2026-12-12 张老师定：每赛最近三条指的是
  *  比赛最好成绩（第一名成绩）被刷新的最近三次，不是最后提交成绩的三个玩家——
  *  后者实测会出「最后完赛的三个人，根本不是前三名」）。
  *  逐人按录像上传时间序做前缀算分（scoreAppearTimes 同款 O(n²)，比赛规模小可忽略），
  *  产出全部「总分变化」事件；按时刻升序维护全局最优（desc=true 总分更大更优，否则
- *  更小更优），严格更优计一次刷新（持平不算，与排行榜「同分先出现者排前」一致）。
- *  返回全部刷新事件按时刻升序：score=刷新后的第一名总分（score 域），
- *  t=刷新时刻（该盘录像上传时刻，即总分出现时刻口径）。 */
+ *  更小更优），严格更优计一次刷新（tied=false），后来者达到当前全局最优计一次追平
+ *  （tied=true，2026-12-31 张老师定「比赛追平赛事纪录也应该有头条」）。
+ *  返回全部刷新/追平事件按时刻升序：score=事件后的第一名总分（score 域），
+ *  t=事件时刻（该盘录像上传时刻，即总分出现时刻口径）。 */
 export async function getTourBestRefreshes(
   compId: number
-): Promise<{ uid: number; score: number; t: number }[]> {
+): Promise<{ uid: number; score: number; t: number; tied: boolean }[]> {
   const input = await loadTourScoreInput(BigInt(compId));
   if (!input) return [];
   const conf = parseScoreConfig(input.comp.scoreMode, input.comp.scoreConfig);
@@ -810,13 +811,15 @@ export async function getTourBestRefreshes(
     }
   }
   events.sort((a, b) => a.t - b.t || a.uid - b.uid);
-  // 全局最优演进：严格更优才算一次「刷新第一名成绩」
-  const out: { uid: number; score: number; t: number }[] = [];
+  // 全局最优演进：严格更优 = 刷新第一名成绩；追平当前全局最优 = 追平赛事纪录
+  const out: { uid: number; score: number; t: number; tied: boolean }[] = [];
   let best: number | null = null;
   for (const e of events) {
     if (best === null || (desc ? e.score > best : e.score < best)) {
       best = e.score;
-      out.push(e);
+      out.push({ ...e, tied: false });
+    } else if (e.score === best) {
+      out.push({ ...e, tied: true });
     }
   }
   return out;
