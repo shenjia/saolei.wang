@@ -118,6 +118,11 @@ export interface ReplayMachine {
   result(): ReplayCounts;
   /** 实时面板高频刷新专用：只取 5 个计数标量，跳过 result() 的 3BV 连通域 BFS 与数组分配 */
   quickCounts(): { clLeft: number; clRight: number; clDouble: number; pathPx: number; crossings: number };
+  /** 局中实时面板专用（可选）：雷区对客户端保密（排行对局 mines=null）时，用外部权威
+   *  已开格位图覆写内部 state（只改 0/1 开格位，不动旗/问号/键态/计数）。clLeft/clDouble
+   *  只由键态决定、clRight 只由 toggleLabel（格是否已开）决定，与雷区位置无关；终局
+   *  replayCounts 不调用本方法，行为逐字节不变。 */
+  syncOpened?(opened: ArrayLike<number>): void;
 }
 
 /**
@@ -403,6 +408,9 @@ export function createReplayMachine(
     },
     quickCounts() {
       return { clLeft, clRight, clDouble, pathPx, crossings };
+    },
+    syncOpened(opened: ArrayLike<number>) {
+      for (let i = 0; i < N; i++) state[i] = opened[i] ? 1 : 0;
     },
     result(): ReplayCounts {
       let flags = 0;
