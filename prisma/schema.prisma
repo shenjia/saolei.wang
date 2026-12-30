@@ -393,6 +393,11 @@ model Video {
   // (review_user, status) 2026-10-22 迁移收尾索引排查：团队页 getTeam 逐管理员 count
   // （WHERE review_user=N AND status=20）原走 (status,…) 索引扫 15 万条目，实测 1.4s/人
   @@index([reviewUser, status])
+  // (status, create_time) 2026-12-31：审核管线/审核看板「待审队头探查」
+  // （WHERE status=10 ORDER BY create_time LIMIT 1）原全表扫 rE 46.3 万/次、avg 1.19s，
+  // 12-30 晚集中上传夜出现 69 次/82.2s；加索引后 ref+Using index，实测 1.96ms。
+  // 生产已 ALTER（INPLACE 3.6s），此条为 schema 对齐
+  @@index([status, createTime])
   @@map("video")
 }
 
