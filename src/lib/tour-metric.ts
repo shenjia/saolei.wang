@@ -126,12 +126,12 @@ export function parseDigitCountItem(v: unknown): DigitCountItemKey | null {
 }
 
 /** digit_count 各项数值 → 统计用字符串（站内显示惯例：time/3bvs/ioe 3 位小数、
- *  stnb 1 位、3bv 整数；小数点不参与统计、末尾 0 计入——张老师 2026-12-18 定）。
+ *  stnb 3 位小数、3bv 整数；小数点不参与统计、末尾 0 计入——张老师 2026-12-18 定）。
  *  入参为原始落库单位：time=毫秒，3bv=个，3bvs/ioe/stnb=落库原值。 */
 export function digitCountValueStr(item: DigitCountItemKey, raw: number): string {
   if (item === "time") return (raw / 1000).toFixed(3);
   if (item === "3bv") return String(Math.round(raw));
-  if (item === "stnb") return raw.toFixed(1);
+  if (item === "stnb") return raw.toFixed(3);
   return raw.toFixed(3); // 3bvs / ioe 落库 3 位小数
 }
 

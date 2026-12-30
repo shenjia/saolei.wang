@@ -167,8 +167,9 @@ export function qgOf(solved: number, timeMs: number): number {
  * @param bbbv 全盘 3BV，默认等于 solved（胜局）
  */
 export function stnbOf(level: string, solved: number, timeMs: number, bbbv: number = solved): number {
-  // 精确公式单源收敛到 lib/format.ts stnbExactOf（详情/列表 3 位小数显示也用它），此处保持 1 位小数落库口径不变
-  return Math.round(stnbExactOf(level, solved, timeMs, bbbv) * 10) / 10;
+  // 精确公式单源收敛到 lib/format.ts stnbExactOf。
+  // 2026-12-30 张老师定：STNB 落库统一 3 位小数（原 1 位小数与展示/计分串不一致）
+  return Math.round(stnbExactOf(level, solved, timeMs, bbbv) * 1000) / 1000;
 }
 
 /**
@@ -232,7 +233,7 @@ export function analyzeVideo(
     ppc: cl > 0 ? r3(path / cl) : 0,
     thrp: c.ce > 0 ? r3(solved / c.ce) : 0,
     bpp: cp > 0 ? r3(solved / cp) : 0,
-    stnb: Math.round(stnb * 10) / 10,
+    stnb, // stnbOf 已按落库口径保留 3 位小数
     qg: qgOf(solved, timeMs),
   };
 }

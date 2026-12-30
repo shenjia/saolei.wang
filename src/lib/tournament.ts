@@ -616,7 +616,7 @@ function digitLoadNeeds(items: DigitCountItemKey[] | undefined): { needsMetrics:
  *  按站内显示惯例转字符串后数目标数字出现次数之和（小数点不参与、末尾 0 计入、
  *  各项原始值>0 才计，同 digitAttach；map 项雷图串独立计一次）。
  *  字符串化对齐：time=DECIMAL(10,3)（ms/1000 精确无浮点）、3bvs/ioe=DECIMAL(12,3)、
- *  stnb=DECIMAL(12,1)——与 JS toFixed 同值同式（float32→decimal 精确舍入，半值
+ *  stnb=DECIMAL(12,3)——与 JS toFixed 同值同式（float32→decimal 精确舍入，半值
  *  边界差异可忽略）；digit 一律 ? 占位（裸拼护栏：值不进 SQL 文本）。
  *  export：对拍脚本（scripts 验证 SQL/JS 同式）与列表查询共用 */
 export function digitScoreSql(digit: number, items: DigitCountItemKey[]): { expr: string; params: number[]; needsMetrics: boolean } {
@@ -631,7 +631,7 @@ export function digitScoreSql(digit: number, items: DigitCountItemKey[]): { expr
     else if (item === "3bv") parts.push(`CASE WHEN vi.board_3bv > 0 THEN ${cnt("CAST(vi.board_3bv AS CHAR)")} ELSE 0 END`);
     else if (item === "3bvs") parts.push(`CASE WHEN vm.bvs > 0 THEN ${cnt("CAST(vm.bvs AS DECIMAL(12,3))")} ELSE 0 END`);
     else if (item === "ioe") parts.push(`CASE WHEN vm.ioe > 0 THEN ${cnt("CAST(vm.ioe AS DECIMAL(12,3))")} ELSE 0 END`);
-    else if (item === "stnb") parts.push(`CASE WHEN vm.stnb > 0 THEN ${cnt("CAST(vm.stnb AS DECIMAL(12,1))")} ELSE 0 END`);
+    else if (item === "stnb") parts.push(`CASE WHEN vm.stnb > 0 THEN ${cnt("CAST(vm.stnb AS DECIMAL(12,3))")} ELSE 0 END`);
     else if (item === "map") parts.push(cnt("COALESCE(vi.board, '')"));
   }
   return { expr: parts.length ? `(${parts.join(" + ")})` : "0", params, needsMetrics: digitLoadNeeds(items).needsMetrics };
@@ -1809,7 +1809,8 @@ export async function getTourListChart(compId: number): Promise<TourListChartDat
 const fetchTourListChartCached = (compId: number) => {
   const cached = unstable_cache(
     async (cid: number) => getTourListChart(cid),
-    ["tour-list-chart-v2", String(compId)],
+    // v3（2026-12-30）：STNB 落库改 3 位小数，digit_count 总分变化换键
+    ["tour-list-chart-v3", String(compId)],
     { revalidate: 300 }
   );
   return cached(compId);
