@@ -1,10 +1,11 @@
 // 头条比赛⑤行「将于…开始」文案窄宽降级（2026-12-30 张老师定）：
 // 手机端宽度不够要折行时，先隐藏具体时间（「将于今天20:00开始」→「将于今天开始」）。
-// 只在行内容真的超宽时切换，桌面宽行恒显完整时刻；与 NewsCellView 同一套离屏克隆量宽法
-// （克隆 absolute+nowrap 不参与表格布局，避免牵动 table-layout:fixed 列宽抖动）。
+// 按真实渲染行数判定（countRenderedLines）：完整文案在真实 td 里折成 2 行即切短文案，
+// 不再用克隆 offsetWidth 估算（手机浏览器子像素行宽下会漏判窄超宽折行）。
 "use client";
 
 import { useEffect, useRef } from "react";
+import { countRenderedLines } from "@/lib/domLines";
 
 export function HeadlineWhen({ full, short }: { full: string; short?: string }) {
   const fullRef = useRef<HTMLSpanElement>(null);
@@ -20,17 +21,7 @@ export function HeadlineWhen({ full, short }: { full: string; short?: string }) 
     const evaluate = () => {
       fullEl.style.display = "";
       shortEl.style.display = "none";
-      const ghost = document.createElement("span");
-      ghost.style.position = "absolute";
-      ghost.style.visibility = "hidden";
-      ghost.style.whiteSpace = "nowrap";
-      for (const node of Array.from(cell.childNodes)) ghost.appendChild(node.cloneNode(true));
-      cell.appendChild(ghost);
-      const cs = getComputedStyle(cell);
-      const avail = cell.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-      const overflow = ghost.offsetWidth > avail + 1;
-      ghost.remove();
-      if (overflow) {
+      if (countRenderedLines(cell) > 1) {
         fullEl.style.display = "none";
         shortEl.style.display = "";
       }
@@ -48,7 +39,9 @@ export function HeadlineWhen({ full, short }: { full: string; short?: string }) 
     const ro = new ResizeObserver(schedule);
     ro.observe(cell);
     document.fonts?.ready.then(schedule);
+    const timer = window.setTimeout(schedule, 300);
     return () => {
+      window.clearTimeout(timer);
       if (raf) cancelAnimationFrame(raf);
       ro.disconnect();
       fullEl.style.display = "";

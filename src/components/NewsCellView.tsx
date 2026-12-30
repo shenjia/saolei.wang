@@ -7,6 +7,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { countRenderedLines } from "@/lib/domLines";
 import Link from "next/link";
 import { LEVEL_NAMES, LEVEL_SHORT, NEWS_TYPE, ORDER_NAMES, TITLES, TITLE_CLASSES, TITLE_CLASS_COLORS, TITLE_THRESHOLDS, type Level, type VideoLevel } from "@/lib/config";
 import { score3bvs, scoreTime, TIME_YEAR, isRecent } from "@/lib/format";
@@ -116,52 +117,31 @@ export function NewsCellView({ news, title, classic, rank, topTag, stagedFit }: 
     if (!stagedFit && !extraRef.current) return;
 
     const evaluate = () => {
-      const ghost = document.createElement("span");
-      ghost.style.position = "absolute";
-      ghost.style.visibility = "hidden";
-      ghost.style.whiteSpace = "nowrap";
-      for (const node of Array.from(cell.childNodes)) ghost.appendChild(node.cloneNode(true));
-
       if (stagedFit) {
+        // 直接操作真实节点并读真实行数（2026-12-30 二次修复）：手机浏览器子像素行宽下克隆 offsetWidth
+        // 会漏判 1~2px 溢出导致 SUB/正文掉到第二行；现在按浏览器真实行框逐档收：藏进步值→藏 SUB→藏 TOP
         const extra = cell.querySelector<HTMLElement>(".record_extra");
         const delta = cell.querySelector<HTMLElement>(".delta");
         const sub = cell.querySelector<HTMLElement>(".sub_tag");
         const top = cell.querySelector<HTMLElement>(".topn_tag");
         for (const el of [extra, delta, sub, top]) if (el) el.style.display = "";
 
-        // 克隆会带上隐藏时的 inline display:none，量宽前全部恢复完整态
-        const gExtra = ghost.querySelector<HTMLElement>(".record_extra");
-        const gDelta = ghost.querySelector<HTMLElement>(".delta");
-        const gSub = ghost.querySelector<HTMLElement>(".sub_tag");
-        const gTop = ghost.querySelector<HTMLElement>(".topn_tag");
-        for (const el of [gExtra, gDelta, gSub, gTop]) if (el) el.style.display = "";
-
-        cell.appendChild(ghost);
-        const cs = getComputedStyle(cell);
-        const avail = cell.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
-        const fits = () => ghost.offsetWidth <= avail + 1;
-        let hideDelta = false;
-        let hideSub = false;
-        let hideTop = false;
-        if (!fits()) {
-          hideDelta = true;
-          if (gDelta) gDelta.style.display = "none";
-          if (!fits()) {
-            hideSub = true;
-            if (gSub) gSub.style.display = "none";
-            if (!fits()) {
-              hideTop = true;
-              if (gTop) gTop.style.display = "none";
-            }
+        if (countRenderedLines(cell) > 1) {
+          if (delta) delta.style.display = "none";
+          if (countRenderedLines(cell) > 1) {
+            if (sub) sub.style.display = "none";
+            if (countRenderedLines(cell) > 1 && top) top.style.display = "none";
           }
         }
-        ghost.remove();
-        if (delta) delta.style.display = hideDelta ? "none" : "";
-        if (sub) sub.style.display = hideSub ? "none" : "";
-        if (top) top.style.display = hideTop ? "none" : "";
         return;
       }
 
+      // 非头条（新闻流/个人页）保持原逻辑：离屏克隆量宽，超宽整段隐藏提升值+SUB
+      const ghost = document.createElement("span");
+      ghost.style.position = "absolute";
+      ghost.style.visibility = "hidden";
+      ghost.style.whiteSpace = "nowrap";
+      for (const node of Array.from(cell.childNodes)) ghost.appendChild(node.cloneNode(true));
       // 始终按完整内容（含箭头+提升值）量宽：克隆会带上隐藏时的 inline display:none
       const ghostExtra = ghost.querySelector(".record_extra") as HTMLElement | null;
       if (ghostExtra) ghostExtra.style.display = "";
@@ -190,7 +170,9 @@ export function NewsCellView({ news, title, classic, rank, topTag, stagedFit }: 
     ro.observe(cell);
     // 字体晚到会改变文字宽度，加载完再校一次
     document.fonts?.ready.then(schedule);
+    const timer = window.setTimeout(schedule, 300);
     return () => {
+      window.clearTimeout(timer);
       if (raf) cancelAnimationFrame(raf);
       ro.disconnect();
       if (extraRef.current) extraRef.current.style.display = "";
