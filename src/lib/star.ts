@@ -284,9 +284,16 @@ export async function getTodayStar(
     weight: seats * (hasAvatar ? 2 : 1),
   }));
   const totalWeight = weighted.reduce((sum, row) => sum + row.weight, 0);
-  let hash = 0;
-  for (const ch of today) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0;
-  let draw = hash % totalWeight;
+  // 2026-12-31 修复：原 `hash % totalWeight` 直接取模时，相邻日期哈希只差 1，
+  // 游标每天在累计权重轴只前进 1 格（12 月整月锁死在数组前段 SUB50 区）。
+  // 改用日期哈希作种子的 mulberry32 PRNG 取均匀随机落点（同日仍确定一致，并发由唯一键兜底）。
+  let seed = 0;
+  for (const ch of today) seed = (Math.imul(seed, 31) + ch.charCodeAt(0)) >>> 0;
+  seed = (seed + 0x6d2b79f5) | 0;
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  const rand01 = ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  let draw = Math.floor(rand01 * totalWeight);
   let winner = weighted[weighted.length - 1].id;
   for (const row of weighted) {
     if (draw < row.weight) {
