@@ -45,3 +45,16 @@ export function tourAcceptsSoftware(
   if (allowed.length === 0) return true;
   return software != null && software !== "" && (allowed as readonly string[]).includes(software);
 }
+
+/** 比赛是否接受某级别的录像（2026-12-31 new2027 只收初级却混入中高级录像判例）。
+ *  与后台手动挂接（ops.ts video.tournament / tournament.addVideos）同一口径：
+ *  includeLevels 逗号分隔 beg,int,exp；level 缺失（null/空串）保守不放行。
+ *  注意与 tourAcceptsSoftware 不同：includeLevels 恒有值（默认 beg,int,exp），
+ *  没有「空=不限级别」语义。纯函数，前后端模块均可安全引用。 */
+export function tourAcceptsLevel(
+  includeLevelsRaw: string,
+  level: string | null | undefined
+): boolean {
+  if (!level) return false;
+  return includeLevelsRaw.split(",").map((s) => s.trim()).includes(level);
+}

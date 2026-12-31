@@ -299,7 +299,7 @@ export async function importOne(row: Row, leiUid: number): Promise<Outcome> {
   let tournamentId: number | null = null;
   try {
     // 第 4 参传软件名（2026-12-12 张老师需求）：比赛设了支持客户端名单时不在列不挂接
-    tournamentId = await matchTourByRace(parsed.race, parsed.player, row.uploadSec, parsed.program);
+    tournamentId = await matchTourByRace(parsed.race, parsed.player, row.uploadSec, parsed.program, level);
   } catch (e) {
     log(`  ! 开源站 #${row.id} 比赛匹配失败（不阻断）: ${e instanceof Error ? e.message : String(e)}`);
   }

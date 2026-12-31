@@ -187,8 +187,9 @@ export async function uploadVideo(
   let compAttach: { id: bigint; code: string } | null = null;
   try {
     // 第 4 参传录像软件名（2026-12-12 张老师需求）：比赛设了「支持客户端」名单时，
-    // 不在列的客户端即使窗内+标识匹配成功也不挂接（不计分、不吃参赛上传豁免）
-    const compId = await matchTourByRace(parsed.race, parsed.player, Math.floor(Date.now() / 1000), parsed.program);
+    // 不在列的客户端即使窗内+标识匹配成功也不挂接（不计分、不吃参赛上传豁免）；
+    // 第 5 参传收录级别（2026-12-31）：级别不在比赛 include_levels 内同样不挂接
+    const compId = await matchTourByRace(parsed.race, parsed.player, Math.floor(Date.now() / 1000), parsed.program, level);
     if (compId) {
       const a = await prisma.tournament.findUnique({
         where: { id: BigInt(compId) },

@@ -2333,7 +2333,7 @@ async function dispatch(
         await refreshStaleBoards("rk-tour");
         console.log(`[tournament.edit] 比赛 #${id} 公开性变更为 ${p.isPublic}，首页缓存收口 seq=${homeRefreshSeq}`);
       }
-      // 比赛归属显示列重扫（2026-12-18 张老师定）：起止日期/标识码/clients 任一变化
+      // 比赛归属显示列重扫（2026-12-18 张老师定）：起止日期/标识码/clients/收录级别任一变化
       // 都改归属判据——录像落库时已一次性判定 race_tour_id，此处把结果刷回（窗外摘除/
       // 新窗内补挂）。标识码候选传新旧并集（改码不丢历史盘）。量级小（几十行内），
       // 阻塞返回前执行；失败不阻断编辑主流程（下次改动会再扫）。
@@ -2341,7 +2341,8 @@ async function dispatch(
         start !== Number(row.startTime) ||
         end !== Number(row.endTime) ||
         codeUpdate !== undefined ||
-        (p.clients !== undefined && parseTourClientsParam(p.clients) !== row.clients)
+        (p.clients !== undefined && parseTourClientsParam(p.clients) !== row.clients) ||
+        (p.levels !== undefined && parseIncludeLevels(p.levels) !== row.includeLevels)
       ) {
         try {
           const n = await rescanTourRaceLinks(id, [codeUpdate ?? row.code, row.code].filter((c): c is string => !!c));

@@ -970,12 +970,12 @@ export async function triageVideo(videoId: number, uploadExtra: TriageUploadExtr
     // 比赛归属（2026-12-18 张老师定：单一事实源=video.tournament_id）：归属在落库时
     // 一次性判定，展示层不再现算。已挂接的盘保持不动；未挂接且 race 非空的盘按
     // findTourByCodeInWindow 判据（race 标识 + 上传时刻落在比赛起止窗口 + clients 客户端
-    // 闸）反查命中 → 直接写 tournament_id。比赛改起止日期/标识码/clients 由 ops 编辑
+    // 闸 + includeLevels 收录级别闸）反查命中 → 直接写 tournament_id。比赛改起止日期/标识码/clients 由 ops 编辑
     // 钩子重扫（rescanTourRaceLinks）刷回。失败保持 NULL，不影响分拣主流程。
     let tournamentId = video.tournamentId ?? null;
     if (!tournamentId && info.race) {
       try {
-        const hit = await findTourByCodeInWindow(info.race, Number(video.createTime), info.software);
+        const hit = await findTourByCodeInWindow(info.race, Number(video.createTime), info.software, video.level);
         if (hit) tournamentId = hit.id;
       } catch { /* 反查失败保持 NULL */ }
     }

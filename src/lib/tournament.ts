@@ -14,13 +14,12 @@ import { boardSnapshot, getVideosByIds, type VideoListItem } from "@/lib/queries
 import { publishNews } from "@/lib/news";
 import { NEWS_TYPE } from "@/lib/config";
 import { dualTitles } from "@/lib/title-system";
-import { parseTourClients, tourAcceptsSoftware, type TourClient } from "@/lib/tour-clients";
+import { parseTourClients, tourAcceptsSoftware, tourAcceptsLevel, type TourClient } from "@/lib/tour-clients";
 import { invalidateVideoDetailCache } from "@/lib/videocache";
 import {
   LEVELS,
   LEVEL_NAMES,
   VIDEO_LIST_DEFAULT_DIR,
-  assertVideoLevel,
   MIN_3BV_FOR_3BVS,
   type Level,
   type VideoLevel,
@@ -1915,14 +1914,15 @@ export async function matchTourByRace(
   race: string | null | undefined,
   signature: string,
   createTimeSec: number,
-  software?: string | null
+  software?: string | null,
+  level?: string | null
 ): Promise<number | null> {
   const ts = BigInt(Math.floor(createTimeSec));
   const nowB = BigInt(Math.floor(Date.now() / 1000));
   // 窗口赛个人会话判据（2026-11-19 张老师定）：race 命中一个**未过期**的个人会话
   // 且上传时刻落在该会话窗口内 → 挂接该比赛；过期会话标识失效不再录入
   if (race) {
-    const sess = await matchSession(race, ts, nowB, software);
+    const sess = await matchSession(race, ts, nowB, software, level);
     if (sess) return sess;
   }
   // 窗口条件对象（race 分支不带 code 条件，签名分支在外面拼）
@@ -1933,10 +1933,10 @@ export async function matchTourByRace(
   if (race) {
     const hit = await prisma.tournament.findFirst({
       where: { code: race, ...windowWhere },
-      select: { id: true, clients: true },
+      select: { id: true, clients: true, includeLevels: true },
       orderBy: { id: "asc" },
     });
-    if (hit && tourAcceptsSoftware(hit.clients, software)) return Number(hit.id);
+    if (hit && tourAcceptsSoftware(hit.clients, software) && tourAcceptsLevel(hit.includeLevels, level)) return Number(hit.id);
   }
   const sig = signature.trim();
   if (!sig) return null;
@@ -1946,7 +1946,7 @@ export async function matchTourByRace(
   // 共享 code 匹配**之前**（个人标识全局唯一，精确度高于 code 后缀，防二者
   // 恰好同时命中时错挂集体赛）。窗口赛计分按各玩家自己的会话窗过滤
   // （computePlayerScores），冒用他人窗口标识无计分收益，防冒充面不变。
-  const sessHit = await matchSession(sig, ts, nowB, software);
+  const sessHit = await matchSession(sig, ts, nowB, software, level);
   if (sessHit) return sessHit;
   // 签名「玩家名+个人标识」形态（2026-11-22 411431 案张老师定）：元扫雷等外部
   // 软件署名末尾是「名字 空格 标识」（如 "Wang Zi Cheng Yao Y3AQWS"），上面的
@@ -1958,17 +1958,17 @@ export async function matchTourByRace(
     const races = await prisma.tournamentWindowSession.findMany({ select: { race: true } });
     for (const r of races) {
       if (!sig.endsWith(r.race)) continue;
-      const hit = await matchSession(r.race, ts, nowB, software);
+      const hit = await matchSession(r.race, ts, nowB, software, level);
       if (hit) return hit;
     }
   } catch { /* 后缀匹配失败不阻断，继续集体赛 code 匹配 */ }
   const candidates = await prisma.tournament.findMany({
     where: { ...windowWhere, code: { not: null } },
-    select: { id: true, code: true, clients: true },
+    select: { id: true, code: true, clients: true, includeLevels: true },
     orderBy: { id: "asc" },
   });
   for (const c of candidates) {
-    if (c.code && sig.endsWith(c.code) && tourAcceptsSoftware(c.clients, software)) return Number(c.id);
+    if (c.code && sig.endsWith(c.code) && tourAcceptsSoftware(c.clients, software) && tourAcceptsLevel(c.includeLevels, level)) return Number(c.id);
   }
   return null;
 }
@@ -1982,15 +1982,16 @@ export async function matchTourByRace(
 export async function findTourByCodeInWindow(
   code: string,
   createTimeSec: number,
-  software?: string | null
+  software?: string | null,
+  level?: string | null
 ): Promise<{ id: bigint; shortName: string; shortNameEn: string } | null> {
   const ts = BigInt(Math.floor(createTimeSec));
   // 公开闸（2026-12-25 张老师需求）：不公开比赛不在录像详情页反查展示（简称+链接会泄题）
   const hit = await prisma.tournament.findFirst({
     where: { code, isPublic: true, startTime: { lte: ts }, endTime: { gte: ts } },
-    select: { id: true, shortName: true, shortNameEn: true, clients: true },
+    select: { id: true, shortName: true, shortNameEn: true, clients: true, includeLevels: true },
   });
-  if (!hit || !tourAcceptsSoftware(hit.clients, software)) return null;
+  if (!hit || !tourAcceptsSoftware(hit.clients, software) || !tourAcceptsLevel(hit.includeLevels, level)) return null;
   return { id: hit.id, shortName: hit.shortName, shortNameEn: hit.shortNameEn ?? "" };
 }
 
@@ -2007,7 +2008,7 @@ export async function findTourByCodeInWindow(
 export async function rescanTourRaceLinks(tourId: number, codeCandidates: string[]): Promise<number> {
   const tour = await prisma.tournament.findUnique({
     where: { id: BigInt(tourId) },
-    select: { startTime: true, endTime: true, clients: true },
+    select: { startTime: true, endTime: true, clients: true, includeLevels: true },
   });
   if (!tour) return 0;
   const codes = [...new Set(codeCandidates.filter(Boolean))];
@@ -2025,7 +2026,7 @@ export async function rescanTourRaceLinks(tourId: number, codeCandidates: string
   const [videos, infos] = await Promise.all([
     prisma.video.findMany({
       where: { id: { in: bigIds } },
-      select: { id: true, createTime: true, tournamentId: true, compManual: true },
+      select: { id: true, createTime: true, tournamentId: true, compManual: true, level: true },
     }),
     prisma.videoInfo.findMany({
       where: { id: { in: bigIds } },
@@ -2041,10 +2042,12 @@ export async function rescanTourRaceLinks(tourId: number, codeCandidates: string
     if (v.compManual) continue;
     const info = infoMap.get(Number(v.id));
     const inWindow = tour.startTime <= v.createTime && v.createTime <= tour.endTime;
+    // 收录级别闸（2026-12-31）：不在 includeLevels 内的自动挂接盘摘除，补挂候选同样校验
+    const levelOk = tourAcceptsLevel(tour.includeLevels, v.level);
     let next: bigint | null = null;
-    if (inWindow) {
+    if (inWindow && levelOk) {
       if (v.tournamentId) {
-        // 已挂本赛（自动判定）：只做窗口检查；clients 变化不摘历史挂接盘
+        // 已挂本赛（自动判定）：做窗口+级别检查；clients 变化不摘历史挂接盘
         next = v.tournamentId;
       } else if (info?.race && tourAcceptsSoftware(tour.clients, info.software)) {
         // 未挂接的 race 命中盘：完整判据（窗口 + clients 闸）通过才补挂，
@@ -2057,6 +2060,7 @@ export async function rescanTourRaceLinks(tourId: number, codeCandidates: string
     changedIds.push(Number(v.id));
   }
   await Promise.all(updates);
+  if (updates.length) await bumpTourRankRev(BigInt(tourId));
   // 详情 Redis 缓存失效（2026-12-18）：比赛栏随归属字段变化
   if (changedIds.length) void invalidateVideoDetailCache(...changedIds);
   return updates.length;
@@ -2071,7 +2075,8 @@ async function matchSession(
   race: string,
   ts: bigint,
   nowB: bigint,
-  software?: string | null
+  software?: string | null,
+  level?: string | null
 ): Promise<number | null> {
   const sess = await prisma.tournamentWindowSession.findUnique({
     where: { race },
@@ -2085,9 +2090,9 @@ async function matchSession(
   ) {
     const tour = await prisma.tournament.findUnique({
       where: { id: sess.tournamentId },
-      select: { clients: true },
+      select: { clients: true, includeLevels: true },
     });
-    if (tour && !tourAcceptsSoftware(tour.clients, software)) return null;
+    if (tour && (!tourAcceptsSoftware(tour.clients, software) || !tourAcceptsLevel(tour.includeLevels, level))) return null;
     return Number(sess.tournamentId);
   }
   return null;
@@ -2633,13 +2638,15 @@ export async function getTourDetailStats(
     where: { id: BigInt(compId) },
     select: { scoreMode: true, scoreConfig: true, includeLevels: true, windowHours: true },
   });
+  const detailLvParsed = (comp?.includeLevels ?? "beg,int,exp").split(",").map((s) => s.trim()).filter((s) => s === "beg" || s === "int" || s === "exp");
+  const detailLevels = detailLvParsed.length ? detailLvParsed : ["beg", "int", "exp"];
   const [regRows, rows] = await Promise.all([
     prisma.tournamentEntry.findMany({
       where: { tournamentId: BigInt(compId) },
       select: { userId: true },
     }),
     prisma.video.findMany({
-      where: { tournamentId: BigInt(compId), status: { not: 0 } },
+      where: { tournamentId: BigInt(compId), status: { not: 0 }, level: { in: detailLevels } },
       select: { id: true, user: true, level: true, createTime: true },
     }),
   ]);
@@ -2799,7 +2806,14 @@ export async function getTourVideosPage(
   const level = opts?.level;
   // digit_count（2026-12-25 张老师需求）：「得分」列排序键 dscore 与行内 digitScore
   // 的唯一取数口；非 digit 比赛 order=dscore 回 id 兜底（手工 URL 防呆）
-  const digitConf = await getTourDigitConf(compId);
+  const [digitConf, compLvRow] = await Promise.all([
+    getTourDigitConf(compId),
+    prisma.tournament.findUnique({ where: { id: BigInt(compId) }, select: { includeLevels: true } }),
+  ]);
+  // 收录级别兜底闸（2026-12-31）：录像列表「全部」只列收录级别，非收录级别即使历史挂接残留也不出
+  const lvParsed = (compLvRow?.includeLevels ?? "beg,int,exp").split(",").map((s) => s.trim()).filter((s) => s === "beg" || s === "int" || s === "exp");
+  const allowLevels = lvParsed.length ? lvParsed : ["beg", "int", "exp"];
+  const effLevels = level ? allowLevels.filter((l) => l === level) : allowLevels;
   const digitSql = digitConf ? digitScoreSql(digitConf.digit, digitConf.items) : null;
   let order: VideoListOrder = opts?.order ?? "id";
   if (order === "dscore" && !digitSql) order = "id";
@@ -2812,9 +2826,9 @@ export async function getTourVideosPage(
   // 行数多时超 MySQL 65535 占位符上限直接 500（Prepared statement contains too many
   // placeholders），2026-11-22 本地 vtime=12 实证；搜索条件下沉 join 后自然消除
   if (order === "id" && !hasSearch) {
-    const base: Record<string, unknown> = { tournamentId: BigInt(compId), status: { not: 0 } };
+    if (!effLevels.length) return { videos: [], total: 0, page: 1, pageSize };
+    const base: Record<string, unknown> = { tournamentId: BigInt(compId), status: { not: 0 }, level: { in: effLevels } };
     if (opts?.author) base.user = BigInt(opts.author);
-    if (level) base.level = level;
     const where = base as { tournamentId: bigint; status: { not: 0 } };
     const total = await prisma.video.count({ where });
     const totalPages = Math.max(1, Math.ceil(total / pageSize));
@@ -2854,9 +2868,12 @@ export async function getTourVideosPage(
     conds.push(`v.user = ?`);
     condVals.push(BigInt(opts.author));
   }
-  if (level) {
-    conds.push(`v.level = ?`);
-    condVals.push(assertVideoLevel(level));
+  // effLevels 恒 1..3 个合法级别（白名单过滤过），用固定 3 占位符重复填充免插值 SQL
+  if (!effLevels.length) {
+    conds.push("1 = 0");
+  } else {
+    conds.push("v.level IN (?, ?, ?)");
+    condVals.push(effLevels[0], effLevels[1] ?? effLevels[0], effLevels[2] ?? effLevels[0]);
   }
   if (opts?.time) {
     conds.push(`vi.real_time >= ?`);
