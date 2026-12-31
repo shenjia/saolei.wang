@@ -1019,8 +1019,24 @@ export async function addTourEvent(
   });
 }
 
+/** 比赛报名资格（2026-12-31 张老师定改口径）：必须三个级别成绩齐全——
+ *  判据＝user_scores.sum_time > 0（全国/地区总计排行入榜同源；只有初/中单项成绩
+ *  而无高级成绩的人 sum_time=0，页面显示「未加入全国排行」，不得报名）。
+ *  历史口径：2026-11-26~12-30 曾用 bbs.canPost（任一级别时间>0 即放行）。 */
+export const TOUR_JOIN_FORBIDDEN_ERROR =
+  "三个级别均有成绩（加入全国排行）后才能报名参加比赛";
+
+export async function canJoinTournament(userId: number): Promise<boolean> {
+  const row = await prisma.userScores.findUnique({
+    where: { id: BigInt(userId) },
+    select: { sumTime: true },
+  });
+  return !!row && (row.sumTime ?? 0) > 0;
+}
+
 /**
  * 挂接补报名（2026-11-22 张老师定口径）：有成绩就该有报名记录。
+ * 资格闸（2026-12-31）：新建报名行前须过 canJoinTournament（已报名存量幂等返回不动）。
  * · 窗口赛（windowHours>0）＝点「开始比赛」拿到个人标识时就补报名——报名动态
  *   createTime 取窗口会话 start_time（报名动作的真实时刻）；
  * · 统一计时赛（windowHours=0）＝第一个挂接成功的录像时补报名——先写报名动态
@@ -1049,6 +1065,9 @@ export async function ensureTourEntry(
     select: { id: true },
   });
   if (existed) return; // 已报名：幂等返回，不刷动态
+  // 报名资格闸（2026-12-31 张老师定）：三级别成绩不全（sum_time<=0）不补报名行也不写报名动态；
+  // 放在此处统一收口上传挂接、后台挂接、窗口赛开赛三处补报名入口（不影响录像本身挂接）。
+  if (!(await canJoinTournament(userId))) return;
   try {
     await prisma.tournamentEntry.create({
       data: {

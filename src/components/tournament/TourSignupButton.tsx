@@ -9,7 +9,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useT } from "../LocaleProvider";
+import { useT, useLocale } from "../LocaleProvider";
+import { translateServerMessage } from "@/lib/i18n/core";
 import { useRouter } from "next/navigation";
 import { toast } from "@/components/Toast";
 import { confirmDialog } from "@/components/Confirm";
@@ -29,6 +30,7 @@ export function TourSignupButton({
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const t = useT();
+  const locale = useLocale();
   const [busy, setBusy] = useState(false);
 
   async function join() {
@@ -44,7 +46,7 @@ export function TourSignupButton({
         toast(t("已报名「{name}」", { name }), "success");
         startTransition(() => router.refresh());
       } else {
-        toast(data.error ?? t("报名失败，请重试"), "error");
+        toast(data.error ? translateServerMessage(locale, data.error) : t("报名失败，请重试"), "error");
       }
     } catch {
       toast(t("网络错误，请重试"), "error");

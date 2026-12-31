@@ -14,7 +14,12 @@
 import { NextResponse } from "next/server";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { ensureTourEntry, bumpTourRankRev } from "@/lib/tournament";
+import {
+  ensureTourEntry,
+  bumpTourRankRev,
+  canJoinTournament,
+  TOUR_JOIN_FORBIDDEN_ERROR,
+} from "@/lib/tournament";
 
 const RACE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 去 I/O/0/1 易混字符
 
@@ -87,6 +92,15 @@ export async function POST(req: Request) {
     return NextResponse.json(
       { ok: false, error: "你已完成本场比赛，不能再次开赛" },
       { status: 400 }
+    );
+  }
+
+  // 报名资格闸（2026-12-31 张老师定）：窗口赛开赛即自动报名，故须在创建窗口会话前卡
+  // 「三级别成绩齐全（sum_time>0，已入全国排行）」，堵住未入榜者经开赛补报名旁路进场。
+  if (!(await canJoinTournament(session.uid))) {
+    return NextResponse.json(
+      { ok: false, error: TOUR_JOIN_FORBIDDEN_ERROR },
+      { status: 403 }
     );
   }
 

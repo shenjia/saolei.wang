@@ -1932,5 +1932,7 @@
   "密码修改成功": "Password changed",
   "请填写完整": "Please fill in all fields",
   "两次输入的新密码不一致": "The two new passwords do not match",
-  "原密码错误": "Current password is incorrect"
+  "原密码错误": "Current password is incorrect",
+  "@比赛报名资格报错（api/tournament/join、start，客户端经 translateServerMessage 译出）": "",
+  "三个级别均有成绩（加入全国排行）后才能报名参加比赛": "You must have scores in all three levels (Beginner, Intermediate, Expert) to join the national ranking before signing up"
 }

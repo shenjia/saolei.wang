@@ -9,10 +9,15 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { getSession } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { addTourEvent, TOUR_EVENT_PLAYER_JOIN, tourStatus } from "@/lib/tournament";
+import {
+  addTourEvent,
+  TOUR_EVENT_PLAYER_JOIN,
+  TOUR_JOIN_FORBIDDEN_ERROR,
+  tourStatus,
+  canJoinTournament,
+} from "@/lib/tournament";
 import { publishNews } from "@/lib/news";
 import { NEWS_TYPE } from "@/lib/config";
-import { canPost } from "@/lib/bbs";
 
 export async function POST(req: Request) {
   const session = await getSession();
@@ -47,12 +52,12 @@ export async function POST(req: Request) {
     );
   }
 
-  // 报名资格闸（2026-11-26 张老师定）：未加入排行不得报名——判据沿用 canPost
-  // （user_scores 四项成绩时间全 0 = 未入榜，与论坛/UGC「未上榜」同源），
+  // 报名资格闸（2026-12-31 张老师改口径）：必须三个级别成绩齐全（sum_time>0，
+  // 即已加入全国总计排行）才能报名；只有初/中单项成绩、未加入全国排行者拒报。
   // 两个报名入口（列表 TourSignupButton、详情 SignupEntryBox）均把 error 用红气泡显示
-  if (!(await canPost(session.uid))) {
+  if (!(await canJoinTournament(session.uid))) {
     return NextResponse.json(
-      { ok: false, error: "请先加入排行，再报名参加比赛" },
+      { ok: false, error: TOUR_JOIN_FORBIDDEN_ERROR },
       { status: 403 }
     );
   }

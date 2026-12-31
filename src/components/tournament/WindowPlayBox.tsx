@@ -21,7 +21,8 @@
 // · 集体赛（windowHours=0）走原 #play_row 双钮（页面自身渲染，本组件不渲染）
 
 import { useEffect, useState } from "react";
-import { useT } from "../LocaleProvider";
+import { useT, useLocale } from "../LocaleProvider";
+import { translateServerMessage } from "@/lib/i18n/core";
 import { confirmDialog } from "@/components/Confirm";
 import { toast } from "@/components/Toast";
 import { SignupEntryBox } from "./SignupEntryBox";
@@ -57,6 +58,7 @@ export function WindowPlayBox({
 }) {
   const [sess, setSess] = useState(session0);
   const t = useT();
+  const locale = useLocale();
   const [starting, setStarting] = useState(false);
   // 倒计时每 30s 刷新（色阶切换粒度分钟级足够；SSR 水合差用 suppressHydrationWarning 规避）
   const [, setTick] = useState(0);
@@ -106,7 +108,7 @@ export function WindowPlayBox({
         error?: string;
       };
       if (!data.ok || !data.race) {
-        toast(data.error ?? t("开赛失败"), "error");
+        toast(data.error ? translateServerMessage(locale, data.error) : t("开赛失败"), "error");
         // 已完赛被服务端拒绝：本地置为已完赛态（按钮转「已完赛」）
         if (data.error?.includes("完赛")) setSess((s) => (s ? { ...s, finished: true } : s));
         return;
